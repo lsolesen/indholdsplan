@@ -1,0 +1,3011 @@
+{
+  "id": "hsb-19",
+  "name": "Højskolesangbogen — 19. udgave",
+  "songs": [
+    {
+      "nr": "1",
+      "title": "Den signede dag",
+      "category": "Morgen"
+    },
+    {
+      "nr": "2",
+      "title": "Den mørke nat forgangen er",
+      "category": "Morgen"
+    },
+    {
+      "nr": "3",
+      "title": "Nu rinder solen op",
+      "category": "Morgen"
+    },
+    {
+      "nr": "4",
+      "title": "Vågn op og slå på dine strenge",
+      "category": "Morgen"
+    },
+    {
+      "nr": "5",
+      "title": "Morgenhanen atter gol",
+      "category": "Morgen"
+    },
+    {
+      "nr": "6",
+      "title": "Morgenstund har guld i mund",
+      "category": "Morgen"
+    },
+    {
+      "nr": "7",
+      "title": "Nu ringer alle klokker mod sky",
+      "category": "Morgen"
+    },
+    {
+      "nr": "8",
+      "title": "Lysets engel går med glans",
+      "category": "Morgen"
+    },
+    {
+      "nr": "9",
+      "title": "Nu vågne alle Guds fugle små",
+      "category": "Morgen"
+    },
+    {
+      "nr": "10",
+      "title": "I østen stiger solen op",
+      "category": "Morgen"
+    },
+    {
+      "nr": "11",
+      "title": "Gud ske tak og lov",
+      "category": "Morgen"
+    },
+    {
+      "nr": "12",
+      "title": "Nu titte til hinanden",
+      "category": "Morgen"
+    },
+    {
+      "nr": "13",
+      "title": "Se, nu stiger solen af havets skød",
+      "category": "Morgen"
+    },
+    {
+      "nr": "14",
+      "title": "Begynd daen med en sang",
+      "category": "Morgen"
+    },
+    {
+      "nr": "15",
+      "title": "Nu drejer vort land sig mod solen",
+      "category": "Morgen"
+    },
+    {
+      "nr": "16",
+      "title": "Som sol der rammer klodernes gang",
+      "category": "Morgen"
+    },
+    {
+      "nr": "17",
+      "title": "Svantes lykkelige dag",
+      "category": "Morgen"
+    },
+    {
+      "nr": "18",
+      "title": "Morning has broken",
+      "category": "Morgen"
+    },
+    {
+      "nr": "19",
+      "title": "Morgenens grålys",
+      "category": "Morgen"
+    },
+    {
+      "nr": "20",
+      "title": "Nu blitzer edderkoppespind i graner",
+      "category": "Morgen"
+    },
+    {
+      "nr": "21",
+      "title": "Vi ser det i de klare nætters himmel",
+      "category": "Morgen"
+    },
+    {
+      "nr": "22",
+      "title": "Denne morgens mulighed",
+      "category": "Morgen"
+    },
+    {
+      "nr": "23",
+      "title": "Solen begynder at gløde",
+      "category": "Morgen"
+    },
+    {
+      "nr": "24",
+      "title": "Godmorgen lille land",
+      "category": "Morgen"
+    },
+    {
+      "nr": "25",
+      "title": "Morgen, lys af muligheder",
+      "category": "Morgen"
+    },
+    {
+      "nr": "26",
+      "title": "Lyset er vendt",
+      "category": "Morgen"
+    },
+    {
+      "nr": "27",
+      "title": "Så kom den lyse morgen",
+      "category": "Morgen"
+    },
+    {
+      "nr": "28",
+      "title": "Lyset springer pluds'lig ud",
+      "category": "Morgen"
+    },
+    {
+      "nr": "29",
+      "title": "Når det spirer som i dag",
+      "category": "Morgen"
+    },
+    {
+      "nr": "30",
+      "title": "Daggryet lister sig frem over himlen",
+      "category": "Morgen"
+    },
+    {
+      "nr": "31",
+      "title": "Lyset vælder ind i verden",
+      "category": "Morgen"
+    },
+    {
+      "nr": "32",
+      "title": "Aleneste Gud i Himmerig",
+      "category": "Tro"
+    },
+    {
+      "nr": "33",
+      "title": "Nu fryde sig hver kristen mand",
+      "category": "Tro"
+    },
+    {
+      "nr": "34",
+      "title": "Vor Gud han er så fast en borg",
+      "category": "Tro"
+    },
+    {
+      "nr": "35",
+      "title": "Nu takker alle Gud",
+      "category": "Tro"
+    },
+    {
+      "nr": "36",
+      "title": "Befal du dine veje",
+      "category": "Tro"
+    },
+    {
+      "nr": "37",
+      "title": "Herre Gud! Dit dyre navn og ære",
+      "category": "Tro"
+    },
+    {
+      "nr": "38",
+      "title": "Om alle mine lemmer",
+      "category": "Tro"
+    },
+    {
+      "nr": "39",
+      "title": "Op, al den ting, som Gud har gjort",
+      "category": "Tro"
+    },
+    {
+      "nr": "40",
+      "title": "Her vil ties, her vil bies",
+      "category": "Tro"
+    },
+    {
+      "nr": "41",
+      "title": "Hvad vindes på verdens vidtløftige hav",
+      "category": "Tro"
+    },
+    {
+      "nr": "42",
+      "title": "Jeg kender et land",
+      "category": "Tro"
+    },
+    {
+      "nr": "43",
+      "title": "Himlene, Herre, fortælle din ære",
+      "category": "Tro"
+    },
+    {
+      "nr": "44",
+      "title": "Giv mig, Gud, en salmetunge",
+      "category": "Tro"
+    },
+    {
+      "nr": "45",
+      "title": "Kirken den er et gammelt hus",
+      "category": "Tro"
+    },
+    {
+      "nr": "46",
+      "title": "At sige verden ret farvel",
+      "category": "Tro"
+    },
+    {
+      "nr": "47",
+      "title": "Kirkeklokken",
+      "category": "Tro"
+    },
+    {
+      "nr": "48",
+      "title": "Min Jesus, lad mit hjerte få",
+      "category": "Tro"
+    },
+    {
+      "nr": "49",
+      "title": "Sov sødt, barnlille",
+      "category": "Tro"
+    },
+    {
+      "nr": "50",
+      "title": "Alt, hvad som fuglevinger fik",
+      "category": "Tro"
+    },
+    {
+      "nr": "51",
+      "title": "O kristelighed",
+      "category": "Tro"
+    },
+    {
+      "nr": "52",
+      "title": "Vi kan føle, vi skal lære",
+      "category": "Tro"
+    },
+    {
+      "nr": "53",
+      "title": "Alle mine kilder skal være hos dig",
+      "category": "Tro"
+    },
+    {
+      "nr": "54",
+      "title": "Lille Guds barn, hvad skader dig?",
+      "category": "Tro"
+    },
+    {
+      "nr": "55",
+      "title": "Til himlene rækker din miskundhed, Gud",
+      "category": "Tro"
+    },
+    {
+      "nr": "56",
+      "title": "Dejlig er jorden",
+      "category": "Tro"
+    },
+    {
+      "nr": "57",
+      "title": "Amazing Grace",
+      "category": "Tro"
+    },
+    {
+      "nr": "58",
+      "title": "Nåden er din dagligdag",
+      "category": "Tro"
+    },
+    {
+      "nr": "59",
+      "title": "Du, som gir os liv og gør os glade",
+      "category": "Tro"
+    },
+    {
+      "nr": "60",
+      "title": "Du satte dig selv i de nederstes sted",
+      "category": "Tro"
+    },
+    {
+      "nr": "61",
+      "title": "Menneske, din egen magt",
+      "category": "Tro"
+    },
+    {
+      "nr": "62",
+      "title": "Uberørt af byens travlhed",
+      "category": "Tro"
+    },
+    {
+      "nr": "63",
+      "title": "Spænd over os dit himmelsejl",
+      "category": "Tro"
+    },
+    {
+      "nr": "64",
+      "title": "Du kom til vor runde jord",
+      "category": "Tro"
+    },
+    {
+      "nr": "65",
+      "title": "Usynlige",
+      "category": "Tro"
+    },
+    {
+      "nr": "66",
+      "title": "Blinkende dråber fra træernes grene",
+      "category": "Tro"
+    },
+    {
+      "nr": "67",
+      "title": "Troen er ikke en klippe",
+      "category": "Tro"
+    },
+    {
+      "nr": "68",
+      "title": "Vi trækker streger",
+      "category": "Tro"
+    },
+    {
+      "nr": "69",
+      "title": "Du skal elske din næste som dig selv",
+      "category": "Tro"
+    },
+    {
+      "nr": "70",
+      "title": "Grøn salme",
+      "category": "Tro"
+    },
+    {
+      "nr": "71",
+      "title": "Et hus at komme til",
+      "category": "Tro"
+    },
+    {
+      "nr": "72",
+      "title": "Du lagde livstid i min krop",
+      "category": "Tro"
+    },
+    {
+      "nr": "73",
+      "title": "Når vintermørket blæser sorg og længsel ind",
+      "category": "Tro"
+    },
+    {
+      "nr": "74",
+      "title": "Min nåde er dig nok",
+      "category": "Tro"
+    },
+    {
+      "nr": "75",
+      "title": "Og Gud sang",
+      "category": "Tro"
+    },
+    {
+      "nr": "76",
+      "title": "Sorrig og glæde de vandre til hobe",
+      "category": "Liv"
+    },
+    {
+      "nr": "77",
+      "title": "Tit er jeg glad",
+      "category": "Liv"
+    },
+    {
+      "nr": "78",
+      "title": "Hulde engel, du min barndoms ven",
+      "category": "Liv"
+    },
+    {
+      "nr": "79",
+      "title": "Udrundne er de gamle dage",
+      "category": "Liv"
+    },
+    {
+      "nr": "80",
+      "title": "Menneske først og kristen så",
+      "category": "Liv"
+    },
+    {
+      "nr": "81",
+      "title": "Nu skal det åbenbares",
+      "category": "Liv"
+    },
+    {
+      "nr": "82",
+      "title": "Er lyset for de lærde blot",
+      "category": "Liv"
+    },
+    {
+      "nr": "83",
+      "title": "Folkeligt skal alt nu være",
+      "category": "Liv"
+    },
+    {
+      "nr": "84",
+      "title": "Hvad solskin er for det sorte muld",
+      "category": "Liv"
+    },
+    {
+      "nr": "85",
+      "title": "Ingen har guldtårer fældet",
+      "category": "Liv"
+    },
+    {
+      "nr": "86",
+      "title": "Menneskelivet er underligt",
+      "category": "Liv"
+    },
+    {
+      "nr": "87",
+      "title": "Et jævnt og muntert, virksomt liv på jord",
+      "category": "Liv"
+    },
+    {
+      "nr": "88",
+      "title": "Jeg elsker den brogede verden",
+      "category": "Liv"
+    },
+    {
+      "nr": "89",
+      "title": "På det jævne, på det jævne",
+      "category": "Liv"
+    },
+    {
+      "nr": "90",
+      "title": "Gøglervise",
+      "category": "Liv"
+    },
+    {
+      "nr": "91",
+      "title": "Jens Vejmand",
+      "category": "Liv"
+    },
+    {
+      "nr": "92",
+      "title": "Lirekassen",
+      "category": "Liv"
+    },
+    {
+      "nr": "93",
+      "title": "Jeg ved en lærkerede",
+      "category": "Liv"
+    },
+    {
+      "nr": "94",
+      "title": "En strimma hav",
+      "category": "Liv"
+    },
+    {
+      "nr": "95",
+      "title": "En sømand har sin enegang",
+      "category": "Liv"
+    },
+    {
+      "nr": "96",
+      "title": "De små børns smil",
+      "category": "Liv"
+    },
+    {
+      "nr": "97",
+      "title": "Storbyens ensomhed",
+      "category": "Liv"
+    },
+    {
+      "nr": "98",
+      "title": "Sangen om Larsen",
+      "category": "Liv"
+    },
+    {
+      "nr": "99",
+      "title": "Ud ad landevej’n der sku’ man gå",
+      "category": "Liv"
+    },
+    {
+      "nr": "100",
+      "title": "Manden på risten",
+      "category": "Liv"
+    },
+    {
+      "nr": "101",
+      "title": "Byens lys",
+      "category": "Liv"
+    },
+    {
+      "nr": "102",
+      "title": "I dit korte liv",
+      "category": "Liv"
+    },
+    {
+      "nr": "103",
+      "title": "Solen står stille i Gibeons dal",
+      "category": "Liv"
+    },
+    {
+      "nr": "104",
+      "title": "Du skal plante et træ",
+      "category": "Liv"
+    },
+    {
+      "nr": "105",
+      "title": "Så länge skutan kan gå",
+      "category": "Liv"
+    },
+    {
+      "nr": "106",
+      "title": "Barndommens gade",
+      "category": "Liv"
+    },
+    {
+      "nr": "107",
+      "title": "Gå stille og tyst",
+      "category": "Liv"
+    },
+    {
+      "nr": "108",
+      "title": "Vi, der valgte regnen",
+      "category": "Liv"
+    },
+    {
+      "nr": "109",
+      "title": "Være-digtet",
+      "category": "Liv"
+    },
+    {
+      "nr": "110",
+      "title": "Et mannakorn",
+      "category": "Liv"
+    },
+    {
+      "nr": "111",
+      "title": "Du ska få en dag i mårå",
+      "category": "Liv"
+    },
+    {
+      "nr": "112",
+      "title": "Har du visor, min vän",
+      "category": "Liv"
+    },
+    {
+      "nr": "113",
+      "title": "Let it be",
+      "category": "Liv"
+    },
+    {
+      "nr": "114",
+      "title": "Life on Mars",
+      "category": "Liv"
+    },
+    {
+      "nr": "115",
+      "title": "Noget om kraft",
+      "category": "Liv"
+    },
+    {
+      "nr": "116",
+      "title": "Et samfund kan være så stenet",
+      "category": "Liv"
+    },
+    {
+      "nr": "117",
+      "title": "Mens jorden driver roligt rundt",
+      "category": "Liv"
+    },
+    {
+      "nr": "118",
+      "title": "Vi har kun én sol",
+      "category": "Liv"
+    },
+    {
+      "nr": "119",
+      "title": "Duerne flyver",
+      "category": "Liv"
+    },
+    {
+      "nr": "120",
+      "title": "Raindrops Keep Fallin' on My Head",
+      "category": "Liv"
+    },
+    {
+      "nr": "121",
+      "title": "Both Sides Now",
+      "category": "Liv"
+    },
+    {
+      "nr": "122",
+      "title": "What a Wonderful World",
+      "category": "Liv"
+    },
+    {
+      "nr": "123",
+      "title": "Perfect Day",
+      "category": "Liv"
+    },
+    {
+      "nr": "124",
+      "title": "For livet, ikke for skolen",
+      "category": "Liv"
+    },
+    {
+      "nr": "125",
+      "title": "Jeg ejer både mark og eng",
+      "category": "Liv"
+    },
+    {
+      "nr": "126",
+      "title": "Tænk, at livet koster livet",
+      "category": "Liv"
+    },
+    {
+      "nr": "127",
+      "title": "Når jeg bli'r gammel",
+      "category": "Liv"
+    },
+    {
+      "nr": "128",
+      "title": "Mørkets sang",
+      "category": "Liv"
+    },
+    {
+      "nr": "129",
+      "title": "Barndommens land",
+      "category": "Liv"
+    },
+    {
+      "nr": "130",
+      "title": "Udsigt i kikkert",
+      "category": "Liv"
+    },
+    {
+      "nr": "131",
+      "title": "Svantes sorte vise",
+      "category": "Liv"
+    },
+    {
+      "nr": "132",
+      "title": "Svantes Svanesang",
+      "category": "Liv"
+    },
+    {
+      "nr": "133",
+      "title": "Langebro",
+      "category": "Liv"
+    },
+    {
+      "nr": "134",
+      "title": "Masser af succes",
+      "category": "Liv"
+    },
+    {
+      "nr": "135",
+      "title": "Om lidt bli'r her stille",
+      "category": "Liv"
+    },
+    {
+      "nr": "136",
+      "title": "Papirsklip",
+      "category": "Liv"
+    },
+    {
+      "nr": "137",
+      "title": "De smukke unge mennesker",
+      "category": "Liv"
+    },
+    {
+      "nr": "138",
+      "title": "Moder Jord",
+      "category": "Liv"
+    },
+    {
+      "nr": "139",
+      "title": "Den lige vej",
+      "category": "Liv"
+    },
+    {
+      "nr": "140",
+      "title": "Kys det nu, det satans liv",
+      "category": "Liv"
+    },
+    {
+      "nr": "141",
+      "title": "Åbent landskab",
+      "category": "Liv"
+    },
+    {
+      "nr": "142",
+      "title": "Livstræet",
+      "category": "Liv"
+    },
+    {
+      "nr": "143",
+      "title": "Hvad er vel livet uden musik",
+      "category": "Liv"
+    },
+    {
+      "nr": "144",
+      "title": "Jâ va lidijn horra",
+      "category": "Liv"
+    },
+    {
+      "nr": "145",
+      "title": "Those Who Were",
+      "category": "Liv"
+    },
+    {
+      "nr": "146",
+      "title": "I've Seen it All",
+      "category": "Liv"
+    },
+    {
+      "nr": "147",
+      "title": "Linedanser",
+      "category": "Liv"
+    },
+    {
+      "nr": "148",
+      "title": "Sat her i forvirringstiden",
+      "category": "Liv"
+    },
+    {
+      "nr": "149",
+      "title": "Nu regner det så stille",
+      "category": "Liv"
+    },
+    {
+      "nr": "150",
+      "title": "Tænd et lys for mig",
+      "category": "Liv"
+    },
+    {
+      "nr": "151",
+      "title": "Vår beste dag",
+      "category": "Liv"
+    },
+    {
+      "nr": "152",
+      "title": "Dåser rasler i morgengry",
+      "category": "Liv"
+    },
+    {
+      "nr": "153",
+      "title": "Eg ser",
+      "category": "Liv"
+    },
+    {
+      "nr": "154",
+      "title": "I’m a photographer",
+      "category": "Liv"
+    },
+    {
+      "nr": "155",
+      "title": "Mirakelnatten",
+      "category": "Liv"
+    },
+    {
+      "nr": "156",
+      "title": "Har du fyr",
+      "category": "Liv"
+    },
+    {
+      "nr": "157",
+      "title": "Vi henter tidevandet ind",
+      "category": "Liv"
+    },
+    {
+      "nr": "158",
+      "title": "Vidunderligt tænkt",
+      "category": "Liv"
+    },
+    {
+      "nr": "159",
+      "title": "Undertiden",
+      "category": "Liv"
+    },
+    {
+      "nr": "160",
+      "title": "Hvad tænker Ingrid på",
+      "category": "Liv"
+    },
+    {
+      "nr": "161",
+      "title": "Natskygge",
+      "category": "Liv"
+    },
+    {
+      "nr": "162",
+      "title": "Som en hvisken gennem kornet",
+      "category": "Liv"
+    },
+    {
+      "nr": "163",
+      "title": "Har døden taget noget fra dig, så giv det tilbage",
+      "category": "Liv"
+    },
+    {
+      "nr": "164",
+      "title": "Ramadan I København",
+      "category": "Liv"
+    },
+    {
+      "nr": "165",
+      "title": "At dø er at rejse",
+      "category": "Liv"
+    },
+    {
+      "nr": "166",
+      "title": "Der findes en livstid for alting på jorden",
+      "category": "Liv"
+    },
+    {
+      "nr": "167",
+      "title": "For vist vil de komme",
+      "category": "Liv"
+    },
+    {
+      "nr": "168",
+      "title": "Kaos i min hjerne",
+      "category": "Liv"
+    },
+    {
+      "nr": "169",
+      "title": "Afmagtssang",
+      "category": "Liv"
+    },
+    {
+      "nr": "170",
+      "title": "Solhverv",
+      "category": "Liv"
+    },
+    {
+      "nr": "171",
+      "title": "Blomsterkransebrud",
+      "category": "Liv"
+    },
+    {
+      "nr": "172",
+      "title": "Moders navn er en himmelsk lyd",
+      "category": "Sprog og ånd"
+    },
+    {
+      "nr": "173",
+      "title": "Jeg gik mig ud en sommerdag",
+      "category": "Sprog og ånd"
+    },
+    {
+      "nr": "174",
+      "title": "Velkommen i den grønne lund",
+      "category": "Sprog og ånd"
+    },
+    {
+      "nr": "175",
+      "title": "Vort modersmål er dejligt",
+      "category": "Sprog og ånd"
+    },
+    {
+      "nr": "176",
+      "title": "Sangen har lysning",
+      "category": "Sprog og ånd"
+    },
+    {
+      "nr": "177",
+      "title": "Derfor kan vort øje glædes",
+      "category": "Sprog og ånd"
+    },
+    {
+      "nr": "178",
+      "title": "Mi nååbo, Pe Sme",
+      "category": "Sprog og ånd"
+    },
+    {
+      "nr": "179",
+      "title": "Den danske sang er en ung blond pige",
+      "category": "Sprog og ånd"
+    },
+    {
+      "nr": "180",
+      "title": "Sproget",
+      "category": "Sprog og ånd"
+    },
+    {
+      "nr": "181",
+      "title": "At lære er at ville befri sin ensomhed",
+      "category": "Sprog og ånd"
+    },
+    {
+      "nr": "182",
+      "title": "Der truer os i tiden",
+      "category": "Sprog og ånd"
+    },
+    {
+      "nr": "183",
+      "title": "Egetræet tungt af alder",
+      "category": "Sprog og ånd"
+    },
+    {
+      "nr": "184",
+      "title": "Jeg ser de lette skyer",
+      "category": "Sprog og ånd"
+    },
+    {
+      "nr": "185",
+      "title": "Julies sprog",
+      "category": "Sprog og ånd"
+    },
+    {
+      "nr": "186",
+      "title": "I hjerterne begynder",
+      "category": "Sprog og ånd"
+    },
+    {
+      "nr": "187",
+      "title": "De ord, jeg synger",
+      "category": "Sprog og ånd"
+    },
+    {
+      "nr": "188",
+      "title": "Jeg lærte som lille, at tonerne gror",
+      "category": "Sprog og ånd"
+    },
+    {
+      "nr": "189",
+      "title": "Billeder af brand og mord",
+      "category": "Sprog og ånd"
+    },
+    {
+      "nr": "190",
+      "title": "Hvad findes der mere",
+      "category": "Sprog og ånd"
+    },
+    {
+      "nr": "191",
+      "title": "Frihed er det bedste guld",
+      "category": "Frihed og fællesskab"
+    },
+    {
+      "nr": "192",
+      "title": "Freude, schöner Götterfunken",
+      "category": "Frihed og fællesskab"
+    },
+    {
+      "nr": "193",
+      "title": "Skuld gammel venskab rejn forgo",
+      "category": "Frihed og fællesskab"
+    },
+    {
+      "nr": "194",
+      "title": "Auld Lang Syne",
+      "category": "Frihed og fællesskab"
+    },
+    {
+      "nr": "195",
+      "title": "At samles, skilles ad",
+      "category": "Frihed og fællesskab"
+    },
+    {
+      "nr": "196",
+      "title": "Die Gedanken sind frei!",
+      "category": "Frihed og fællesskab"
+    },
+    {
+      "nr": "197",
+      "title": "Folket er endnu forblindet",
+      "category": "Frihed og fællesskab"
+    },
+    {
+      "nr": "198",
+      "title": "Over de høje fjelde",
+      "category": "Frihed og fællesskab"
+    },
+    {
+      "nr": "199",
+      "title": "Den trænger ud til hvert et sted",
+      "category": "Frihed og fællesskab"
+    },
+    {
+      "nr": "200",
+      "title": "Ole sad på en knold og sang",
+      "category": "Frihed og fællesskab"
+    },
+    {
+      "nr": "201",
+      "title": "Kringsatt av fiender",
+      "category": "Frihed og fællesskab"
+    },
+    {
+      "nr": "202",
+      "title": "Noget om helte",
+      "category": "Frihed og fællesskab"
+    },
+    {
+      "nr": "203",
+      "title": "Noget om billigrejser",
+      "category": "Frihed og fællesskab"
+    },
+    {
+      "nr": "204",
+      "title": "Ulandsvise",
+      "category": "Frihed og fællesskab"
+    },
+    {
+      "nr": "205",
+      "title": "In My Life",
+      "category": "Frihed og fællesskab"
+    },
+    {
+      "nr": "206",
+      "title": "With a Little Help from My Friends",
+      "category": "Frihed og fællesskab"
+    },
+    {
+      "nr": "207",
+      "title": "Imagine",
+      "category": "Frihed og fællesskab"
+    },
+    {
+      "nr": "208",
+      "title": "Så dyrker de korn på et alter i Chile",
+      "category": "Frihed og fællesskab"
+    },
+    {
+      "nr": "209",
+      "title": "Giv dem himlen tilbage",
+      "category": "Frihed og fællesskab"
+    },
+    {
+      "nr": "210",
+      "title": "Sång til friheten",
+      "category": "Frihed og fællesskab"
+    },
+    {
+      "nr": "211",
+      "title": "Der findes en frihed",
+      "category": "Frihed og fællesskab"
+    },
+    {
+      "nr": "212",
+      "title": "Danskerne findes i mange modeller",
+      "category": "Frihed og fællesskab"
+    },
+    {
+      "nr": "213",
+      "title": "At kende sig selv",
+      "category": "Frihed og fællesskab"
+    },
+    {
+      "nr": "214",
+      "title": "You've Got a Friend",
+      "category": "Frihed og fællesskab"
+    },
+    {
+      "nr": "215",
+      "title": "Hvor du sætter din fod",
+      "category": "Frihed og fællesskab"
+    },
+    {
+      "nr": "216",
+      "title": "Jeg drømmer så tit om et sted",
+      "category": "Frihed og fællesskab"
+    },
+    {
+      "nr": "217",
+      "title": "En sång til modet",
+      "category": "Frihed og fællesskab"
+    },
+    {
+      "nr": "218",
+      "title": "Gi' os lyset tilbage",
+      "category": "Frihed og fællesskab"
+    },
+    {
+      "nr": "219",
+      "title": "Syv kjoler for synligheden",
+      "category": "Frihed og fællesskab"
+    },
+    {
+      "nr": "220",
+      "title": "Frit land",
+      "category": "Frihed og fællesskab"
+    },
+    {
+      "nr": "221",
+      "title": "Er der steder hvor sandheden synger",
+      "category": "Frihed og fællesskab"
+    },
+    {
+      "nr": "222",
+      "title": "Åbent hjerte",
+      "category": "Frihed og fællesskab"
+    },
+    {
+      "nr": "223",
+      "title": "I mit grænseland",
+      "category": "Frihed og fællesskab"
+    },
+    {
+      "nr": "224",
+      "title": "De unges sang",
+      "category": "Frihed og fællesskab"
+    },
+    {
+      "nr": "225",
+      "title": "Dommen er faldet, ingen appel",
+      "category": "Frihed og fællesskab"
+    },
+    {
+      "nr": "226",
+      "title": "Frihedens lysdøgn",
+      "category": "Frihed og fællesskab"
+    },
+    {
+      "nr": "227",
+      "title": "Vær velkommen, herrens år (advent)",
+      "category": "Året - Advent"
+    },
+    {
+      "nr": "228",
+      "title": "Skyerne gråne, og løvet falder",
+      "category": "Året - Advent"
+    },
+    {
+      "nr": "229",
+      "title": "Det første lys er Ordet, talt af Gud",
+      "category": "Året - Advent"
+    },
+    {
+      "nr": "230",
+      "title": "Gør døren høj, gør porten vid",
+      "category": "Året - Advent"
+    },
+    {
+      "nr": "231",
+      "title": "Blomstre som en rosengård",
+      "category": "Året - Advent"
+    },
+    {
+      "nr": "232",
+      "title": "Der er noget i luften",
+      "category": "Året - Advent"
+    },
+    {
+      "nr": "233",
+      "title": "Hold håbet op",
+      "category": "Året - Advent"
+    },
+    {
+      "nr": "234",
+      "title": "December: årets endeligt",
+      "category": "Året - Advent"
+    },
+    {
+      "nr": "235",
+      "title": "Lovet være du, Jesus Krist",
+      "category": "Året - Jul"
+    },
+    {
+      "nr": "236",
+      "title": "En rose så jeg skyde",
+      "category": "Året - Jul"
+    },
+    {
+      "nr": "237",
+      "title": "Hjerte, løft din glædes vinger",
+      "category": "Året - Jul"
+    },
+    {
+      "nr": "238",
+      "title": "I denne søde juletid",
+      "category": "Året - Jul"
+    },
+    {
+      "nr": "239",
+      "title": "Den yndigste rose er funden",
+      "category": "Året - Jul"
+    },
+    {
+      "nr": "240",
+      "title": "Mit hjerte altid vanker",
+      "category": "Året - Jul"
+    },
+    {
+      "nr": "241",
+      "title": "Det kimer nu til julefest",
+      "category": "Året - Jul"
+    },
+    {
+      "nr": "242",
+      "title": "Et barn er født i Betlehem",
+      "category": "Året - Jul"
+    },
+    {
+      "nr": "243",
+      "title": "Velkommen igen, Guds engle små",
+      "category": "Året - Jul"
+    },
+    {
+      "nr": "244",
+      "title": "Lad det klinge sødt i sky",
+      "category": "Året - Jul"
+    },
+    {
+      "nr": "245",
+      "title": "Julen har englelyd",
+      "category": "Året - Jul"
+    },
+    {
+      "nr": "246",
+      "title": "Kimer, I klokker!",
+      "category": "Året - Jul"
+    },
+    {
+      "nr": "247",
+      "title": "Barn Jesus i en krybbe lå",
+      "category": "Året - Jul"
+    },
+    {
+      "nr": "248",
+      "title": "Julen har bragt velsignet bud",
+      "category": "Året - Jul"
+    },
+    {
+      "nr": "249",
+      "title": "Glade jul",
+      "category": "Året - Jul"
+    },
+    {
+      "nr": "250",
+      "title": "Stille Nacht, heilige Nacht",
+      "category": "Året - Jul"
+    },
+    {
+      "nr": "251",
+      "title": "Silent Night, Holy Night",
+      "category": "Året - Jul"
+    },
+    {
+      "nr": "252",
+      "title": "O come, all ye faithful",
+      "category": "Året - Jul"
+    },
+    {
+      "nr": "253",
+      "title": "Hark! The herald angels sing",
+      "category": "Året - Jul"
+    },
+    {
+      "nr": "254",
+      "title": "Away in a manger",
+      "category": "Året - Jul"
+    },
+    {
+      "nr": "255",
+      "title": "Nu tændes tusind julelys",
+      "category": "Året - Jul"
+    },
+    {
+      "nr": "256",
+      "title": "En stjerne skinner i natt",
+      "category": "Året - Jul"
+    },
+    {
+      "nr": "257",
+      "title": "Happy Xmas (War Is Over)",
+      "category": "Året - Jul"
+    },
+    {
+      "nr": "258",
+      "title": "Lille Messias",
+      "category": "Året - Jul"
+    },
+    {
+      "nr": "259",
+      "title": "Juletræet med sin pynt",
+      "category": "Året - Jul"
+    },
+    {
+      "nr": "260",
+      "title": "Højt fra træets grønne top",
+      "category": "Året - Jul"
+    },
+    {
+      "nr": "261",
+      "title": "Decembernat",
+      "category": "Året - Jul"
+    },
+    {
+      "nr": "262",
+      "title": "Solhvervssang",
+      "category": "Året - Nytår"
+    },
+    {
+      "nr": "263",
+      "title": "Vær velkommen, herrens år (nytår)",
+      "category": "Året - Nytår"
+    },
+    {
+      "nr": "264",
+      "title": "Dejlig er den himmel blå",
+      "category": "Året - Nytår"
+    },
+    {
+      "nr": "265",
+      "title": "Som året går",
+      "category": "Året - Vinter"
+    },
+    {
+      "nr": "266",
+      "title": "Vintersang uden sen",
+      "category": "Året - Vinter"
+    },
+    {
+      "nr": "267",
+      "title": "Januar har sne på huen",
+      "category": "Året - Vinter"
+    },
+    {
+      "nr": "268",
+      "title": "Sneen dækker mark og mose",
+      "category": "Året - Vinter"
+    },
+    {
+      "nr": "269",
+      "title": "I sne står urt og busk i skjul",
+      "category": "Året - Vinter"
+    },
+    {
+      "nr": "270",
+      "title": "Det er hvidt herude",
+      "category": "Året - Vinter"
+    },
+    {
+      "nr": "271",
+      "title": "Der er ingenting i verden så stille som sne",
+      "category": "Året - Vinter"
+    },
+    {
+      "nr": "272",
+      "title": "Sneflokke kommer vrimlende",
+      "category": "Året - Vinter"
+    },
+    {
+      "nr": "273",
+      "title": "Spurven sidder stum bag kvist",
+      "category": "Året - Vinter"
+    },
+    {
+      "nr": "274",
+      "title": "Den nye sne",
+      "category": "Året - Vinter"
+    },
+    {
+      "nr": "275",
+      "title": "Tidlig vår",
+      "category": "Året - Vinter"
+    },
+    {
+      "nr": "276",
+      "title": "Guds nåde er en vintergæk",
+      "category": "Året - Vinter"
+    },
+    {
+      "nr": "277",
+      "title": "Februar",
+      "category": "Året - Vinter"
+    },
+    {
+      "nr": "278",
+      "title": "Det lyser koldt i februar",
+      "category": "Året - Vinter"
+    },
+    {
+      "nr": "279",
+      "title": "Kom, maj, du søde, milde!",
+      "category": "Året - Vinter"
+    },
+    {
+      "nr": "280",
+      "title": "Liden sol i disse uger",
+      "category": "Året - Vinter"
+    },
+    {
+      "nr": "281",
+      "title": "Den blå anemone",
+      "category": "Året - Tidligt forår"
+    },
+    {
+      "nr": "282",
+      "title": "Lysfyldt morgen, til marven kold",
+      "category": "Året - Tidligt forår"
+    },
+    {
+      "nr": "283",
+      "title": "Frydeligt med jubelkor",
+      "category": "Året - Tidligt forår"
+    },
+    {
+      "nr": "284",
+      "title": "Den kedsom vinter gik sin gang",
+      "category": "Året - Tidligt forår"
+    },
+    {
+      "nr": "285",
+      "title": "Når vinteren rinder i grøft og i grav",
+      "category": "Året - Tidligt forår"
+    },
+    {
+      "nr": "286",
+      "title": "Som de første forårsdage",
+      "category": "Året - Tidligt forår"
+    },
+    {
+      "nr": "287",
+      "title": "Det er i dag et vejr - et solskinsvejr",
+      "category": "Året - Tidligt forår"
+    },
+    {
+      "nr": "288",
+      "title": "Velkommen, lærkelil!",
+      "category": "Året - Tidligt forår"
+    },
+    {
+      "nr": "289",
+      "title": "Det er lærkernes tid",
+      "category": "Året - Tidligt forår"
+    },
+    {
+      "nr": "290",
+      "title": "Nu hælder Europa mod sol igen",
+      "category": "Året - Tidligt forår"
+    },
+    {
+      "nr": "291",
+      "title": "Bedstefar, tag dine tænder på",
+      "category": "Året - Tidligt forår"
+    },
+    {
+      "nr": "292",
+      "title": "Luk døren op og se",
+      "category": "Året - Tidligt forår"
+    },
+    {
+      "nr": "293",
+      "title": "Forårssang uden håb",
+      "category": "Året - Tidligt forår"
+    },
+    {
+      "nr": "294",
+      "title": "Sommerfuglen",
+      "category": "Året - Tidligt forår"
+    },
+    {
+      "nr": "295",
+      "title": "Den gamle skærslippers forårssang",
+      "category": "Året - Tidligt forår"
+    },
+    {
+      "nr": "296",
+      "title": "Verden er våd og lys",
+      "category": "Året - Tidligt forår"
+    },
+    {
+      "nr": "297",
+      "title": "Påskemorgen",
+      "category": "Året - Påske"
+    },
+    {
+      "nr": "298",
+      "title": "Som den gyldne sol frembryder",
+      "category": "Året - Påske"
+    },
+    {
+      "nr": "299",
+      "title": "Påskeblomst! hvad vil du her",
+      "category": "Året - Påske"
+    },
+    {
+      "nr": "300",
+      "title": "Tag det sorte kors fra graven",
+      "category": "Året - Påske"
+    },
+    {
+      "nr": "301",
+      "title": "Hil dig, frelser og forsoner",
+      "category": "Året - Påske"
+    },
+    {
+      "nr": "302",
+      "title": "Krist stod op af døde",
+      "category": "Året - Påske"
+    },
+    {
+      "nr": "303",
+      "title": "Som forårssolen morgenrød",
+      "category": "Året - Påske"
+    },
+    {
+      "nr": "304",
+      "title": "Hold da op! Hvad sker der her",
+      "category": "Året - Påske"
+    },
+    {
+      "nr": "305",
+      "title": "Jeg vælger mig april",
+      "category": "Året - Sent forår"
+    },
+    {
+      "nr": "306",
+      "title": "Hej april",
+      "category": "Året - Sent forår"
+    },
+    {
+      "nr": "307",
+      "title": "Forårsdag",
+      "category": "Året - Sent forår"
+    },
+    {
+      "nr": "308",
+      "title": "Hilsen til forårssolen",
+      "category": "Året - Sent forår"
+    },
+    {
+      "nr": "309",
+      "title": "Det er så køhnt, det er så dejle",
+      "category": "Året - Sent forår"
+    },
+    {
+      "nr": "310",
+      "title": "Grøn er vårens hæk",
+      "category": "Året - Sent forår"
+    },
+    {
+      "nr": "311",
+      "title": "Den grønne søde vår",
+      "category": "Året - Sent forår"
+    },
+    {
+      "nr": "312",
+      "title": "Opvåvni",
+      "category": "Året - Sent forår"
+    },
+    {
+      "nr": "313",
+      "title": "Han kommer med sommer",
+      "category": "Året - Sent forår"
+    },
+    {
+      "nr": "314",
+      "title": "Storken sidder på bondens tag",
+      "category": "Året - Sent forår"
+    },
+    {
+      "nr": "315",
+      "title": "Å, så let er dit fodtrin",
+      "category": "Året - Sent forår"
+    },
+    {
+      "nr": "316",
+      "title": "Det dirrer i luften af dråbestøv",
+      "category": "Året - Sent forår"
+    },
+    {
+      "nr": "317",
+      "title": "Vårvise",
+      "category": "Året - Sent forår"
+    },
+    {
+      "nr": "318",
+      "title": "Når æbletræets hvide gren",
+      "category": "Året - Sent forår"
+    },
+    {
+      "nr": "319",
+      "title": "Idas sommarvisa",
+      "category": "Året - Sent forår"
+    },
+    {
+      "nr": "320",
+      "title": "Se, det summer af sol over engen",
+      "category": "Året - Sent forår"
+    },
+    {
+      "nr": "321",
+      "title": "Lyse nætter",
+      "category": "Året - Sent forår"
+    },
+    {
+      "nr": "322",
+      "title": "Nu bede vi den Helligånd",
+      "category": "Året - Pinse"
+    },
+    {
+      "nr": "323",
+      "title": "I al sin glans nu stråler solen",
+      "category": "Året - Pinse"
+    },
+    {
+      "nr": "324",
+      "title": "Gak ud, min sjæl, betragt med flid",
+      "category": "Året - Pinse"
+    },
+    {
+      "nr": "325",
+      "title": "Sommersalme",
+      "category": "Året - Tidlig sommer"
+    },
+    {
+      "nr": "326",
+      "title": "Nu blomstertiden kommer",
+      "category": "Året - Tidlig sommer"
+    },
+    {
+      "nr": "327",
+      "title": "Når egene knoppes",
+      "category": "Året - Tidlig sommer"
+    },
+    {
+      "nr": "328",
+      "title": "Nu lyser løv i lunde",
+      "category": "Året - Tidlig sommer"
+    },
+    {
+      "nr": "329",
+      "title": "Fyldt med blomster blusser",
+      "category": "Året - Tidlig sommer"
+    },
+    {
+      "nr": "330",
+      "title": "Dagvise",
+      "category": "Året - Tidlig sommer"
+    },
+    {
+      "nr": "331",
+      "title": "Hvor skoven dog er frisk og stor",
+      "category": "Året - Tidlig sommer"
+    },
+    {
+      "nr": "332",
+      "title": "I skyggen vi vanke",
+      "category": "Året - Tidlig sommer"
+    },
+    {
+      "nr": "333",
+      "title": "Danmark, nu blunder den lyse nat",
+      "category": "Året - Tidlig sommer"
+    },
+    {
+      "nr": "334",
+      "title": "Lige før timerne mørkner i juni",
+      "category": "Året - Tidlig sommer"
+    },
+    {
+      "nr": "335",
+      "title": "Midsommervise",
+      "category": "Året - Midsommer"
+    },
+    {
+      "nr": "336",
+      "title": "Sommersolhvervssang",
+      "category": "Året - Midsommer"
+    },
+    {
+      "nr": "337",
+      "title": "Døber, sanger, knægte, flammer",
+      "category": "Året - Midsommer"
+    },
+    {
+      "nr": "338",
+      "title": "Herligt, en sommernat",
+      "category": "Året - Højsommer"
+    },
+    {
+      "nr": "339",
+      "title": "Du danske sommer jeg elsker dig",
+      "category": "Året - Højsommer"
+    },
+    {
+      "nr": "340",
+      "title": "Tordenbygen",
+      "category": "Året - Højsommer"
+    },
+    {
+      "nr": "341",
+      "title": "Sommersang uden sol",
+      "category": "Året - Højsommer"
+    },
+    {
+      "nr": "342",
+      "title": "Se dig ud en sommerdag",
+      "category": "Året - Højsommer"
+    },
+    {
+      "nr": "343",
+      "title": "Jeg er havren. Jeg har bjælder på",
+      "category": "Året - Højsommer"
+    },
+    {
+      "nr": "344",
+      "title": "Vi skal ikkje sova bort sumarnatta",
+      "category": "Året - Højsommer"
+    },
+    {
+      "nr": "345",
+      "title": "Den lyse nat",
+      "category": "Året - Højsommer"
+    },
+    {
+      "nr": "346",
+      "title": "Nu er dagen fuld af sang",
+      "category": "Året - Højsommer"
+    },
+    {
+      "nr": "347",
+      "title": "Sommerens ø",
+      "category": "Året - Højsommer"
+    },
+    {
+      "nr": "348",
+      "title": "Vipper springe",
+      "category": "Året - Sensommer"
+    },
+    {
+      "nr": "349",
+      "title": "En stille, høstlig brusen",
+      "category": "Året - Sensommer"
+    },
+    {
+      "nr": "350",
+      "title": "Marken er mejet, og høet er høstet",
+      "category": "Året - Sensommer"
+    },
+    {
+      "nr": "351",
+      "title": "Nu er det længe siden",
+      "category": "Året - Sensommer"
+    },
+    {
+      "nr": "352",
+      "title": "Det lysner over agres felt",
+      "category": "Året - Sensommer"
+    },
+    {
+      "nr": "353",
+      "title": "Sensommervise",
+      "category": "Året - Sensommer"
+    },
+    {
+      "nr": "354",
+      "title": "Vägen hem var mycket lång",
+      "category": "Året - Sensommer"
+    },
+    {
+      "nr": "355",
+      "title": "Septembers himmel er så blå",
+      "category": "Året - Sensommer"
+    },
+    {
+      "nr": "356",
+      "title": "Sæsonen er slut",
+      "category": "Året - Sensommer"
+    },
+    {
+      "nr": "357",
+      "title": "Vi pløjed, og vi så'de",
+      "category": "Året - Tidligt efterår"
+    },
+    {
+      "nr": "358",
+      "title": "Du gav mig, o Herre, en lod af din jord",
+      "category": "Året - Tidligt efterår"
+    },
+    {
+      "nr": "359",
+      "title": "Nu falmer skoven trindt om land",
+      "category": "Året - Tidligt efterår"
+    },
+    {
+      "nr": "360",
+      "title": "Du bakkebløde bondeland",
+      "category": "Året - Tidligt efterår"
+    },
+    {
+      "nr": "361",
+      "title": "Efterårsblæst",
+      "category": "Året - Tidligt efterår"
+    },
+    {
+      "nr": "362",
+      "title": "Det løvfald, som vi kom så alt for nær",
+      "category": "Året - Tidligt efterår"
+    },
+    {
+      "nr": "363",
+      "title": "Oktoberdagens skiften",
+      "category": "Året - Tidligt efterår"
+    },
+    {
+      "nr": "364",
+      "title": "Oktoberdag i flammer",
+      "category": "Året - Tidligt efterår"
+    },
+    {
+      "nr": "365",
+      "title": "Den store hvide flok vi se",
+      "category": "Året - Allehelgen"
+    },
+    {
+      "nr": "366",
+      "title": "De sniger sig så hemmligt afsted",
+      "category": "Året - Allehelgen"
+    },
+    {
+      "nr": "367",
+      "title": "Dagen bliver så kort ved Allehelgen",
+      "category": "Året - Allehelgen"
+    },
+    {
+      "nr": "368",
+      "title": "Regnvejrsdag i november",
+      "category": "Året - Sent efterår"
+    },
+    {
+      "nr": "369",
+      "title": "Efterår",
+      "category": "Året - Sent efterår"
+    },
+    {
+      "nr": "370",
+      "title": "Den sorte fugl er kommet",
+      "category": "Året - Sent efterår"
+    },
+    {
+      "nr": "371",
+      "title": "Mørk er november",
+      "category": "Året - Sent efterår"
+    },
+    {
+      "nr": "372",
+      "title": "Fra vest står blæsten",
+      "category": "Året - Sent efterår"
+    },
+    {
+      "nr": "373",
+      "title": "November går tungt gennem byen",
+      "category": "Året - Sent efterår"
+    },
+    {
+      "nr": "374",
+      "title": "November igen",
+      "category": "Året - Sent efterår"
+    },
+    {
+      "nr": "375",
+      "title": "Dybt hælder året i sin gang",
+      "category": "Året - Sent efterår"
+    },
+    {
+      "nr": "376",
+      "title": "Der er et yndigt land",
+      "category": "Danmark"
+    },
+    {
+      "nr": "377",
+      "title": "Underlige aftenlufte",
+      "category": "Danmark"
+    },
+    {
+      "nr": "378",
+      "title": "Kær est du, fødeland",
+      "category": "Danmark"
+    },
+    {
+      "nr": "379",
+      "title": "Rosen blusser alt i Danas have",
+      "category": "Danmark"
+    },
+    {
+      "nr": "380",
+      "title": "Langt højere bjerge så vide på jord",
+      "category": "Danmark"
+    },
+    {
+      "nr": "381",
+      "title": "Kærlighed til fædrelandet",
+      "category": "Danmark"
+    },
+    {
+      "nr": "382",
+      "title": "Fædreneland!",
+      "category": "Danmark"
+    },
+    {
+      "nr": "383",
+      "title": "Danmarks Engel",
+      "category": "Danmark"
+    },
+    {
+      "nr": "384",
+      "title": "I Danmark er jeg født",
+      "category": "Danmark"
+    },
+    {
+      "nr": "385",
+      "title": "Hist, hvor vejen slår en bugt",
+      "category": "Danmark"
+    },
+    {
+      "nr": "386",
+      "title": "Jylland mellem tvende have",
+      "category": "Danmark"
+    },
+    {
+      "nr": "387",
+      "title": "Jyden han æ stærk å sej",
+      "category": "Danmark"
+    },
+    {
+      "nr": "388",
+      "title": "Jeg ved hvor der findes en have så skøn",
+      "category": "Danmark"
+    },
+    {
+      "nr": "389",
+      "title": "Jeg elsker de grønne lunde",
+      "category": "Danmark"
+    },
+    {
+      "nr": "390",
+      "title": "I Synnerjylland, dér er æ føjt",
+      "category": "Danmark"
+    },
+    {
+      "nr": "391",
+      "title": "Venner, ser på Danmarks kort",
+      "category": "Danmark"
+    },
+    {
+      "nr": "392",
+      "title": "Vi sletternes sønner",
+      "category": "Danmark"
+    },
+    {
+      "nr": "393",
+      "title": "Jeg ser de bøgelyse øer",
+      "category": "Danmark"
+    },
+    {
+      "nr": "394",
+      "title": "Der dukker af disen min fædrenejord",
+      "category": "Danmark"
+    },
+    {
+      "nr": "395",
+      "title": "Du kære blide danske bæk",
+      "category": "Danmark"
+    },
+    {
+      "nr": "396",
+      "title": "Havet omkring Danmark",
+      "category": "Danmark"
+    },
+    {
+      "nr": "397",
+      "title": "Som en rejselysten flåde",
+      "category": "Danmark"
+    },
+    {
+      "nr": "398",
+      "title": "Du gav os de blomster, som lyste imod os",
+      "category": "Danmark"
+    },
+    {
+      "nr": "399",
+      "title": "For en fremmed barskt og fattigt",
+      "category": "Danmark"
+    },
+    {
+      "nr": "400",
+      "title": "Hvor smiler fager den danske kyst",
+      "category": "Danmark"
+    },
+    {
+      "nr": "401",
+      "title": "Cykelsangen",
+      "category": "Danmark"
+    },
+    {
+      "nr": "402",
+      "title": "Blæsten går frisk over Limfjordens vande",
+      "category": "Danmark"
+    },
+    {
+      "nr": "403",
+      "title": "Her har hjertet hjemme",
+      "category": "Danmark"
+    },
+    {
+      "nr": "404",
+      "title": "Danmarks dale",
+      "category": "Danmark"
+    },
+    {
+      "nr": "405",
+      "title": "Årstiderne",
+      "category": "Danmark"
+    },
+    {
+      "nr": "406",
+      "title": "Danmark, dit indre ocean",
+      "category": "Danmark"
+    },
+    {
+      "nr": "407",
+      "title": "Dejlighedssang",
+      "category": "Danmark"
+    },
+    {
+      "nr": "408",
+      "title": "Stenen slår smut på det danske vand",
+      "category": "Danmark"
+    },
+    {
+      "nr": "409",
+      "title": "Farvernes landskab",
+      "category": "Danmark"
+    },
+    {
+      "nr": "410",
+      "title": "Danmark",
+      "category": "Danmark"
+    },
+    {
+      "nr": "411",
+      "title": "Gamle Danmark",
+      "category": "Danmark"
+    },
+    {
+      "nr": "412",
+      "title": "Der er et venligt lille land",
+      "category": "Danmark"
+    },
+    {
+      "nr": "413",
+      "title": "Mit land",
+      "category": "Danmark"
+    },
+    {
+      "nr": "414",
+      "title": "Fædrelandet",
+      "category": "Danmark"
+    },
+    {
+      "nr": "415",
+      "title": "Danmarksfilm",
+      "category": "Danmark"
+    },
+    {
+      "nr": "416",
+      "title": "Er Vesterhavet vest nok",
+      "category": "Danmark"
+    },
+    {
+      "nr": "417",
+      "title": "Nordisk Hymne",
+      "category": "Norden"
+    },
+    {
+      "nr": "418",
+      "title": "Vort ældgamle land",
+      "category": "Norden - Grønland"
+    },
+    {
+      "nr": "419",
+      "title": "Nunarput utoqqarsuanngoravit (Vort ældgamle land)",
+      "category": "Norden - Grønland"
+    },
+    {
+      "nr": "420",
+      "title": "Et vældigt klippeland",
+      "category": "Norden - Grønland"
+    },
+    {
+      "nr": "421",
+      "title": "Nuna Asiilasooq (Et vældigt klippeland)",
+      "category": "Norden - Grønland"
+    },
+    {
+      "nr": "422",
+      "title": "Højt over jorden den blånende himmel",
+      "category": "Norden - Grønland"
+    },
+    {
+      "nr": "423",
+      "title": "Ung har jeg været",
+      "category": "Norden - Grønland"
+    },
+    {
+      "nr": "424",
+      "title": "Som en morgen, når solen står strålende op",
+      "category": "Norden - Grønland"
+    },
+    {
+      "nr": "425",
+      "title": "Arnajaraqs vandringssang",
+      "category": "Norden - Grønland"
+    },
+    {
+      "nr": "426",
+      "title": "O Færø, så fager",
+      "category": "Norden - Færøerne"
+    },
+    {
+      "nr": "427",
+      "title": "Tú alfagra land mítt (O Færo, så fager)",
+      "category": "Norden - Færøerne"
+    },
+    {
+      "nr": "428",
+      "title": "Den mindste klump",
+      "category": "Norden - Færøerne"
+    },
+    {
+      "nr": "429",
+      "title": "Kom nu veninde",
+      "category": "Norden - Færøerne"
+    },
+    {
+      "nr": "430",
+      "title": "Min blomst",
+      "category": "Norden - Færøerne"
+    },
+    {
+      "nr": "431",
+      "title": "Vort hjemlands Gud",
+      "category": "Norden - Island"
+    },
+    {
+      "nr": "432",
+      "title": "Ó, Guð, vors lands (Vort hjemlands Gud)",
+      "category": "Norden - Island"
+    },
+    {
+      "nr": "433",
+      "title": "O sommersol, så signefuld!",
+      "category": "Norden - Island"
+    },
+    {
+      "nr": "434",
+      "title": "Rid nu, rid nu rask hen over sandet",
+      "category": "Norden - Island"
+    },
+    {
+      "nr": "435",
+      "title": "Ja, vi elsker dette landet",
+      "category": "Norden - Norge"
+    },
+    {
+      "nr": "436",
+      "title": "Du gamla, du fria",
+      "category": "Norden - Sverige"
+    },
+    {
+      "nr": "437",
+      "title": "Gubben Noach",
+      "category": "Norden - Sverige"
+    },
+    {
+      "nr": "438",
+      "title": "Fjäriln vingad syns på Haga",
+      "category": "Norden - Sverige"
+    },
+    {
+      "nr": "439",
+      "title": "Vila vid denna källa!",
+      "category": "Norden - Sverige"
+    },
+    {
+      "nr": "440",
+      "title": "Ack, Värmeland, du sköna",
+      "category": "Norden - Sverige"
+    },
+    {
+      "nr": "441",
+      "title": "Ålandsvisen",
+      "category": "Norden - Åland"
+    },
+    {
+      "nr": "442",
+      "title": "Vårt land, vårt land",
+      "category": "Norden - Finland"
+    },
+    {
+      "nr": "443",
+      "title": "Finlandia",
+      "category": "Norden - Finland"
+    },
+    {
+      "nr": "444",
+      "title": "En yndig og frydefuld sommertid",
+      "category": "Kærlighed"
+    },
+    {
+      "nr": "445",
+      "title": "Greensleeves",
+      "category": "Kærlighed"
+    },
+    {
+      "nr": "446",
+      "title": "It was a lover and his lass",
+      "category": "Kærlighed"
+    },
+    {
+      "nr": "447",
+      "title": "Chrysillis, du mit verdens guld",
+      "category": "Kærlighed"
+    },
+    {
+      "nr": "448",
+      "title": "Jag vet en dejlig rosa",
+      "category": "Kærlighed"
+    },
+    {
+      "nr": "449",
+      "title": "Vem kan segla förutan vind",
+      "category": "Kærlighed"
+    },
+    {
+      "nr": "450",
+      "title": "Uti vår hage där växa blå bär",
+      "category": "Kærlighed"
+    },
+    {
+      "nr": "451",
+      "title": "Heidenröslein",
+      "category": "Kærlighed"
+    },
+    {
+      "nr": "452",
+      "title": "Jeg kan se på dine øjne",
+      "category": "Kærlighed"
+    },
+    {
+      "nr": "453",
+      "title": "Det var en lørdag aften",
+      "category": "Kærlighed"
+    },
+    {
+      "nr": "454",
+      "title": "Det var en lørdag aften (PH)",
+      "category": "Kærlighed"
+    },
+    {
+      "nr": "455",
+      "title": "Visa från Utanmyra",
+      "category": "Kærlighed"
+    },
+    {
+      "nr": "456",
+      "title": "Roselil' og hendes moder",
+      "category": "Kærlighed"
+    },
+    {
+      "nr": "457",
+      "title": "Hun er sød",
+      "category": "Kærlighed"
+    },
+    {
+      "nr": "458",
+      "title": "Mads Doss",
+      "category": "Kærlighed"
+    },
+    {
+      "nr": "459",
+      "title": "Hvad er det, min Marie",
+      "category": "Kærlighed"
+    },
+    {
+      "nr": "460",
+      "title": "Det er så yndigt at følges ad",
+      "category": "Kærlighed"
+    },
+    {
+      "nr": "461",
+      "title": "Til en veninde",
+      "category": "Kærlighed"
+    },
+    {
+      "nr": "462",
+      "title": "Hvis jeg kunne synge",
+      "category": "Kærlighed"
+    },
+    {
+      "nr": "463",
+      "title": "Landskab",
+      "category": "Kærlighed"
+    },
+    {
+      "nr": "464",
+      "title": "Den milde dag er lys og lang",
+      "category": "Kærlighed"
+    },
+    {
+      "nr": "465",
+      "title": "Min pige er så lys som rav",
+      "category": "Kærlighed"
+    },
+    {
+      "nr": "466",
+      "title": "Den första gång jag såg dig",
+      "category": "Kærlighed"
+    },
+    {
+      "nr": "467",
+      "title": "Hvorfor er lykken så lunefuld",
+      "category": "Kærlighed"
+    },
+    {
+      "nr": "468",
+      "title": "Så tag mit hjerte",
+      "category": "Kærlighed"
+    },
+    {
+      "nr": "469",
+      "title": "Stille nat",
+      "category": "Kærlighed"
+    },
+    {
+      "nr": "470",
+      "title": "Til en følsom veninde",
+      "category": "Kærlighed"
+    },
+    {
+      "nr": "471",
+      "title": "Dansevise",
+      "category": "Kærlighed"
+    },
+    {
+      "nr": "472",
+      "title": "Å, den som var en løvetann",
+      "category": "Kærlighed"
+    },
+    {
+      "nr": "473",
+      "title": "Veronica, Veronica",
+      "category": "Kærlighed"
+    },
+    {
+      "nr": "474",
+      "title": "Visen om de atten svaner",
+      "category": "Kærlighed"
+    },
+    {
+      "nr": "475",
+      "title": "Smuk og dejlig",
+      "category": "Kærlighed"
+    },
+    {
+      "nr": "476",
+      "title": "Lille sang til Nina",
+      "category": "Kærlighed"
+    },
+    {
+      "nr": "477",
+      "title": "Aftentur med Rosalina",
+      "category": "Kærlighed"
+    },
+    {
+      "nr": "478",
+      "title": "Da jeg mødte dig",
+      "category": "Kærlighed"
+    },
+    {
+      "nr": "479",
+      "title": "Hallelujah",
+      "category": "Kærlighed"
+    },
+    {
+      "nr": "480",
+      "title": "Forelskelsessang",
+      "category": "Kærlighed"
+    },
+    {
+      "nr": "481",
+      "title": "Kærlighedssang ved et tab",
+      "category": "Kærlighed"
+    },
+    {
+      "nr": "482",
+      "title": "Fields of Gold",
+      "category": "Kærlighed"
+    },
+    {
+      "nr": "483",
+      "title": "Undantag",
+      "category": "Kærlighed"
+    },
+    {
+      "nr": "484",
+      "title": "Right next to the right one",
+      "category": "Kærlighed"
+    },
+    {
+      "nr": "485",
+      "title": "Skybrud",
+      "category": "Kærlighed"
+    },
+    {
+      "nr": "486",
+      "title": "Fortabt er jeg stadig",
+      "category": "Kærlighed"
+    },
+    {
+      "nr": "487",
+      "title": "De milde vinde en forårsnat",
+      "category": "Kærlighed"
+    },
+    {
+      "nr": "488",
+      "title": "Dronning Dagmars død",
+      "category": "Folkeviser og ballader"
+    },
+    {
+      "nr": "489",
+      "title": "Ebbe Skammelsøn",
+      "category": "Folkeviser og ballader"
+    },
+    {
+      "nr": "490",
+      "title": "Elverskud",
+      "category": "Folkeviser og ballader"
+    },
+    {
+      "nr": "491",
+      "title": "Harpens kraft",
+      "category": "Folkeviser og ballader"
+    },
+    {
+      "nr": "492",
+      "title": "Agnete og Havmanden",
+      "category": "Folkeviser og ballader"
+    },
+    {
+      "nr": "493",
+      "title": "Ramund var sig en bedre mand",
+      "category": "Folkeviser og ballader"
+    },
+    {
+      "nr": "494",
+      "title": "Der stode tre skalke",
+      "category": "Folkeviser og ballader"
+    },
+    {
+      "nr": "495",
+      "title": "Der står en lind i min faders gård",
+      "category": "Folkeviser og ballader"
+    },
+    {
+      "nr": "496",
+      "title": "To søstre",
+      "category": "Folkeviser og ballader"
+    },
+    {
+      "nr": "497",
+      "title": "Stolt Vesselil",
+      "category": "Folkeviser og ballader"
+    },
+    {
+      "nr": "498",
+      "title": "Ravnen",
+      "category": "Folkeviser og ballader"
+    },
+    {
+      "nr": "499",
+      "title": "Bonden og Elverpigen",
+      "category": "Folkeviser og ballader"
+    },
+    {
+      "nr": "500",
+      "title": "Leonoras vise",
+      "category": "Folkeviser og ballader"
+    },
+    {
+      "nr": "501",
+      "title": "Jeg husker det hele, jeg husker ingenting",
+      "category": "Folkeviser og ballader"
+    },
+    {
+      "nr": "502",
+      "title": "Velfærdsdødedansen",
+      "category": "Folkeviser og ballader"
+    },
+    {
+      "nr": "503",
+      "title": "Bladet i bogen sig vender",
+      "category": "Historien"
+    },
+    {
+      "nr": "504",
+      "title": "Du bærer din fortid",
+      "category": "Historien"
+    },
+    {
+      "nr": "505",
+      "title": "Som dybest brønd gi'r altid klarest vand",
+      "category": "Historien"
+    },
+    {
+      "nr": "506",
+      "title": "Universet var tavst",
+      "category": "Historien"
+    },
+    {
+      "nr": "507",
+      "title": "Drømte mig en drøm i nat",
+      "category": "Historien"
+    },
+    {
+      "nr": "508",
+      "title": "I alle de riger og lande",
+      "category": "Historien"
+    },
+    {
+      "nr": "509",
+      "title": "På Sjølunds fagre sletter",
+      "category": "Historien"
+    },
+    {
+      "nr": "510",
+      "title": "Sol er oppe",
+      "category": "Historien"
+    },
+    {
+      "nr": "511",
+      "title": "Kong Vermund den gamle",
+      "category": "Historien"
+    },
+    {
+      "nr": "512",
+      "title": "Danmark, dejligst vang og vænge",
+      "category": "Historien"
+    },
+    {
+      "nr": "513",
+      "title": "Morten Luther",
+      "category": "Historien"
+    },
+    {
+      "nr": "514",
+      "title": "På Tave bondes ager ved Birkende by",
+      "category": "Historien"
+    },
+    {
+      "nr": "515",
+      "title": "Skipper Klements morgensang",
+      "category": "Historien"
+    },
+    {
+      "nr": "516",
+      "title": "Kong Christian stod ved højen mast",
+      "category": "Historien"
+    },
+    {
+      "nr": "517",
+      "title": "Leonoras morgendigt",
+      "category": "Historien"
+    },
+    {
+      "nr": "518",
+      "title": "Udrust dig, helt fra Golgata",
+      "category": "Historien"
+    },
+    {
+      "nr": "519",
+      "title": "Kommer hid, I piger små",
+      "category": "Historien"
+    },
+    {
+      "nr": "520",
+      "title": "Sig nærmer tiden, da jeg må væk",
+      "category": "Historien"
+    },
+    {
+      "nr": "521",
+      "title": "Dengang jeg drog afsted",
+      "category": "Historien"
+    },
+    {
+      "nr": "522",
+      "title": "Her rejses en skole som så mange før",
+      "category": "Historien"
+    },
+    {
+      "nr": "523",
+      "title": "Det var en sommermorgen",
+      "category": "Historien"
+    },
+    {
+      "nr": "524",
+      "title": "Vi sålde våra hemman",
+      "category": "Historien"
+    },
+    {
+      "nr": "525",
+      "title": "Du skønne land med dal og bakker fagre",
+      "category": "Historien"
+    },
+    {
+      "nr": "526",
+      "title": "Hvad synger du om så højt i det blå",
+      "category": "Historien"
+    },
+    {
+      "nr": "527",
+      "title": "Det, som lysner over vangen",
+      "category": "Historien"
+    },
+    {
+      "nr": "528",
+      "title": "En vise om andemad",
+      "category": "Historien"
+    },
+    {
+      "nr": "529",
+      "title": "Det haver så nyligen regnet",
+      "category": "Historien"
+    },
+    {
+      "nr": "530",
+      "title": "Waltzing Matilda",
+      "category": "Historien"
+    },
+    {
+      "nr": "531",
+      "title": "Madeleine",
+      "category": "Historien"
+    },
+    {
+      "nr": "532",
+      "title": "Det lyder som et eventyr",
+      "category": "Historien"
+    },
+    {
+      "nr": "533",
+      "title": "Rejs jer, fordømte her på jorden",
+      "category": "Historien"
+    },
+    {
+      "nr": "534",
+      "title": "Flyv højt, vor sang, på stærke vinger",
+      "category": "Historien"
+    },
+    {
+      "nr": "535",
+      "title": "Snart dages det, brødre, det lysner i øst",
+      "category": "Historien"
+    },
+    {
+      "nr": "536",
+      "title": "Jeg bærer med smil min byrde",
+      "category": "Historien"
+    },
+    {
+      "nr": "537",
+      "title": "Det er os, det er os",
+      "category": "Historien"
+    },
+    {
+      "nr": "538",
+      "title": "Når jeg ser et rødt flag smælde",
+      "category": "Historien"
+    },
+    {
+      "nr": "539",
+      "title": "Danmark for folket",
+      "category": "Historien"
+    },
+    {
+      "nr": "540",
+      "title": "Die Moorsoldaten",
+      "category": "Historien"
+    },
+    {
+      "nr": "541",
+      "title": "De mørke fugle fløj",
+      "category": "Historien"
+    },
+    {
+      "nr": "542",
+      "title": "Man binder os på mund og hånd",
+      "category": "Historien"
+    },
+    {
+      "nr": "543",
+      "title": "Den tiende muse",
+      "category": "Historien"
+    },
+    {
+      "nr": "544",
+      "title": "Det mørkner i vort år",
+      "category": "Historien"
+    },
+    {
+      "nr": "545",
+      "title": "Men det bli'r atter stille efter stormen",
+      "category": "Historien"
+    },
+    {
+      "nr": "546",
+      "title": "En lærke letted, og tusind fulgte",
+      "category": "Historien"
+    },
+    {
+      "nr": "547",
+      "title": "Det kom som en susen ved aften",
+      "category": "Historien"
+    },
+    {
+      "nr": "548",
+      "title": "Forår over Europa",
+      "category": "Historien"
+    },
+    {
+      "nr": "549",
+      "title": "Jutlandia",
+      "category": "Historien"
+    },
+    {
+      "nr": "550",
+      "title": "Where have all the flowers gone",
+      "category": "Historien"
+    },
+    {
+      "nr": "551",
+      "title": "We Shall Overcome",
+      "category": "Historien"
+    },
+    {
+      "nr": "552",
+      "title": "Blowin’ in the Wind",
+      "category": "Historien"
+    },
+    {
+      "nr": "553",
+      "title": "Penny Lane",
+      "category": "Historien"
+    },
+    {
+      "nr": "554",
+      "title": "I kan ikke slå os ihjel (Christiania)",
+      "category": "Historien"
+    },
+    {
+      "nr": "555",
+      "title": "Wind of Change",
+      "category": "Historien"
+    },
+    {
+      "nr": "556",
+      "title": "Fuglene",
+      "category": "Historien"
+    },
+    {
+      "nr": "557",
+      "title": "Man må trække en grænse",
+      "category": "Historien"
+    },
+    {
+      "nr": "558",
+      "title": "Hver dag en ny dag",
+      "category": "Historien"
+    },
+    {
+      "nr": "559",
+      "title": "Paradiset",
+      "category": "Bibelhistorien"
+    },
+    {
+      "nr": "560",
+      "title": "Abraham sad i Mamre-lund",
+      "category": "Bibelhistorien"
+    },
+    {
+      "nr": "561",
+      "title": "Kong Farao var en ugudelig krop",
+      "category": "Bibelhistorien"
+    },
+    {
+      "nr": "562",
+      "title": "Jeg gik i marken og vogtede får",
+      "category": "Bibelhistorien"
+    },
+    {
+      "nr": "563",
+      "title": "Guldkalven",
+      "category": "Bibelhistorien"
+    },
+    {
+      "nr": "564",
+      "title": "Der sad en fisker så tankefuld",
+      "category": "Bibelhistorien"
+    },
+    {
+      "nr": "565",
+      "title": "I kvæld blev der banket på helvedes port",
+      "category": "Bibelhistorien"
+    },
+    {
+      "nr": "566",
+      "title": "Nu hviler mark og enge",
+      "category": "Aften"
+    },
+    {
+      "nr": "567",
+      "title": "Den klare sol går ned",
+      "category": "Aften"
+    },
+    {
+      "nr": "568",
+      "title": "Sig månen langsomt hæver",
+      "category": "Aften"
+    },
+    {
+      "nr": "569",
+      "title": "Der Mond ist aufgegangen",
+      "category": "Aften"
+    },
+    {
+      "nr": "570",
+      "title": "Nu er jord og himmel stille",
+      "category": "Aften"
+    },
+    {
+      "nr": "571",
+      "title": "Natten er så stille",
+      "category": "Aften"
+    },
+    {
+      "nr": "572",
+      "title": "Der står et slot i vesterled",
+      "category": "Aften"
+    },
+    {
+      "nr": "573",
+      "title": "Dagen går med raske fjed",
+      "category": "Aften"
+    },
+    {
+      "nr": "574",
+      "title": "Bliv hos os, når dagen hælder",
+      "category": "Aften"
+    },
+    {
+      "nr": "575",
+      "title": "Fred hviler over land og by",
+      "category": "Aften"
+    },
+    {
+      "nr": "576",
+      "title": "Kølig det lufter i måneskin mat",
+      "category": "Aften"
+    },
+    {
+      "nr": "577",
+      "title": "Altid frejdig, når du går",
+      "category": "Aften"
+    },
+    {
+      "nr": "578",
+      "title": "Wiegenlied",
+      "category": "Aften"
+    },
+    {
+      "nr": "579",
+      "title": "Tunge, mørke natteskyer",
+      "category": "Aften"
+    },
+    {
+      "nr": "580",
+      "title": "Jeronimus' sang",
+      "category": "Aften"
+    },
+    {
+      "nr": "581",
+      "title": "Sænk kun dit hoved, du blomst",
+      "category": "Aften"
+    },
+    {
+      "nr": "582",
+      "title": "Stille, hjerte, sol går ned",
+      "category": "Aften"
+    },
+    {
+      "nr": "583",
+      "title": "Sov, min egen, sov, lille nor",
+      "category": "Aften"
+    },
+    {
+      "nr": "584",
+      "title": "Byssan lull",
+      "category": "Aften"
+    },
+    {
+      "nr": "585",
+      "title": "Solen er så rød, mor",
+      "category": "Aften"
+    },
+    {
+      "nr": "586",
+      "title": "Forårsnat",
+      "category": "Aften"
+    },
+    {
+      "nr": "587",
+      "title": "Herre min Gud, vad den månen lyser",
+      "category": "Aften"
+    },
+    {
+      "nr": "588",
+      "title": "Sov på min arm",
+      "category": "Aften"
+    },
+    {
+      "nr": "589",
+      "title": "Noget om en dejlig nat",
+      "category": "Aften"
+    },
+    {
+      "nr": "590",
+      "title": "Nu går solen sin vej",
+      "category": "Aften"
+    },
+    {
+      "nr": "591",
+      "title": "Du, som har tændt millioner af stjerner",
+      "category": "Aften"
+    },
+    {
+      "nr": "592",
+      "title": "Go' nu nat",
+      "category": "Aften"
+    },
+    {
+      "nr": "593",
+      "title": "Et hav, der vugger sig til ro",
+      "category": "Aften"
+    },
+    {
+      "nr": "594",
+      "title": "Ró",
+      "category": "Aften"
+    },
+    {
+      "nr": "595",
+      "title": "Sov nu sødt",
+      "category": "Aften"
+    },
+    {
+      "nr": "596",
+      "title": "De blå og grønne nætter",
+      "category": "Aften"
+    },
+    {
+      "nr": "597",
+      "title": "Nirvana",
+      "category": "Aften"
+    },
+    {
+      "nr": "598",
+      "title": "Så, min sol, gå bare ned",
+      "category": "Aften"
+    },
+    {
+      "nr": "599",
+      "title": "Dagen slipper grebet",
+      "category": "Aften"
+    },
+    {
+      "nr": "600",
+      "title": "Aftenbøn",
+      "category": "Aften"
+    },
+    {
+      "nr": "601",
+      "title": "I skovens dybe stille ro",
+      "category": "Aften"
+    }
+  ]
+}

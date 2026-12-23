@@ -1,0 +1,54 @@
+{
+  "$schema": "https://raw.githubusercontent.com/fallow-rs/fallow/main/schema.json",
+  "entry": [
+    "src/main.js",
+    "tests/**/*.test.js"
+  ],
+  "ignorePatterns": [
+    "dist/**",
+    "public/**",
+    "src/data/seed-*.js"
+  ],
+  "boundaries": {
+    "zones": [
+      {
+        "name": "domain",
+        "patterns": ["src/domain/**", "src/types.js"]
+      },
+      {
+        "name": "data",
+        "patterns": ["src/data/**", "src/firebase-config.js"]
+      },
+      {
+        "name": "legacy-services",
+        "patterns": ["src/services/**"]
+      },
+      {
+        "name": "ui",
+        "patterns": ["src/ui/**", "src/main.js"]
+      }
+    ],
+    "rules": [
+      {
+        "from": "domain",
+        "allow": []
+      },
+      {
+        "from": "data",
+        "allow": ["domain"]
+      },
+      {
+        "from": "ui",
+        "allow": ["domain", "data", "legacy-services"]
+      },
+      {
+        "from": "legacy-services",
+        "allow": ["domain", "data"]
+      }
+    ]
+  },
+  "rules": {
+    "circular-dependency": "error",
+    "boundary-violation": "warn"
+  }
+}

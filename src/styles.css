@@ -1,0 +1,6053 @@
+:root {
+  --bg: #f1f5f9;
+  --surface: #ffffff;
+  --sidebar-bg: #0f172a;
+  --text: #0f172a;
+  --muted: #64748b;
+  --border: #e2e8f0;
+  --primary: #1d4ed8;
+  --primary-hover: #1e40af;
+  --ok-bg: #ecfdf5;
+  --ok-text: #065f46;
+  --warn-bg: #fffbeb;
+  --warn-text: #92400e;
+  --bad-bg: #fef2f2;
+  --bad-text: #991b1b;
+  --radius: 12px;
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  line-height: 1.5;
+}
+
+/* === App Shell & Moderne Sidebar === */
+.app-shell { display: flex; min-height: 100vh; }
+.sidebar {
+  width: 265px;
+  flex-shrink: 0;
+  background: var(--sidebar-bg);
+  color: #e2e8f0;
+  padding: 1.15rem .95rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow-y: auto;
+}
+.sidebar-brand { display: flex; align-items: center; gap: .75rem; padding-bottom: .75rem; border-bottom: 1px solid #1e293b; }
+.brand-logo {
+  width: 40px; height: 40px; border-radius: 10px;
+  background: linear-gradient(135deg, #2563eb, #1d4ed8);
+  color: #fff; font-weight: 900; display: grid; place-items: center; letter-spacing: .5px;
+}
+.brand-title { font-weight: 800; font-size: 1.05rem; color: #fff; line-height: 1.15; }
+
+.sidebar-selectors { display: flex; flex-direction: column; gap: .55rem; }
+.sb-sel-label { font-size: .72rem; text-transform: uppercase; letter-spacing: .5px; color: #94a3b8; margin: 0; font-weight: 700; }
+.sb-sel-label select {
+  margin-top: .2rem; width: 100%; background: #1e293b; color: #f8fafc;
+  border: 1px solid #334155; border-radius: 7px; padding: .42rem .55rem; font-size: .84rem;
+}
+
+.sidebar-nav { display: flex; flex-direction: column; gap: .2rem; }
+.nav-group-label {
+  font-size: .7rem; text-transform: uppercase; letter-spacing: .7px;
+  color: #64748b; font-weight: 700; margin: .75rem 0 .2rem .5rem;
+}
+.nav-btn {
+  text-align: left; background: transparent; border: none; color: #cbd5e1;
+  padding: .55rem .75rem; border-radius: 8px; cursor: pointer;
+  font-size: .9rem; font-weight: 500; transition: all .12s ease;
+}
+.nav-btn:hover { background: rgba(255,255,255,.08); color: #fff; }
+.nav-btn.active { background: #2563eb; color: #fff; font-weight: 600; box-shadow: 0 2px 8px rgba(37,99,235,.35); }
+.nav-btn-highlight { margin-top: .35rem; background: rgba(37,99,235,.18); color: #93c5fd; }
+
+.main-canvas { flex: 1; min-width: 0; padding: 1.5rem 1.75rem 3.5rem; max-width: 1460px; }
+
+@media (max-width: 900px) {
+  .app-shell { flex-direction: column; }
+  .sidebar { width: 100%; height: auto; position: static; }
+  .main-canvas { padding: 1rem; }
+}
+
+/* === Subtabs === */
+.subtabs { display: flex; gap: .4rem; margin-bottom: 1rem; flex-wrap: wrap; }
+.subtab-btn {
+  background: #fff; border: 1px solid var(--border); color: var(--muted);
+  padding: .5rem .95rem; border-radius: 8px; cursor: pointer; font-weight: 600; font-size: .88rem;
+}
+.subtab-btn:hover { color: var(--text); background: #f8fafc; }
+.subtab-btn.active { background: #0f172a; color: #fff; border-color: #0f172a; }
+
+/* === Generelle kort, knapper, tabeller === */
+.page-head {
+  display: flex; justify-content: space-between; align-items: flex-start;
+  gap: 1rem; flex-wrap: wrap; margin-bottom: 1.25rem;
+}
+.page-head h1 { margin: 0; font-size: 1.55rem; letter-spacing: -.01em; }
+.subtitle { margin: .25rem 0 0; color: var(--muted); font-size: .93rem; }
+.head-actions { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
+
+.card {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 1.25rem;
+  box-shadow: 0 1px 3px rgba(15,23,42,.04);
+}
+.card h2 { margin: 0 0 .65rem; font-size: 1.12rem; }
+.card h3 { margin: 0 0 .45rem; font-size: .98rem; }
+
+.kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 1rem; margin-bottom: 1.25rem; }
+.kpi-card { background: var(--surface); border: 1px solid var(--border); border-left: 5px solid var(--primary); border-radius: var(--radius); padding: 1rem 1.15rem; }
+.kpi-card.status-ok { border-left-color: #10b981; }
+.kpi-card.status-bad { border-left-color: #ef4444; background: #fff8f8; }
+.kpi-label { font-size: .76rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .4px; }
+.kpi-value { font-size: 1.7rem; font-weight: 800; margin: .2rem 0; }
+.kpi-sub { font-size: .83rem; color: var(--muted); }
+
+.two-col { display: grid; grid-template-columns: 1.15fr 1fr; gap: 1.25rem; align-items: start; }
+@media (max-width: 1020px) { .two-col { grid-template-columns: 1fr; } }
+
+.table-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: .89rem; }
+th, td { text-align: left; padding: .55rem .6rem; border-bottom: 1px solid var(--border); vertical-align: top; }
+th { font-size: .75rem; text-transform: uppercase; color: var(--muted); background: #f8fafc; letter-spacing: .3px; }
+.row-archived { opacity: .6; background: #f8fafc; }
+.row-bad { background: var(--bad-bg); }
+
+.btn {
+  border: 1px solid transparent; border-radius: 8px; padding: .5rem .95rem;
+  font-size: .88rem; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: .35rem;
+}
+.btn-sm { padding: .34rem .68rem; font-size: .82rem; }
+.btn-primary { background: var(--primary); color: #fff; }
+.btn-primary:hover { background: var(--primary-hover); }
+.btn-outline { background: #fff; border-color: var(--border); color: var(--text); }
+.btn-outline:hover { background: #f8fafc; }
+.btn-danger-outline { background: #fff; border-color: #fecaca; color: #b91c1c; }
+.btn-danger-outline:hover { background: #fef2f2; }
+
+.badge { display: inline-block; padding: .15rem .55rem; border-radius: 999px; font-size: .75rem; font-weight: 600; }
+.badge-ok { background: var(--ok-bg); color: var(--ok-text); }
+.badge-warn { background: var(--warn-bg); color: var(--warn-text); }
+.badge-bad { background: var(--bad-bg); color: var(--bad-text); }
+.badge-info { background: #dbeafe; color: #1e40af; }
+.badge-neutral { background: #f1f5f9; color: #334155; }
+.badge-arena-teams { background: #dbeafe; color: #1e40af; }
+.badge-arena-vejledning { background: #fef3c7; color: #92400e; }
+.badge-arena-dgl { background: #d1fae5; color: #065f46; }
+.badge-arena-connected { background: #ede9fe; color: #5b21b6; }
+
+.chip { display: inline-block; background: #f1f5f9; color: #1e293b; padding: .15rem .5rem; border-radius: 6px; font-size: .8rem; margin: 2px; }
+.chip-wrap { display: flex; flex-wrap: wrap; gap: .35rem; }
+.chip-btn { border: 1px solid var(--border); cursor: pointer; background: #fff; }
+.chip-btn:hover { background: #eff6ff; border-color: #93c5fd; }
+
+.dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; }
+.muted { color: var(--muted); }
+.small { font-size: .82rem; }
+.full-w { width: 100%; }
+
+.filter-bar { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; margin-bottom: 1rem; }
+.filter-group { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; }
+
+input[type="text"], input[type="email"], input[type="number"], input[type="date"], input[type="time"], input[type="search"], select, textarea {
+  border: 1px solid var(--border); border-radius: 7px; padding: .42rem .6rem;
+  font: inherit; font-size: .88rem; background: #fff; color: var(--text);
+}
+textarea { width: 100%; resize: vertical; }
+label { display: flex; flex-direction: column; gap: .28rem; font-size: .84rem; font-weight: 600; margin-bottom: .7rem; }
+.form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; }
+.form-grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: .75rem; }
+@media (max-width: 780px) { .form-grid, .form-grid-3 { grid-template-columns: 1fr; } }
+.inline-form { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; }
+.stack-form { display: flex; flex-direction: column; gap: .25rem; }
+.checkbox-line { flex-direction: row; align-items: center; gap: .45rem; font-weight: 500; }
+.form-footer { display: flex; gap: .5rem; margin-top: .5rem; }
+.form-footer input { flex: 1; }
+
+/* === Fagside (fuld bredde + sammenfoldelig stamdata + RTE) === */
+.course-page { display: flex; flex-direction: column; gap: 1.15rem; }
+.course-section { padding: 1.25rem; }
+.collapsible-card { padding: 0; overflow: hidden; }
+.collapsible-summary {
+  list-style: none; cursor: pointer; padding: .85rem 1.25rem;
+  display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap;
+  background: #f8fafc;
+}
+.collapsible-summary::-webkit-details-marker { display: none; }
+.summary-left { display: flex; align-items: center; gap: .55rem; flex-wrap: wrap; }
+.summary-title { font-weight: 700; font-size: .95rem; }
+.summary-pills { display: flex; align-items: center; gap: .25rem; flex-wrap: wrap; }
+.summary-toggle-label { font-size: .84rem; font-weight: 600; color: var(--primary); }
+.collapsible-body { padding: 1.1rem 1.25rem 1.25rem; border-top: 1px solid var(--border); }
+
+.teacher-picker { margin: .65rem 0 1rem; }
+.field-label { display: block; font-size: .84rem; font-weight: 600; margin-bottom: .35rem; }
+.teacher-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(205px, 1fr));
+  gap: .3rem; max-height: 165px; overflow-y: auto;
+  border: 1px solid var(--border); border-radius: 7px; padding: .5rem; background: #f8fafc;
+}
+.teacher-opt { flex-direction: row; align-items: center; gap: .4rem; margin: 0; font-weight: 400; font-size: .82rem; }
+.section-head { display: flex; justify-content: space-between; align-items: flex-start; gap: .75rem; flex-wrap: wrap; margin-bottom: .75rem; }
+.lesson-table th { white-space: nowrap; }
+.lesson-table td { padding: .42rem .42rem; }
+.lesson-table textarea { min-height: 52px; font-size: .85rem; }
+.lesson-num { font-weight: 700; color: var(--primary); }
+.empty-box { padding: 1.5rem; text-align: center; color: var(--muted); border: 1px dashed var(--border); border-radius: 8px; }
+.info-banner { background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 8px; padding: .6rem .85rem; margin-bottom: .75rem; display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
+
+/* === Rich Text Editor === */
+.rte-stack { display: flex; flex-direction: column; gap: 1rem; }
+.rte-wrapper { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: #fff; }
+.rte-header { background: #f8fafc; border-bottom: 1px solid var(--border); padding: .48rem .75rem; display: flex; justify-content: space-between; align-items: center; gap: .75rem; flex-wrap: wrap; }
+.rte-label { font-weight: 700; font-size: .88rem; margin-right: .45rem; }
+.rte-hint { font-size: .79rem; color: var(--muted); }
+.rte-toolbar { display: flex; align-items: center; gap: .25rem; flex-wrap: wrap; }
+.rte-btn { background: #fff; border: 1px solid var(--border); border-radius: 5px; padding: .24rem .48rem; font-size: .8rem; cursor: pointer; color: var(--text); }
+.rte-btn:hover { background: #eff6ff; border-color: #93c5fd; color: var(--primary); }
+.rte-sep { width: 1px; height: 18px; background: var(--border); margin: 0 .15rem; }
+.rte-editable { min-height: 115px; padding: .85rem 1rem; outline: none; font-size: .94rem; line-height: 1.6; }
+.rte-editable:focus { background: #fcfdff; box-shadow: inset 0 0 0 2px rgba(29, 78, 216, 0.14); }
+.rte-editable h3 { margin: .5rem 0 .25rem; font-size: 1.03rem; }
+.rte-editable p { margin: 0 0 .5rem; }
+.rte-editable blockquote { margin: .5rem 0; padding: .4rem .85rem; border-left: 3px solid var(--primary); background: #f8fafc; }
+
+/* === VISUEL SKEMAEDITOR (Drag & Drop + Resize + VIH-farver) === */
+.vsched-wrap { display: flex; flex-direction: column; gap: .85rem; }
+.vsched-topbar {
+  display: flex; justify-content: space-between; align-items: center;
+  gap: .75rem; flex-wrap: wrap; padding-bottom: .65rem; border-bottom: 1px solid var(--border);
+}
+.vsched-stats { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; }
+.vstat { background: #f1f5f9; padding: .25rem .65rem; border-radius: 999px; font-size: .82rem; }
+.vstat.ok { background: var(--ok-bg); color: var(--ok-text); }
+
+.vsched-main { display: grid; grid-template-columns: 185px 1fr; gap: 1rem; align-items: start; }
+@media (max-width: 860px) { .vsched-main { grid-template-columns: 1fr; } }
+
+.vsched-palette {
+  background: #f8fafc; border: 1px solid var(--border); border-radius: 10px;
+  padding: .65rem; display: flex; flex-direction: column; gap: .4rem;
+}
+.vsched-palette-title { font-size: .74rem; font-weight: 800; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); margin-bottom: .15rem; }
+.palette-chip {
+  padding: .42rem .6rem; border-radius: 7px; font-size: .82rem; font-weight: 700;
+  cursor: grab; display: flex; justify-content: space-between; align-items: center;
+  box-shadow: 0 1px 2px rgba(0,0,0,.08); user-select: none;
+}
+.palette-chip:active { cursor: grabbing; opacity: .85; }
+.palette-dur { font-size: .72rem; opacity: .85; font-weight: 600; }
+
+.vsched-grid-scroll { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; background: #fff; }
+.vsched-grid-head { display: grid; background: #f8fafc; border-bottom: 1px solid var(--border); }
+.vsched-corner { font-size: .72rem; font-weight: 700; color: var(--muted); text-align: center; padding: .55rem 0; }
+.vsched-col-head { text-align: center; font-weight: 700; font-size: .84rem; padding: .55rem .35rem; border-left: 1px solid var(--border); }
+
+.vsched-grid-body { display: grid; position: relative; }
+.vsched-hours-col { background: #f8fafc; }
+.vsched-hour-label { font-size: .72rem; color: var(--muted); text-align: right; padding: 3px 7px 0 0; border-bottom: 1px solid var(--border); }
+
+.vsched-drop-col { position: relative; border-left: 1px solid var(--border); cursor: crosshair; }
+.vsched-drop-col.drag-over { background: #eff6ff; }
+.vsched-grid-line { border-bottom: 1px dashed #e2e8f0; pointer-events: none; }
+
+.vsched-block {
+  position: absolute; left: 4px; right: 4px; border-radius: 7px;
+  padding: 4px 7px 8px; overflow: hidden; cursor: grab;
+  box-shadow: 0 2px 5px rgba(15,23,42,.12);
+  transition: box-shadow .12s ease;
+  user-select: none;
+}
+.vsched-block:hover { box-shadow: 0 4px 12px rgba(15,23,42,.22); z-index: 5; }
+.vsched-block.is-pause { opacity: .88; border: 1px solid #cbd5e1; box-shadow: none; }
+.vb-head { display: flex; justify-content: space-between; font-size: .69rem; font-weight: 700; opacity: .9; }
+.vb-ubak { background: rgba(0,0,0,.18); padding: 0 4px; border-radius: 4px; }
+.vb-title { font-size: .82rem; font-weight: 700; line-height: 1.18; margin-top: 1px; }
+.vb-note { font-size: .72rem; opacity: .9; margin-top: 2px; line-height: 1.15; }
+.vb-resize {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 8px;
+  cursor: ns-resize; background: linear-gradient(transparent, rgba(0,0,0,.15));
+}
+
+/* Statisk grafisk ugeskema til Samlet PDF */
+.vsched-static { border: 1px solid #cbd5e1; border-radius: 8px; overflow: hidden; margin: .75rem 0; }
+.vsched-static-head { display: grid; background: #f1f5f9; border-bottom: 1px solid #cbd5e1; }
+.vsched-day-title { text-align: center; font-weight: 700; font-size: 11px; padding: 5px; border-left: 1px solid #e2e8f0; }
+.vsched-static-body { display: grid; position: relative; }
+.vsched-time-col { background: #f8fafc; }
+.vsched-time-slot { font-size: 9px; color: #64748b; text-align: right; padding: 2px 5px 0 0; border-bottom: 1px solid #e2e8f0; }
+.vsched-day-col { position: relative; border-left: 1px solid #e2e8f0; }
+.vsched-hour-line { border-bottom: 1px dashed #e2e8f0; }
+.vsched-block-static { position: absolute; left: 2px; right: 2px; border-radius: 4px; padding: 2px 5px; overflow: hidden; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.vsb-time { font-size: 8px; font-weight: 700; opacity: .9; }
+.vsb-title { font-size: 10px; font-weight: 700; line-height: 1.1; }
+.vsb-note { font-size: 8px; opacity: .9; }
+
+/* === Rejser & Temauger sidebar === */
+.sw-layout { display: grid; grid-template-columns: 260px 1fr; gap: 1.15rem; align-items: start; }
+@media (max-width: 980px) { .sw-layout { grid-template-columns: 1fr; } }
+.sw-sidebar { padding: .55rem; display: flex; flex-direction: column; gap: .3rem; }
+.sw-nav-item { text-align: left; background: transparent; border: 1px solid transparent; border-radius: 8px; padding: .6rem .7rem; cursor: pointer; color: var(--text); }
+.sw-nav-item:hover { background: #f8fafc; border-color: var(--border); }
+.sw-nav-item.active { background: #eff6ff; border-color: #93c5fd; color: #1e3a8a; }
+.sw-nav-top { font-size: .88rem; margin-bottom: .15rem; }
+.sw-nav-meta { display: flex; gap: .45rem; flex-wrap: wrap; font-size: .75rem; color: var(--muted); }
+
+/* === Alerts, Checklists, Modals, Toast === */
+.alert-list { display: flex; flex-direction: column; gap: .45rem; }
+.alert-row { padding: .55rem .75rem; border-radius: 7px; font-size: .88rem; }
+.alert-row.ok { background: var(--ok-bg); color: var(--ok-text); }
+.alert-row.warn { background: var(--warn-bg); color: var(--warn-text); }
+.check-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: .45rem; }
+.check-list li label { flex-direction: row; align-items: center; gap: .5rem; margin: 0; font-weight: 400; }
+.done-item span { text-decoration: line-through; color: var(--muted); }
+.arena-checks { display: flex; gap: .55rem; align-items: center; font-size: .82rem; }
+.arena-checks label { flex-direction: row; align-items: center; gap: .25rem; margin: 0; font-weight: 500; }
+
+.rev-list { display: flex; flex-direction: column; gap: .5rem; }
+.rev-row { display: flex; justify-content: space-between; align-items: center; gap: .75rem; padding: .65rem; border: 1px solid var(--border); border-radius: 7px; font-size: .87rem; }
+.archived-list { list-style: none; padding: 0; margin: .5rem 0 0; }
+.archived-list li { display: flex; justify-content: space-between; align-items: center; padding: .35rem 0; border-bottom: 1px solid var(--border); font-size: .85rem; }
+
+.modal { position: fixed; inset: 0; background: rgba(15,23,42,.55); display: grid; place-items: center; z-index: 50; padding: 1rem; }
+.modal.hidden { display: none; }
+.modal-card { background: #fff; border-radius: var(--radius); padding: 1.25rem; max-width: 680px; width: 100%; max-height: 85vh; overflow-y: auto; }
+
+.dirty-bar {
+  position: fixed; bottom: 1.25rem; left: 50%; transform: translateX(-50%);
+  background: #0f172a; color: #fff; padding: .65rem 1rem .65rem 1.25rem;
+  border-radius: 999px; display: flex; align-items: center; gap: 1rem;
+  box-shadow: 0 10px 25px rgba(15,23,42,.25); z-index: 45; font-size: .88rem;
+}
+.dirty-bar.hidden { display: none; }
+
+#toast-box {
+  position: fixed; bottom: 1.25rem; right: 1.25rem; background: #0f172a; color: #fff;
+  padding: .65rem 1rem; border-radius: 8px; font-size: .88rem;
+  opacity: 0; transform: translateY(10px); transition: all .2s ease; pointer-events: none; z-index: 60;
+}
+#toast-box.show { opacity: 1; transform: translateY(0); }
+
+/* === Samlet PDF / Print === */
+.print-sheet { background: #fff; padding: 2rem; border: 1px solid var(--border); border-radius: var(--radius); }
+.print-school { font-weight: 800; letter-spacing: 2px; color: var(--primary); font-size: .82rem; }
+.meta-table { margin-bottom: 1rem; }
+.meta-table th { width: 190px; }
+.print-values { font-style: italic; background: #f8fafc; padding: 1rem; border-left: 4px solid var(--primary); }
+.print-section { margin-top: 2rem; }
+.print-course { margin-top: 1.5rem; padding-top: 1rem; border-top: 2px solid var(--border); break-inside: avoid; }
+.print-rich { margin: .5rem 0; }
+.print-rich p { margin: .25rem 0; }
+
+@media print {
+  body { background: #fff; }
+  .no-print { display: none !important; }
+  .app-shell { display: block; }
+  .main-canvas { padding: 0; max-width: none; }
+  .print-sheet { border: none; padding: 0; box-shadow: none; }
+  .print-section { page-break-before: always; }
+}
+
+
+/* === v5: Click-to-Edit RTE (ren læsning indtil man klikker) === */
+.rte-wrapper { border: 1px solid transparent; border-radius: 9px; background: transparent; transition: all .15s ease; }
+.rte-wrapper:hover { background: #f8fafc; border-color: #e2e8f0; }
+.rte-wrapper.is-editing { background: #fff; border-color: #93c5fd; box-shadow: 0 0 0 3px rgba(37, 99, 235, .1); }
+
+.rte-top-row {
+  display: flex; justify-content: space-between; align-items: baseline;
+  padding: .35rem .5rem .15rem; gap: .75rem; flex-wrap: wrap;
+}
+.rte-edit-cue { font-size: .76rem; color: var(--muted); opacity: 0; transition: opacity .15s ease; }
+.rte-wrapper:hover .rte-edit-cue { opacity: 1; }
+.rte-wrapper.is-editing .rte-edit-cue { display: none; }
+
+.rte-wrapper .rte-toolbar {
+  display: none;
+  padding: .4rem .6rem;
+  background: #f8fafc;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+.rte-wrapper.is-editing .rte-toolbar { display: flex; }
+
+.rte-wrapper .rte-editable {
+  min-height: 44px;
+  padding: .45rem .6rem .65rem;
+  cursor: text;
+}
+.rte-wrapper.is-editing .rte-editable { min-height: 110px; padding: .75rem .9rem; }
+.rte-editable:empty::before {
+  content: attr(data-placeholder);
+  color: #94a3b8;
+  font-style: italic;
+}
+
+/* === Uge-strip 1..25 === */
+.week-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(46px, 1fr));
+  gap: .3rem;
+}
+.wk-pill {
+  background: #f8fafc; border: 1px solid var(--border); border-radius: 8px;
+  padding: .38rem .2rem; cursor: pointer; text-align: center;
+  transition: all .12s ease; color: var(--text);
+}
+.wk-pill:hover { border-color: #93c5fd; background: #eff6ff; }
+.wk-pill.is-special { background: #ede9fe; border-color: #c4b5fd; color: #4c1d95; }
+.wk-pill.has-override { background: #fffbeb; border-color: #fcd34d; }
+.wk-pill.is-bad { border-color: #fca5a5; background: #fef2f2; }
+.wk-pill.active { background: #1d4ed8; color: #fff; border-color: #1d4ed8; box-shadow: 0 2px 6px rgba(29,78,216,.3); }
+.wk-pill-num { font-size: .78rem; font-weight: 800; }
+.wk-pill-sub { font-size: .72rem; line-height: 1.1; }
+
+.vstat.warn { background: var(--warn-bg); color: var(--warn-text); }
+.clickable-row { cursor: pointer; }
+.clickable-row:hover { background: #f8fafc; }
+
+/* Auto-gem indikator nederst i sidebaren */
+.autosave-pill {
+  margin-top: auto;
+  padding: .45rem .7rem;
+  border-radius: 8px;
+  background: rgba(16, 185, 129, .14);
+  color: #6ee7b7;
+  font-size: .78rem;
+  font-weight: 600;
+  text-align: center;
+  transition: all .2s ease;
+}
+.autosave-pill.flash { background: rgba(16, 185, 129, .32); color: #fff; }
+
+
+/* === v6: Halvårskalender (6 måneder i 3x2 grid) === */
+.hy-legend { display: flex; gap: .75rem; flex-wrap: wrap; font-size: .78rem; color: var(--muted); }
+.hy-leg { display: inline-flex; align-items: center; gap: .3rem; }
+.hy-swatch { display: inline-block; width: 11px; height: 11px; border-radius: 3px; }
+.sw-special { background: #ddd6fe; border: 1px solid #a78bfa; }
+.sw-shift { background: #dbeafe; border: 1px solid #60a5fa; }
+.sw-override { background: #fef3c7; border: 1px solid #fbbf24; }
+.sw-holiday { background: #fee2e2; border: 1px solid #f87171; }
+
+.hy-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 1rem;
+  margin-top: .5rem;
+}
+@media (max-width: 1080px) { .hy-grid { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 680px) { .hy-grid { grid-template-columns: 1fr; } }
+
+.hy-month {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: .65rem;
+  background: #fff;
+}
+.hy-month-title {
+  font-weight: 800; font-size: .92rem; text-align: center;
+  margin-bottom: .45rem; color: var(--text);
+}
+.hy-weekdays, .hy-week-row {
+  display: grid;
+  grid-template-columns: 30px repeat(7, 1fr);
+  gap: 2px;
+  align-items: center;
+}
+.hy-weekdays {
+  font-size: .68rem; font-weight: 700; color: var(--muted);
+  text-align: center; padding-bottom: .25rem; border-bottom: 1px solid var(--border);
+  margin-bottom: 3px;
+}
+.hy-week-row {
+  padding: 2px 0;
+  border-radius: 5px;
+  transition: background .12s ease;
+}
+.hy-week-row.clickable { cursor: pointer; }
+.hy-week-row.clickable:hover { background: #f1f5f9; }
+.hy-week-row.is-special { background: #ede9fe; }
+.hy-week-row.is-shift { background: #eff6ff; }
+.hy-week-row.is-override { background: #fffbeb; }
+
+.hy-wk-num { font-size: .7rem; font-weight: 800; color: var(--muted); text-align: center; }
+.hy-day {
+  font-size: .75rem; text-align: center; padding: 2px 0; border-radius: 4px;
+}
+.hy-day.out-month { opacity: .28; }
+.hy-day.in-course { font-weight: 600; }
+.hy-day.is-holiday { background: #fee2e2; color: #991b1b; font-weight: 800; }
+
+.hy-week-tag {
+  font-size: .68rem; font-weight: 700; padding: 1px 6px; margin: 1px 0 3px 30px;
+  border-radius: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.tag-special { background: #ddd6fe; color: #4c1d95; }
+.tag-shift { background: #dbeafe; color: #1e40af; }
+
+/* === Status-pills (Idé -> Forespurgt -> Bekræftet) & Sanglog === */
+.status-pill {
+  border: none; border-radius: 999px; padding: .24rem .55rem;
+  font-size: .75rem; font-weight: 700; cursor: pointer; white-space: nowrap;
+  transition: transform .1s ease;
+}
+.status-pill:hover { transform: scale(1.03); }
+.st-ide { background: #f1f5f9; color: #475569; }
+.st-forespurgt { background: #fef3c7; color: #92400e; }
+.st-bekraeftet { background: #d1fae5; color: #065f46; }
+
+.songlog-box {
+  background: #fefce8;
+  border: 1px solid #fde047;
+  border-radius: 8px;
+  padding: .65rem .85rem;
+}
+
+
+/* === v7: Periode-styring chips === */
+.per-groups-wrap { display: flex; flex-wrap: wrap; gap: .3rem; }
+.per-grp-chip {
+  flex-direction: row !important;
+  align-items: center;
+  gap: .25rem;
+  margin: 0 !important;
+  padding: .2rem .5rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: #f8fafc;
+  font-size: .76rem !important;
+  font-weight: 500 !important;
+  cursor: pointer;
+  user-select: none;
+}
+.per-grp-chip.is-on {
+  background: #eff6ff;
+  border-color: #93c5fd;
+  color: #1e3a8a;
+  font-weight: 600 !important;
+}
+
+
+/* === v8: Krydser før/efter frokost, Temauge vs Rejseuge, Tjekliste-links === */
+.day-meal-checks {
+  font-size: .72rem; font-weight: 800; color: #b45309;
+  background: #fef3c7; border-radius: 999px; display: inline-block;
+  padding: 0 7px; margin-top: 2px;
+}
+.day-meal-checks.ok { background: #d1fae5; color: #065f46; }
+
+.badge-rejse { background: #ccfbf1; color: #115e59; }
+.badge-tema { background: #ede9fe; color: #5b21b6; }
+
+.sw-rejse { background: #99f6e4; border: 1px solid #14b8a6; }
+.sw-tema { background: #ddd6fe; border: 1px solid #a78bfa; }
+
+.hy-week-row.is-rejse { background: #ccfbf1; }
+.hy-week-row.is-tema { background: #ede9fe; }
+.tag-rejse { background: #99f6e4; color: #115e59; }
+.tag-tema { background: #ddd6fe; color: #4c1d95; }
+
+.wk-pill.is-rejse { background: #ccfbf1; border-color: #5eead4; color: #115e59; }
+.wk-pill.is-tema { background: #ede9fe; border-color: #c4b5fd; color: #4c1d95; }
+
+.link-btn {
+  background: none; border: none; color: var(--primary); font-weight: 600;
+  font-size: .82rem; cursor: pointer; padding: 0 4px; text-decoration: underline;
+}
+.link-btn:hover { color: var(--primary-hover); }
+
+
+/* === v9: Lovpligtig tjekliste med live dokumentation + begrundelse === */
+.law-ev-list { display: flex; flex-direction: column; gap: .6rem; margin-top: .45rem; }
+.law-ev-item {
+  border: 1px solid var(--border);
+  border-left: 4px solid #10b981;
+  border-radius: 8px;
+  padding: .65rem .85rem;
+  background: #fafbfc;
+  display: flex;
+  flex-direction: column;
+  gap: .35rem;
+}
+.law-ev-item.ev-warn { border-left-color: #f59e0b; background: #fffdf5; }
+.law-ev-top { display: flex; justify-content: space-between; align-items: center; gap: .75rem; flex-wrap: wrap; }
+.law-ev-label { flex-direction: row !important; align-items: center; gap: .5rem; margin: 0 !important; font-size: .9rem !important; }
+.law-ev-actions { display: flex; align-items: center; gap: .45rem; }
+.law-ev-auto { font-size: .82rem; color: #334155; padding-left: 1.5rem; }
+.law-note-inp {
+  margin-left: 1.5rem;
+  width: calc(100% - 1.5rem);
+  font-size: .82rem !important;
+  padding: .3rem .55rem !important;
+  background: #fff !important;
+  border-color: #e2e8f0 !important;
+}
+
+
+/* === v10: Ingen pill-breaks, 1-rækkes uge-strip (18-27 uger), stabil drag-and-drop & initial-chips === */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.week-strip {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 3px;
+  width: 100%;
+}
+.wk-pill {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: .35rem 1px;
+}
+.wk-pill-num { font-size: .74rem; font-weight: 800; white-space: nowrap; }
+.wk-pill-sub { font-size: .68rem; line-height: 1.1; }
+
+/* Stabil drag & drop: slå pointer-events fra på blokke under drag + live ghost */
+body.is-dragging-vsched .vsched-block { pointer-events: none !important; opacity: .75; }
+.drop-ghost {
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  border: 2px dashed #2563eb;
+  background: rgba(37, 99, 235, 0.14);
+  border-radius: 7px;
+  pointer-events: none;
+  z-index: 10;
+  font-size: .72rem;
+  font-weight: 700;
+  color: #1d4ed8;
+  padding: 2px 6px;
+}
+.drop-ghost.hidden { display: none; }
+
+/* Multi-lærer initial-chips i lektionstabellen */
+.init-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  align-items: center;
+}
+.init-chip {
+  border: 1px solid var(--border);
+  background: #f8fafc;
+  color: var(--muted);
+  border-radius: 5px;
+  padding: 2px 6px;
+  font-size: .74rem;
+  font-weight: 700;
+  cursor: pointer;
+  line-height: 1.2;
+}
+.init-chip:hover { border-color: #93c5fd; color: var(--primary); }
+.init-chip.is-on {
+  background: #1d4ed8;
+  border-color: #1d4ed8;
+  color: #fff;
+}
+.les-extra-inits {
+  width: 58px;
+  padding: 2px 4px !important;
+  font-size: .74rem !important;
+  border-style: dashed !important;
+}
+
+
+/* === v11: Elegante Lektionskort, Specialuge-bånd, Forstyrrelses-markering & SVG-logo === */
+.brand-logo.has-svg { background: #fff; padding: 4px; }
+.brand-logo.has-svg svg { width: 100%; height: 100%; display: block; }
+.logo-preview-row { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; }
+.logo-preview-box {
+  width: 68px; height: 68px; border: 1px dashed var(--border); border-radius: 10px;
+  display: grid; place-items: center; padding: 6px; background: #f8fafc;
+}
+.logo-preview-box svg { max-width: 56px; max-height: 56px; }
+
+.lesson-cards-stack { display: flex; flex-direction: column; gap: .75rem; }
+
+.lcard {
+  display: flex;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #fff;
+  overflow: hidden;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, .03);
+}
+.lcard.has-disruption {
+  border-color: #f59e0b;
+  background: #fffdf5;
+}
+.lcard-wk-col {
+  width: 66px;
+  flex-shrink: 0;
+  background: #f1f5f9;
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: .65rem .35rem;
+}
+.lcard.has-disruption .lcard-wk-col { background: #fef3c7; }
+.lcard-wk-num { font-size: 1.1rem; font-weight: 900; color: #1e3a8a; line-height: 1.1; }
+.lcard-idx { font-size: .72rem; font-weight: 700; color: var(--muted); margin-top: 2px; }
+
+.lcard-body { flex: 1; min-width: 0; padding: .75rem .9rem; display: flex; flex-direction: column; gap: .5rem; }
+.disruption-flag {
+  background: #fef3c7; color: #92400e; border-radius: 6px;
+  padding: .28rem .6rem; font-size: .8rem;
+}
+.lcard-top {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: .55rem; flex-wrap: wrap;
+}
+.lcard-datetime { display: flex; align-items: center; gap: .4rem; flex-wrap: wrap; }
+.lcard-right { display: flex; align-items: center; gap: .4rem; margin-left: auto; }
+.lcard-ubak-lbl {
+  flex-direction: row !important; align-items: center; gap: 4px;
+  margin: 0 !important; font-size: .78rem !important; color: var(--muted);
+}
+
+.lcard-content-grid {
+  display: grid;
+  grid-template-columns: 1fr 1.65fr;
+  gap: .55rem;
+}
+@media (max-width: 820px) { .lcard-content-grid { grid-template-columns: 1fr; } }
+
+.lcard-songs-row {
+  display: flex; align-items: center; gap: .5rem; flex-wrap: wrap;
+  background: #fefce8; border: 1px solid #fde047; border-radius: 7px; padding: .35rem .6rem;
+}
+.lcard-songs-row input {
+  flex: 1; min-width: 220px; border: none !important; background: transparent !important;
+  padding: .15rem .25rem !important; font-size: .84rem !important;
+}
+
+.init-plus-btn {
+  width: 24px; height: 24px; border-radius: 5px;
+  border: 1px dashed #94a3b8; background: #fff; color: #475569;
+  font-weight: 800; font-size: .85rem; cursor: pointer; display: grid; place-items: center;
+}
+.init-plus-btn:hover { border-color: var(--primary); color: var(--primary); background: #eff6ff; }
+.hidden { display: none !important; }
+
+.special-week-banner {
+  display: flex; align-items: center; gap: .85rem;
+  padding: .55rem .9rem; border-radius: 8px; font-size: .88rem;
+}
+.special-week-banner.is-rejse { background: #ccfbf1; color: #115e59; border: 1px solid #5eead4; }
+.special-week-banner.is-tema { background: #ede9fe; color: #4c1d95; border: 1px solid #c4b5fd; }
+.swb-wk { font-weight: 900; font-size: .92rem; white-space: nowrap; }
+
+
+/* === v12: 2-spaltede lektionskort (Meta venstre, Indhold højre) + Bænken === */
+.lcard2 {
+  display: grid;
+  grid-template-columns: 275px 1fr;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #fff;
+  overflow: hidden;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, .03);
+}
+@media (max-width: 860px) { .lcard2 { grid-template-columns: 1fr; } }
+
+.lcard2.has-conflict { border-color: #ef4444; background: #fff9f9; }
+.lcard2.has-moved { border-color: #3b82f6; background: #f8fbff; }
+
+.lcard2-meta {
+  background: #f8fafc;
+  border-right: 1px solid var(--border);
+  padding: .7rem .8rem;
+  display: flex;
+  flex-direction: column;
+  gap: .45rem;
+}
+.lcard2.has-conflict .lcard2-meta { background: #fef2f2; }
+.lcard2.has-moved .lcard2-meta { background: #eff6ff; }
+
+.lcard2-meta-head { display: flex; align-items: center; gap: .45rem; flex-wrap: wrap; }
+.lcard2-wk { font-size: 1.05rem; font-weight: 900; color: #1e3a8a; }
+.lcard2-idx { font-size: .74rem; font-weight: 700; color: var(--muted); margin-right: auto; }
+.lcard2-dt-row { display: flex; gap: .35rem; align-items: center; }
+.lcard2-dt-row input[type="date"] { flex: 1; min-width: 0; font-size: .82rem; padding: .3rem .4rem; }
+.lcard2-dt-row .les-time { font-size: .82rem; padding: .3rem .4rem; }
+
+.lcard2-actions {
+  margin-top: auto;
+  padding-top: .35rem;
+  border-top: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .35rem;
+}
+
+.lcard2-content {
+  padding: .75rem .9rem;
+  display: flex;
+  flex-direction: column;
+  gap: .45rem;
+}
+.lcard2-title-inp { font-weight: 700 !important; font-size: .95rem !important; }
+.lcard2-desc-inp { font-size: .88rem !important; min-height: 66px; }
+
+.moved-flag {
+  background: #dbeafe; color: #1e40af; border-radius: 6px;
+  padding: .25rem .6rem; font-size: .8rem;
+}
+
+.schedule-note-banner {
+  display: flex; align-items: center; gap: .85rem;
+  padding: .5rem .85rem; border-radius: 8px; font-size: .84rem;
+}
+.schedule-note-banner.is-displaced { background: #fffbeb; color: #92400e; border: 1px dashed #f59e0b; }
+.schedule-note-banner.is-moved { background: #eff6ff; color: #1e40af; border: 1px dashed #60a5fa; }
+
+/* Bænken */
+.bench-section {
+  background: #f8fafc;
+  border: 1px dashed #cbd5e1;
+  border-radius: 10px;
+  padding: .85rem 1rem;
+}
+.bench-header { display: flex; flex-direction: column; gap: .15rem; margin-bottom: .6rem; }
+.bench-list { display: flex; flex-direction: column; gap: .45rem; }
+.bench-card {
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: .55rem .75rem;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: .75rem;
+  flex-wrap: wrap;
+}
+
+
+/* === v14: Sammenfoldelige kort (lcard3), Ugedag inline med dato, UBAK inline med overskrift, Tomme dato-slots & Blok-filter === */
+.seg-group {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+  background: #f8fafc;
+}
+.seg-btn {
+  border: none;
+  background: transparent;
+  padding: .34rem .68rem;
+  font-size: .8rem;
+  font-weight: 600;
+  color: var(--muted);
+  cursor: pointer;
+  border-right: 1px solid var(--border);
+}
+.seg-btn:last-child { border-right: none; }
+.seg-btn:hover { color: var(--text); background: #fff; }
+.seg-btn.active { background: #1d4ed8; color: #fff; }
+
+.lcard3 {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #fff;
+  overflow: visible;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, .03);
+  transition: border-color .15s ease;
+}
+.lcard3.is-empty-slot {
+  border-style: dashed;
+  border-color: #cbd5e1;
+  background: #fcfdff;
+}
+.lcard3.has-conflict { border-color: #ef4444; background: #fff9f9; }
+.lcard3.has-moved { border-color: #3b82f6; background: #f8fbff; }
+
+/* 1-linjes kompakt visning når kortet er klappet sammen */
+.lcard3-summary-bar {
+  display: none;
+  align-items: center;
+  gap: .6rem;
+  padding: .48rem .8rem;
+  cursor: pointer;
+  user-select: none;
+  font-size: .86rem;
+}
+.lcard3-summary-bar:hover { background: #f8fafc; }
+.lcard3.is-collapsed .lcard3-summary-bar { display: flex; }
+.lcard3.is-collapsed .lcard3-expanded { display: none; }
+
+.lcard3-chevron { font-size: .82rem; color: var(--muted); width: 14px; text-align: center; }
+.sum-dt { font-size: .81rem; color: #334155; white-space: nowrap; font-weight: 500; min-width: 140px; }
+.sum-inits { margin: 0 !important; font-weight: 700; font-size: .74rem !important; }
+.sum-title {
+  flex: 1;
+  min-width: 0;
+  font-weight: 700;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sum-title.is-empty { font-weight: 500; font-style: italic; color: #94a3b8; }
+
+/* Udfoldet 2-spaltet visning */
+.lcard3-expanded {
+  display: grid;
+  grid-template-columns: 292px 1fr;
+}
+@media (max-width: 880px) {
+  .lcard3-expanded { grid-template-columns: 1fr; }
+}
+
+.lcard3-fold-btn {
+  border: 1px solid var(--border);
+  background: #fff;
+  border-radius: 5px;
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  color: var(--muted);
+  font-size: .76rem;
+  padding: 0;
+}
+.lcard3-fold-btn:hover { color: var(--primary); border-color: #93c5fd; background: #eff6ff; }
+
+.btn-icon-subtle {
+  border: none;
+  background: transparent;
+  color: #94a3b8;
+  font-size: .75rem;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 2px 5px;
+  border-radius: 5px;
+}
+.btn-icon-subtle:hover { color: #b91c1c; background: #fef2f2; }
+
+/* Ugedag + Dato + Tid på ÉN linje */
+.lcard3-dt-inline {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.weekday-pill {
+  background: #e2e8f0;
+  color: #1e293b;
+  font-size: .75rem;
+  font-weight: 800;
+  padding: .3rem .42rem;
+  border-radius: 6px;
+  min-width: 36px;
+  text-align: center;
+  flex-shrink: 0;
+}
+.lcard3-dt-inline input[type="date"] {
+  flex: 1;
+  min-width: 0;
+  font-size: .8rem;
+  padding: .28rem .35rem;
+}
+.lcard3-dt-inline .les-time {
+  width: 84px;
+  font-size: .8rem;
+  padding: .28rem .35rem;
+  flex-shrink: 0;
+}
+
+/* Overskrift + UBAK-% + Status + Flyt/Bænk på ÉN linje */
+.lcard3-title-row {
+  display: flex;
+  align-items: center;
+  gap: .45rem;
+  flex-wrap: wrap;
+}
+.lcard3-title-row .les-title {
+  flex: 1;
+  min-width: 200px;
+}
+.lcard3-ubak-inline {
+  display: inline-flex !important;
+  flex-direction: row !important;
+  align-items: center;
+  gap: 4px;
+  margin: 0 !important;
+  background: #f8fafc;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 2px 7px;
+  font-size: .76rem !important;
+  font-weight: 700 !important;
+  color: #475569;
+  flex-shrink: 0;
+}
+.lcard3-ubak-inline input {
+  width: 44px;
+  border: none !important;
+  background: transparent !important;
+  padding: 2px 0 !important;
+  font-weight: 800 !important;
+  font-size: .84rem !important;
+  text-align: right;
+  color: var(--text);
+}
+
+.empty-slot-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+  flex-wrap: wrap;
+  background: #f1f5f9;
+  border: 1px dashed #94a3b8;
+  border-radius: 7px;
+  padding: .35rem .65rem;
+  font-size: .81rem;
+  color: #334155;
+}
+.empty-slot-bar select {
+  font-size: .8rem;
+  padding: .22rem .45rem;
+}
+
+
+/* === v15: Multi-Sangvælger (chips + live HSB-opslag) & Aflyst-dag Toggle/Markering === */
+.msong-picker {
+  background: #fefce8;
+  border: 1px solid #fde047;
+  border-radius: 8px;
+  padding: .45rem .65rem;
+  display: flex;
+  flex-direction: column;
+  gap: .38rem;
+}
+.msong-top {
+  display: flex;
+  align-items: center;
+  gap: .45rem;
+  flex-wrap: wrap;
+}
+.msong-title {
+  font-size: .78rem;
+  font-weight: 700;
+  color: #854d0e;
+  white-space: nowrap;
+}
+.msong-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .3rem;
+  align-items: center;
+}
+.msong-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: #fef08a;
+  border: 1px solid #facc15;
+  color: #713f12;
+  font-size: .79rem;
+  font-weight: 600;
+  padding: .14rem .48rem;
+  border-radius: 999px;
+}
+.msong-remove {
+  border: none;
+  background: rgba(113, 63, 18, .12);
+  color: #713f12;
+  border-radius: 50%;
+  width: 16px;
+  height: 16px;
+  font-size: .75rem;
+  font-weight: 800;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
+}
+.msong-remove:hover { background: #dc2626; color: #fff; }
+
+.msong-add-row {
+  display: flex;
+  align-items: center;
+  gap: .4rem;
+}
+.msong-input-wrap {
+  position: relative;
+  flex: 1;
+  min-width: 180px;
+}
+.msong-search-inp {
+  width: 100%;
+  font-size: .82rem !important;
+  padding: .28rem .5rem !important;
+  border: 1px solid #fde047 !important;
+  background: #fff !important;
+  border-radius: 6px !important;
+}
+.msong-search-inp:focus {
+  outline: none;
+  border-color: #eab308 !important;
+  box-shadow: 0 0 0 2px rgba(234, 179, 8, .2);
+}
+.msong-dropdown {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(100% + 3px);
+  background: #fff;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  box-shadow: 0 10px 25px rgba(15, 23, 42, .16);
+  max-height: 240px;
+  overflow-y: auto;
+  z-index: 40;
+}
+.msong-opt {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  padding: .38rem .65rem;
+  font-size: .82rem;
+  cursor: pointer;
+  border-bottom: 1px solid #f1f5f9;
+}
+.msong-opt:last-child { border-bottom: none; }
+.msong-opt:hover, .msong-opt.is-active {
+  background: #eff6ff;
+}
+.msong-opt-nr {
+  font-weight: 800;
+  color: #1d4ed8;
+  min-width: 58px;
+  white-space: nowrap;
+}
+.msong-opt-title {
+  flex: 1;
+  font-weight: 600;
+  color: #0f172a;
+}
+.msong-opt-cat {
+  font-size: .72rem;
+  color: #64748b;
+  background: #f1f5f9;
+  padding: 1px 6px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+/* Aflyst undervisningsdag (både manuel toggle og automatisk fra skema/forstyrrelse/helligdag) */
+.lcard3.is-cancelled-day {
+  border-color: #fca5a5;
+  border-style: dashed;
+  background: #fffafa;
+}
+.lcard3.is-cancelled-day .lcard2-meta {
+  background: #fef2f2;
+}
+.sum-dt.is-struck {
+  text-decoration: line-through;
+  color: #94a3b8;
+}
+.sum-title.is-cancelled-txt {
+  color: #991b1b;
+  font-weight: 600;
+}
+.is-struck-inputs input {
+  text-decoration: line-through;
+  color: #94a3b8 !important;
+}
+.is-muted-content {
+  opacity: .58;
+}
+
+.cancel-toggle-btn {
+  border: 1px solid #cbd5e1;
+  background: #fff;
+  color: #64748b;
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: .73rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all .12s ease;
+}
+.cancel-toggle-btn:hover {
+  border-color: #fca5a5;
+  color: #b91c1c;
+  background: #fef2f2;
+}
+.cancel-toggle-btn.is-active {
+  background: #dc2626;
+  border-color: #dc2626;
+  color: #fff;
+}
+.cancel-toggle-btn.is-auto-cancelled {
+  background: #fee2e2;
+  border-color: #fca5a5;
+  color: #991b1b;
+  cursor: default;
+}
+
+.cancelled-day-banner {
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #991b1b;
+  border-radius: 8px;
+  padding: .45rem .65rem;
+  font-size: .82rem;
+  display: flex;
+  flex-direction: column;
+  gap: .38rem;
+}
+.cdb-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+  flex-wrap: wrap;
+}
+.cdb-rescue {
+  display: flex;
+  gap: .35rem;
+  flex-wrap: wrap;
+}
+.les-cancel-reason {
+  font-size: .8rem !important;
+  padding: .25rem .45rem !important;
+  background: #fff !important;
+  border: 1px solid #fca5a5 !important;
+}
+.btn-link-tiny {
+  border: none;
+  background: none;
+  color: #475569;
+  font-size: .73rem;
+  text-decoration: underline;
+  cursor: pointer;
+  text-align: left;
+  padding: 2px 0;
+}
+.btn-link-tiny:hover { color: var(--primary); }
+
+
+/* === v16: Visuel Farvepalette (swatches) & Smart Kalendertjekliste med uge-spænd og fag-kobling === */
+.color-palette-field {
+  margin-bottom: .75rem;
+}
+.swatch-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin-top: .25rem;
+}
+.color-swatch-btn {
+  width: 29px;
+  height: 29px;
+  border-radius: 7px;
+  border: 2px solid rgba(15, 23, 42, .12);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  font-size: .82rem;
+  font-weight: 900;
+  padding: 0;
+  transition: transform .1s ease, box-shadow .1s ease;
+}
+.color-swatch-btn:hover {
+  transform: scale(1.1);
+}
+.color-swatch-btn.is-active {
+  border-color: #0f172a;
+  box-shadow: 0 0 0 2px #fff, 0 0 0 4px #1d4ed8;
+  transform: scale(1.06);
+}
+.custom-swatch-lbl {
+  width: 29px;
+  height: 29px;
+  border-radius: 7px;
+  border: 1px dashed #94a3b8;
+  background: #f8fafc;
+  color: #475569;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  margin: 0 !important;
+  font-weight: 800;
+  font-size: .9rem;
+  position: relative;
+  overflow: hidden;
+}
+.custom-swatch-lbl:hover {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+.custom-swatch-lbl input[type="color"] {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+  width: 100%;
+  height: 100%;
+}
+
+/* Kalendertjekliste opgradering */
+.chk-add-grid {
+  display: grid;
+  grid-template-columns: 82px 110px 135px 1fr 205px auto;
+  gap: .45rem;
+  align-items: center;
+}
+@media (max-width: 1040px) {
+  .chk-add-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.chk-rows {
+  display: flex;
+  flex-direction: column;
+  gap: .45rem;
+}
+.chk-card-row {
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: .5rem .7rem;
+  background: #fff;
+  transition: background .12s ease;
+}
+.chk-card-row.is-done {
+  background: #f8fafc;
+}
+.chk-card-row.is-done .chk-title-txt {
+  text-decoration: line-through;
+  color: var(--muted);
+}
+.chk-row-main {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  flex-wrap: wrap;
+}
+.chk-span-badge {
+  min-width: 68px;
+  justify-content: center;
+}
+.chk-title-txt {
+  font-weight: 600;
+  font-size: .9rem;
+}
+.chk-row-right {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: .35rem;
+  flex-wrap: wrap;
+}
+.chk-jump-lesson, .chk-jump-week {
+  border: none;
+  cursor: pointer;
+  font-family: inherit;
+}
+.chk-jump-lesson:hover, .chk-jump-week:hover {
+  filter: brightness(0.95);
+}
+.chk-inline-panel {
+  margin-top: .55rem;
+  padding-top: .55rem;
+  border-top: 1px dashed var(--border);
+  display: flex;
+  gap: .5rem;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+/* Åbne tjeklistepunkter-banner inde på faget */
+.chk-course-banner {
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  border-radius: 9px;
+  padding: .65rem .85rem;
+  margin-bottom: .85rem;
+}
+.chk-cb-title {
+  font-size: .85rem;
+  color: #1e3a8a;
+  margin-bottom: .45rem;
+}
+.chk-cb-items {
+  display: flex;
+  flex-direction: column;
+  gap: .38rem;
+}
+.chk-cb-row {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  flex-wrap: wrap;
+  background: #fff;
+  border: 1px solid #dbeafe;
+  border-radius: 7px;
+  padding: .35rem .6rem;
+}
+.chk-cb-txt {
+  flex: 1;
+  min-width: 180px;
+  font-size: .85rem;
+  font-weight: 600;
+}
+.chk-cb-row select {
+  font-size: .8rem;
+  padding: .25rem .45rem;
+  max-width: 280px;
+}
+
+
+/* === v17: Side-om-side Overskrevne Normal-moduler, Parallelle Spor-faner & "Hvad sker der i huset?" === */
+.vcol-dayline {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 5px;
+}
+.vcol-date {
+  font-size: .74rem;
+  font-weight: 700;
+  color: var(--primary);
+}
+.is-holiday-col { background: #fef2f2; }
+.vcol-holiday-tag {
+  font-size: .68rem;
+  font-weight: 800;
+  color: #991b1b;
+  background: #fee2e2;
+  border-radius: 999px;
+  padding: 0 6px;
+  margin: 1px auto 2px;
+  max-width: 95%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.is-holiday-drop {
+  background: repeating-linear-gradient(
+    -45deg,
+    rgba(254, 226, 226, 0.25),
+    rgba(254, 226, 226, 0.25) 8px,
+    rgba(255, 255, 255, 0.25) 8px,
+    rgba(255, 255, 255, 0.25) 16px
+  );
+}
+
+/* Overskrevne normal-moduler (synlige til højre når en forstyrrelse lægges ind) */
+.vsched-block.is-overwritten-base {
+  background: repeating-linear-gradient(
+    -45deg,
+    #f1f5f9,
+    #f1f5f9 6px,
+    #e2e8f0 6px,
+    #e2e8f0 12px
+  ) !important;
+  color: #64748b !important;
+  border: 1px dashed #94a3b8;
+  box-shadow: none;
+  cursor: default;
+  opacity: .88;
+  padding: 2px 5px;
+}
+.vsched-block.is-overwritten-base .vb-title {
+  text-decoration: line-through;
+  font-size: .74rem;
+  color: #64748b;
+}
+.vsched-block.is-overwritten-base .vb-head {
+  font-size: .65rem;
+  color: #64748b;
+}
+
+.vb-overwrites-tag {
+  font-size: .69rem;
+  font-weight: 700;
+  background: rgba(0, 0, 0, 0.22);
+  border-radius: 4px;
+  padding: 1px 5px;
+  margin-top: 2px;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.overwrites-info-box {
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  color: #92400e;
+  border-radius: 8px;
+  padding: .55rem .75rem;
+  font-size: .82rem;
+  margin-bottom: .8rem;
+}
+
+.vb-linked-topic {
+  font-size: .72rem;
+  font-weight: 700;
+  background: rgba(15, 23, 42, 0.2);
+  border-radius: 4px;
+  padding: 1px 5px;
+  margin-top: 2px;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.vb-linked-topic.is-unplanned {
+  opacity: .82;
+  font-weight: 600;
+  font-style: italic;
+}
+
+/* Parallelle spor-faner (fx Uge 9: La Santa, Skirejse, Hjemme på VIH) */
+.parallel-tracks-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+  flex-wrap: wrap;
+  padding-bottom: .85rem;
+  margin-bottom: .85rem;
+  border-bottom: 1px solid var(--border);
+}
+.ptb-left {
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  flex-wrap: wrap;
+}
+.ptb-label {
+  font-size: .82rem;
+  font-weight: 800;
+  color: #475569;
+}
+.ptb-tabs {
+  display: flex;
+  gap: .4rem;
+  flex-wrap: wrap;
+}
+.ptb-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: .45rem;
+  border: 1px solid var(--border);
+  background: #f8fafc;
+  color: var(--text);
+  padding: .4rem .75rem;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: .84rem;
+  font-weight: 700;
+  transition: all .12s ease;
+}
+.ptb-tab:hover {
+  border-color: #93c5fd;
+  background: #eff6ff;
+}
+.ptb-tab.active {
+  background: #1d4ed8;
+  border-color: #1d4ed8;
+  color: #fff;
+  box-shadow: 0 2px 6px rgba(29, 78, 216, .25);
+}
+.ptb-meta {
+  font-size: .72rem;
+  font-weight: 600;
+  opacity: .85;
+  background: rgba(15, 23, 42, .08);
+  padding: 1px 6px;
+  border-radius: 999px;
+}
+.ptb-tab.active .ptb-meta {
+  background: rgba(255, 255, 255, .22);
+}
+
+/* Koblet Indholdsplan & Parallelle Hold ("Hvad sker der i huset?") i modal */
+.linked-lesson-panel {
+  padding: .75rem .85rem;
+  background: #f8fafc;
+  border: 1px solid #bfdbfe;
+  border-left: 4px solid #2563eb;
+  border-radius: 9px;
+}
+.llp-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+  flex-wrap: wrap;
+  margin-bottom: .4rem;
+}
+.llp-parallel-list {
+  display: flex;
+  flex-direction: column;
+  gap: .38rem;
+  overflow-y: auto;
+}
+.llp-parallel-edit-row {
+  display: grid;
+  grid-template-columns: 175px 1fr auto;
+  align-items: center;
+  gap: .45rem;
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: .32rem .55rem;
+  font-size: .82rem;
+}
+@media (max-width: 600px) {
+  .llp-parallel-edit-row { grid-template-columns: 1fr; }
+}
+.llp-pe-meta {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.parallel-topic-inp {
+  font-size: .82rem !important;
+  padding: .26rem .45rem !important;
+  width: 100%;
+}
+
+/* House Pulse Uge-modal ("Hvad sker der i huset?") */
+.hp-days-stack {
+  display: flex;
+  flex-direction: column;
+  gap: .65rem;
+}
+.hp-day-box {
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: .65rem .85rem;
+  background: #fafbfc;
+}
+.hp-day-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: .4rem;
+  padding-bottom: .3rem;
+  border-bottom: 1px solid var(--border);
+}
+.hp-mods {
+  display: flex;
+  flex-direction: column;
+  gap: .35rem;
+}
+.hp-mod-row {
+  display: flex;
+  align-items: center;
+  gap: .45rem;
+  flex-wrap: wrap;
+  font-size: .84rem;
+}
+.hp-mod-row.is-parallel {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: .25rem;
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: .4rem .6rem;
+}
+.hp-time {
+  font-size: .76rem;
+  font-weight: 700;
+  color: var(--muted);
+  min-width: 82px;
+}
+.hp-hold-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+
+
+/* === v18: 1 linje pr. emne i "Hvad sker der i huset?", Horisontalt Rejse/Temauge-overblik & Fuld skemabredde === */
+.vsched-palette {
+  width: 170px;
+  flex-shrink: 0;
+}
+
+/* Hvad sker der i huset — hvert hold/emne på sin egen linje */
+.hp-parallel-head {
+  display: flex;
+  align-items: center;
+  gap: .45rem;
+  margin-bottom: .35rem;
+}
+.hp-hold-lines {
+  display: flex;
+  flex-direction: column;
+  gap: .28rem;
+  width: 100%;
+  padding-left: .35rem;
+}
+.hp-hold-line {
+  display: grid;
+  grid-template-columns: minmax(185px, 240px) 1fr auto;
+  align-items: center;
+  gap: .65rem;
+  padding: .3rem .55rem;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  font-size: .83rem;
+}
+@media (max-width: 720px) {
+  .hp-hold-line {
+    grid-template-columns: 1fr;
+    gap: .2rem;
+  }
+}
+.hp-hold-name {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hp-hold-topic {
+  min-width: 0;
+  color: var(--text);
+  font-weight: 500;
+}
+.hp-hold-topic.is-empty {
+  color: #94a3b8;
+  font-style: italic;
+}
+
+/* Rejser & Temauger — Horisontalt overbliksbånd i fuld bredde (erstatter 260px venstre-kolonne) */
+.sw-overview-card {
+  padding: .75rem .95rem;
+  margin-bottom: 1rem;
+}
+.sw-ov-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .6rem;
+  flex-wrap: wrap;
+}
+.sw-ov-summary {
+  display: flex;
+  align-items: center;
+  gap: .45rem;
+  flex-wrap: wrap;
+  font-size: .86rem;
+}
+.sw-overview-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+  gap: .45rem;
+  margin-top: .65rem;
+}
+.sw-pill {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: .28rem;
+  text-align: left;
+  background: #f8fafc;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: .45rem .6rem;
+  cursor: pointer;
+  color: var(--text);
+  transition: all .12s ease;
+}
+.sw-pill:hover {
+  border-color: #93c5fd;
+  background: #eff6ff;
+}
+.sw-pill.is-missing {
+  border-style: dashed;
+}
+.sw-pill.active {
+  background: #eff6ff;
+  border: 2px solid #1d4ed8;
+  box-shadow: 0 2px 6px rgba(29, 78, 216, .12);
+}
+.sw-pill-top {
+  display: flex;
+  align-items: center;
+  gap: .38rem;
+  min-width: 0;
+}
+.sw-pill-wk {
+  font-size: .7rem;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 5px;
+  flex-shrink: 0;
+}
+.sw-pill-wk.is-rejse { background: #ccfbf1; color: #115e59; }
+.sw-pill-wk.is-tema { background: #ede9fe; color: #5b21b6; }
+.sw-pill-wk.is-hjemme { background: #dbeafe; color: #1e40af; }
+
+.sw-pill-title {
+  font-size: .81rem;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sw-pill-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .35rem;
+  font-size: .72rem;
+}
+.sw-pill-status.ok {
+  color: #15803d;
+  font-weight: 700;
+}
+.sw-pill-status.missing {
+  color: #b45309;
+  font-weight: 700;
+}
+.sw-pill-nights {
+  color: #475569;
+  font-weight: 600;
+}
+
+/* Kompakt spor-skifter i Uge-for-uge */
+.parallel-tracks-bar.compact {
+  padding-bottom: .6rem;
+  margin-bottom: .65rem;
+}
+.ptb-meta.is-ok {
+  background: #dcfce7;
+  color: #166534;
+}
+.ptb-meta.is-warn {
+  background: #fef3c7;
+  color: #92400e;
+}
+.ptb-tab.active .ptb-meta.is-ok,
+.ptb-tab.active .ptb-meta.is-warn {
+  background: rgba(255, 255, 255, .24);
+  color: #fff;
+}
+
+
+/* === v19: Sidste års plan (Side-by-Side Inspiration), Særlige dage, Touchpoints & Interne arbejdsnoter === */
+.lessons-with-archive.has-archive {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(300px, 0.9fr);
+  gap: 1rem;
+  align-items: start;
+}
+@media (max-width: 1120px) {
+  .lessons-with-archive.has-archive {
+    grid-template-columns: 1fr;
+  }
+}
+
+.archive-insp-panel {
+  position: sticky;
+  top: .85rem;
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-left: 4px solid #0284c7;
+  border-radius: 10px;
+  padding: .75rem .85rem;
+  max-height: 78vh;
+  display: flex;
+  flex-direction: column;
+}
+.aip-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: .5rem;
+  flex-wrap: wrap;
+  padding-bottom: .6rem;
+  margin-bottom: .6rem;
+  border-bottom: 1px solid var(--border);
+}
+.aip-list {
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: .5rem;
+  padding-right: .2rem;
+}
+.aip-item {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: .55rem .65rem;
+}
+.aip-meta {
+  display: flex;
+  align-items: center;
+  gap: .35rem;
+  flex-wrap: wrap;
+  margin-bottom: .25rem;
+}
+.aip-title {
+  font-weight: 700;
+  font-size: .86rem;
+  color: var(--text);
+}
+.aip-content {
+  font-size: .78rem;
+  color: #475569;
+  margin-top: .2rem;
+  white-space: pre-line;
+  max-height: 92px;
+  overflow-y: auto;
+}
+.aip-actions {
+  display: flex;
+  gap: .35rem;
+  flex-wrap: wrap;
+  margin-top: .45rem;
+}
+
+.internal-notes-card {
+  border-style: dashed;
+  background: #fcfcfd;
+}
+
+.tp-inline-title {
+  flex: 1;
+  min-width: 180px;
+  border: 1px solid transparent !important;
+  background: transparent !important;
+  font-weight: 600;
+  padding: .2rem .4rem !important;
+}
+.tp-inline-title:hover,
+.tp-inline-title:focus {
+  border-color: #cbd5e1 !important;
+  background: #ffffff !important;
+}
+
+.chip-btn {
+  cursor: pointer;
+  border: 1px solid var(--border);
+}
+.chip-btn:hover {
+  filter: brightness(0.96);
+}
+
+.sw-pill-wk.is-saerlig {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.special-day-week-banner {
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  border-left: 4px solid #f59e0b;
+  border-radius: 10px;
+  padding: .65rem .9rem;
+  margin-bottom: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: .45rem;
+}
+.sdwb-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .6rem;
+  flex-wrap: wrap;
+}
+
+
+/* === v20: Samlet Sideordnet Højre Kolonne (Bænken, Sidste års plan & Fagets Tjekliste) + Drag & Drop === */
+.sidepanel-toggle-bar {
+  display: flex;
+  align-items: center;
+  gap: .45rem;
+  flex-wrap: wrap;
+  padding: .5rem .75rem;
+  margin-bottom: .85rem;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 9px;
+}
+.sp-has-alert {
+  border-color: #f59e0b !important;
+  background: #fffbeb !important;
+  color: #92400e !important;
+  font-weight: 700 !important;
+}
+
+.lessons-with-sidepanel.has-sidepanel {
+  display: grid;
+  grid-template-columns: minmax(0, 1.32fr) minmax(310px, 0.92fr);
+  gap: 1rem;
+  align-items: start;
+}
+@media (max-width: 1100px) {
+  .lessons-with-sidepanel.has-sidepanel {
+    grid-template-columns: 1fr;
+  }
+}
+
+.course-side-panel {
+  position: sticky;
+  top: .85rem;
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: 11px;
+  max-height: 82vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, .05);
+}
+
+.csp-tabs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  background: #e2e8f0;
+  padding: 4px 5px 0;
+  border-bottom: 1px solid #cbd5e1;
+}
+.csp-tab {
+  border: none;
+  background: transparent;
+  color: #475569;
+  font-size: .79rem;
+  font-weight: 700;
+  padding: .42rem .65rem;
+  border-radius: 7px 7px 0 0;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.csp-tab:hover {
+  color: #0f172a;
+  background: rgba(255, 255, 255, .55);
+}
+.csp-tab.active {
+  background: #f8fafc;
+  color: #1d4ed8;
+  box-shadow: 0 -1px 2px rgba(15, 23, 42, .05);
+}
+.csp-close {
+  margin-left: auto;
+  border: none;
+  background: transparent;
+  color: #64748b;
+  font-size: .9rem;
+  font-weight: 800;
+  padding: .3rem .5rem;
+  cursor: pointer;
+  border-radius: 6px;
+}
+.csp-close:hover {
+  background: rgba(15, 23, 42, .08);
+  color: #0f172a;
+}
+
+.sp-subhead {
+  padding: .65rem .75rem .5rem;
+  border-bottom: 1px solid #e2e8f0;
+  display: flex;
+  flex-direction: column;
+  gap: .38rem;
+}
+.sp-bench-form {
+  display: flex;
+  gap: .35rem;
+}
+.sp-bench-form input {
+  flex: 1;
+  min-width: 0;
+  font-size: .82rem !important;
+  padding: .3rem .5rem !important;
+}
+
+.sp-card-list {
+  overflow-y: auto;
+  padding: .65rem .75rem;
+  display: flex;
+  flex-direction: column;
+  gap: .5rem;
+  flex: 1;
+}
+
+.sp-empty-hint {
+  text-align: center;
+  padding: 1.35rem .75rem;
+  color: #475569;
+  font-size: .84rem;
+  border: 1px dashed #cbd5e1;
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.sp-drag-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-left: 3px solid #2563eb;
+  border-radius: 8px;
+  padding: .52rem .65rem;
+  cursor: grab;
+  transition: border-color .12s ease, box-shadow .12s ease, transform .1s ease;
+}
+.sp-drag-card.is-chk-card {
+  border-left-color: #f59e0b;
+}
+.sp-drag-card:hover {
+  border-color: #93c5fd;
+  box-shadow: 0 2px 8px rgba(37, 99, 235, .1);
+}
+.sp-drag-card:active {
+  cursor: grabbing;
+}
+
+.sp-card-top {
+  display: flex;
+  align-items: center;
+  gap: .35rem;
+  flex-wrap: wrap;
+}
+.sp-grip,
+.les-drag-handle {
+  cursor: grab;
+  color: #94a3b8;
+  font-size: .95rem;
+  line-height: 1;
+  user-select: none;
+  padding: 1px 3px;
+  border-radius: 4px;
+}
+.sp-grip:hover,
+.les-drag-handle:hover {
+  color: #1d4ed8;
+  background: #eff6ff;
+}
+.les-drag-handle:active {
+  cursor: grabbing;
+}
+
+.sp-card-title {
+  font-weight: 700;
+  font-size: .85rem;
+  color: var(--text);
+  flex: 1;
+  min-width: 120px;
+}
+.sp-card-desc {
+  font-size: .77rem;
+  color: #475569;
+  margin-top: .22rem;
+  white-space: pre-line;
+  max-height: 86px;
+  overflow-y: auto;
+}
+.sp-card-actions {
+  display: flex;
+  align-items: center;
+  gap: .35rem;
+  flex-wrap: wrap;
+  margin-top: .42rem;
+}
+.sp-quick-slot-sel {
+  font-size: .76rem !important;
+  padding: .2rem .38rem !important;
+  max-width: 175px;
+}
+
+/* Drag & Drop visuel feedback på dato-kort og Bænken */
+.is-dragging-card {
+  opacity: .55;
+}
+.lesson-drop-target.is-span-recommended {
+  border-color: #10b981 !important;
+  box-shadow: 0 0 0 2px rgba(16, 185, 129, .22);
+}
+.lesson-drop-target.is-drop-over,
+.empty-lesson-dropzone.is-drop-over,
+.bench-drop-zone.is-drop-over {
+  border-color: #2563eb !important;
+  border-style: dashed !important;
+  background: #eff6ff !important;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, .2) !important;
+}
+
+
+/* === v21: Tabel-eksport/Paste-import, Sikker Drop på Optaget Dato & Låste Versioner === */
+.lesson-drop-target.is-drop-over-occupied {
+  border-color: #f59e0b !important;
+  border-style: dashed !important;
+  background: #fffbeb !important;
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, .24) !important;
+}
+
+.rev-row.is-pinned-rev {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+}
+
+.tio-export-box {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 9px;
+  padding: .65rem .85rem;
+}
+
+.tio-textarea {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace !important;
+  font-size: .8rem !important;
+  line-height: 1.4 !important;
+  tab-size: 16;
+  white-space: pre;
+  overflow-x: auto;
+}
+
+.tio-preview-host {
+  margin-top: .65rem;
+}
+
+.tio-preview-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: .5rem;
+  flex-wrap: wrap;
+  font-size: .82rem;
+  margin-bottom: .4rem;
+}
+
+.tio-preview-list {
+  max-height: 190px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #f8fafc;
+  padding: .35rem .5rem;
+  display: flex;
+  flex-direction: column;
+  gap: .28rem;
+}
+
+.tio-prev-row {
+  display: grid;
+  grid-template-columns: 155px 1fr auto;
+  align-items: center;
+  gap: .5rem;
+  font-size: .8rem;
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  padding: .25rem .5rem;
+}
+@media (max-width: 640px) {
+  .tio-prev-row { grid-template-columns: 1fr; }
+}
+.tio-prev-when {
+  color: #475569;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tio-prev-title {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+
+/* === v22: Top-Right Modal Luk-knap, Strømlinet Lektions-Toolbar med ⋯-menu, Diskrete Links (🔗) & Skemaforslag === */
+.modal-card {
+  position: relative;
+}
+.modal-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: .85rem;
+  flex-wrap: nowrap;
+  margin-bottom: .85rem;
+  padding-bottom: .65rem;
+  border-bottom: 1px solid #e2e8f0;
+}
+.modal-head-text {
+  flex: 1;
+  min-width: 0;
+}
+.modal-close-corner {
+  flex-shrink: 0;
+  margin-left: auto;
+  width: 32px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #334155;
+  border-radius: 8px;
+  font-size: .95rem;
+  font-weight: 800;
+  line-height: 1;
+  cursor: pointer;
+  transition: background .12s ease, color .12s ease, border-color .12s ease;
+}
+.modal-close-corner:hover {
+  background: #fee2e2;
+  border-color: #fca5a5;
+  color: #991b1b;
+}
+
+.les-section-top {
+  margin-bottom: .6rem;
+}
+.les-audit-trail {
+  display: flex;
+  align-items: center;
+  gap: .45rem;
+  flex-wrap: wrap;
+  margin-top: .22rem;
+  font-size: .79rem;
+  color: #475569;
+}
+.audit-sep {
+  color: #cbd5e1;
+}
+.btn-link-inline {
+  border: none;
+  background: transparent;
+  color: #1d4ed8;
+  font-size: .79rem;
+  font-weight: 600;
+  padding: 0;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.btn-link-inline:hover {
+  color: #1e40af;
+}
+
+.history-trail-box {
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  border-radius: 8px;
+  padding: .55rem .75rem;
+  font-size: .82rem;
+  color: #1e3a8a;
+  margin-bottom: .65rem;
+}
+
+.lesson-main-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .6rem;
+  flex-wrap: wrap;
+  padding: .5rem .65rem;
+  margin-bottom: .85rem;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+}
+.lmt-left,
+.lmt-right {
+  display: flex;
+  align-items: center;
+  gap: .42rem;
+  flex-wrap: wrap;
+}
+
+.more-menu-wrap {
+  position: relative;
+  display: inline-flex;
+}
+.btn-more-dots {
+  font-size: 1.05rem !important;
+  font-weight: 900 !important;
+  line-height: 1 !important;
+  padding: .32rem .6rem !important;
+  letter-spacing: 1px;
+}
+.more-menu-dropdown {
+  position: absolute;
+  top: calc(100% + 5px);
+  left: 0;
+  z-index: 40;
+  min-width: 265px;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, .14);
+  padding: .35rem;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.more-menu-dropdown.is-right {
+  left: auto;
+  right: 0;
+}
+.more-menu-dropdown.hidden {
+  display: none !important;
+}
+.more-menu-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  width: 100%;
+  border: none;
+  background: transparent;
+  padding: .45rem .6rem;
+  border-radius: 7px;
+  cursor: pointer;
+  color: #0f172a;
+}
+.more-menu-item span {
+  font-size: .83rem;
+  font-weight: 600;
+}
+.more-menu-item small {
+  font-size: .73rem;
+  color: #64748b;
+  margin-top: 1px;
+}
+.more-menu-item:hover {
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+.more-menu-sep {
+  height: 1px;
+  background: #e2e8f0;
+  margin: .25rem .3rem;
+}
+.more-menu-check {
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center;
+  gap: .45rem;
+  padding: .42rem .6rem;
+  font-size: .82rem !important;
+  font-weight: 600 !important;
+  color: #334155 !important;
+  cursor: pointer;
+  border-radius: 7px;
+  margin: 0 !important;
+}
+.more-menu-check:hover {
+  background: #f8fafc;
+}
+
+.btn-toggle-les-links.has-links {
+  background: #e0f2fe !important;
+  border-color: #7dd3fc !important;
+  color: #0369a1 !important;
+  font-weight: 700;
+}
+.les-links-box {
+  margin-top: .35rem;
+  display: flex;
+  flex-direction: column;
+  gap: .35rem;
+}
+.les-links-box.hidden,
+.les-link-adder.hidden {
+  display: none !important;
+}
+.les-links-chips {
+  display: flex;
+  align-items: center;
+  gap: .35rem;
+  flex-wrap: wrap;
+}
+.les-link-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  background: #f0f9ff;
+  border: 1px solid #bae6fd;
+  border-radius: 999px;
+  padding: 2px 4px 2px 9px;
+  font-size: .76rem;
+}
+.les-link-a {
+  color: #0369a1;
+  font-weight: 600;
+  text-decoration: none;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.les-link-a:hover {
+  text-decoration: underline;
+}
+.les-link-remove {
+  border: none;
+  background: transparent;
+  color: #0284c7;
+  font-size: .85rem;
+  font-weight: 700;
+  line-height: 1;
+  padding: 1px 4px;
+  border-radius: 50%;
+  cursor: pointer;
+}
+.les-link-remove:hover {
+  background: #bae6fd;
+  color: #0c4a6e;
+}
+.les-link-add-more {
+  border: 1px dashed #94a3b8;
+  background: transparent;
+  color: #475569;
+  border-radius: 999px;
+  font-size: .75rem;
+  font-weight: 700;
+  padding: 1px 7px;
+  cursor: pointer;
+}
+.les-link-add-more:hover {
+  border-color: #0284c7;
+  color: #0284c7;
+  background: #f0f9ff;
+}
+.les-link-adder {
+  display: flex;
+  align-items: center;
+  gap: .35rem;
+  flex-wrap: wrap;
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  padding: .35rem .45rem;
+}
+.les-link-url-inp {
+  flex: 1.6;
+  min-width: 190px;
+  font-size: .8rem !important;
+  padding: .25rem .48rem !important;
+}
+.les-link-lbl-inp {
+  flex: 1;
+  min-width: 130px;
+  font-size: .8rem !important;
+  padding: .25rem .48rem !important;
+}
+
+.proposals-wrap {
+  margin-bottom: .75rem;
+}
+.proposals-tabbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+  flex-wrap: wrap;
+  padding-bottom: .45rem;
+  border-bottom: 1px solid #e2e8f0;
+}
+.proposals-tabs {
+  display: flex;
+  align-items: center;
+  gap: .38rem;
+  flex-wrap: wrap;
+}
+.prop-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: .35rem;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #334155;
+  font-size: .8rem;
+  font-weight: 600;
+  padding: .32rem .68rem;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: all .12s ease;
+}
+.prop-tab:hover {
+  border-color: #94a3b8;
+  background: #ffffff;
+}
+.prop-tab.active.is-live {
+  background: #ecfdf5;
+  border-color: #10b981;
+  color: #065f46;
+  font-weight: 700;
+}
+.prop-tab.active.is-draft {
+  background: #fffbeb;
+  border-color: #f59e0b;
+  color: #92400e;
+  font-weight: 700;
+}
+.prop-init {
+  font-size: .69rem;
+  background: rgba(15, 23, 42, .08);
+  padding: 1px 5px;
+  border-radius: 999px;
+}
+
+.proposal-active-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .65rem;
+  flex-wrap: wrap;
+  margin-top: .5rem;
+  padding: .5rem .75rem;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  border-left: 4px solid #f59e0b;
+  border-radius: 9px;
+}
+.pab-left {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  flex-wrap: wrap;
+  flex: 1;
+  min-width: 240px;
+}
+.prop-name-inp {
+  font-weight: 700 !important;
+  font-size: .85rem !important;
+  padding: .24rem .5rem !important;
+  min-width: 200px;
+  max-width: 290px;
+  background: #ffffff !important;
+}
+.pab-actions {
+  display: flex;
+  align-items: center;
+  gap: .38rem;
+  flex-wrap: wrap;
+}
+
+
+/* === v24: Elegant Week Hero Header, Helligdags-/Fridags-kort, Særlige dage i Ugeskema & Relativ Touchpoint-editor === */
+.wk-hero-card {
+  padding: .85rem 1.05rem !important;
+  margin-bottom: .9rem !important;
+  display: flex;
+  flex-direction: column;
+  gap: .55rem;
+}
+.wk-hero-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+  flex-wrap: wrap;
+}
+.wk-hero-title-group {
+  display: flex;
+  align-items: center;
+  gap: .55rem;
+  flex: 1;
+  min-width: 260px;
+}
+.wk-hero-num {
+  background: #1e3a8a;
+  color: #ffffff;
+  font-weight: 800;
+  font-size: .85rem;
+  padding: .28rem .65rem;
+  border-radius: 8px;
+  white-space: nowrap;
+  letter-spacing: .2px;
+}
+.wk-hero-title-inp {
+  flex: 1;
+  min-width: 180px;
+  font-size: 1.12rem !important;
+  font-weight: 800 !important;
+  color: #0f172a !important;
+  border: 1px solid transparent !important;
+  background: transparent !important;
+  padding: .22rem .45rem !important;
+  border-radius: 7px !important;
+  transition: background .12s ease, border-color .12s ease;
+}
+.wk-hero-title-inp:hover,
+.wk-hero-title-inp:focus {
+  background: #f8fafc !important;
+  border-color: #cbd5e1 !important;
+}
+
+.wk-hero-controls {
+  display: flex;
+  align-items: center;
+  gap: .4rem;
+  flex-wrap: wrap;
+}
+.wk-ctrl-pill-select {
+  font-size: .8rem !important;
+  font-weight: 600 !important;
+  padding: .28rem .58rem !important;
+  border-radius: 999px !important;
+  background: #f8fafc !important;
+  border: 1px solid #cbd5e1 !important;
+  color: #1e293b !important;
+  width: auto !important;
+}
+.wk-ctrl-pill {
+  display: inline-flex !important;
+  flex-direction: row !important;
+  align-items: center;
+  gap: .32rem;
+  margin: 0 !important;
+  padding: .26rem .62rem;
+  border-radius: 999px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  font-size: .79rem !important;
+  font-weight: 600 !important;
+  color: #334155 !important;
+  cursor: pointer;
+  user-select: none;
+}
+.wk-ctrl-pill input[type="checkbox"] {
+  width: 14px !important;
+  height: 14px !important;
+  margin: 0 !important;
+}
+.wk-ctrl-pill.is-active-flyt {
+  background: #eff6ff;
+  border-color: #93c5fd;
+  color: #1d4ed8 !important;
+}
+.wk-ctrl-pill.is-active-night {
+  background: #f5f3ff;
+  border-color: #c4b5fd;
+  color: #5b21b6 !important;
+}
+.wk-nights-inp {
+  width: 38px !important;
+  padding: 1px 3px !important;
+  font-size: .79rem !important;
+  font-weight: 700 !important;
+  text-align: center;
+  border: 1px solid transparent !important;
+  background: transparent !important;
+}
+.wk-nights-inp:focus,
+.wk-nights-inp:hover {
+  background: #ffffff !important;
+  border-color: #cbd5e1 !important;
+}
+.wk-help-dot {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  color: #64748b;
+  font-size: .76rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: help;
+}
+
+.wk-hero-sub {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+  flex-wrap: wrap;
+  padding-top: .45rem;
+  border-top: 1px solid #f1f5f9;
+}
+.wk-hero-badges {
+  display: flex;
+  align-items: center;
+  gap: .38rem;
+  flex-wrap: wrap;
+}
+.wk-period-tag {
+  font-size: .74rem;
+  font-weight: 600;
+  color: #475569;
+  background: #f1f5f9;
+  padding: .16rem .52rem;
+  border-radius: 999px;
+}
+.wk-event-chip {
+  font-size: .74rem;
+  font-weight: 700;
+  padding: .16rem .55rem;
+  border-radius: 999px;
+  border: 1px solid transparent;
+}
+.wk-event-chip.is-hol {
+  background: #fef2f2;
+  border-color: #fecaca;
+  color: #991b1b;
+}
+.wk-event-chip.is-off {
+  background: #fffbeb;
+  border-color: #fde68a;
+  color: #92400e;
+  cursor: pointer;
+}
+.wk-event-chip.is-off:hover {
+  background: #fef3c7;
+}
+
+.wk-hero-note-wrap {
+  display: flex;
+  align-items: center;
+  gap: .3rem;
+  flex: 1;
+  min-width: 220px;
+  max-width: 430px;
+}
+.wk-hero-note-inp {
+  flex: 1;
+  font-size: .81rem !important;
+  color: #334155 !important;
+  border: 1px solid transparent !important;
+  background: transparent !important;
+  padding: .2rem .42rem !important;
+  border-radius: 6px !important;
+}
+.wk-hero-note-inp:hover,
+.wk-hero-note-inp:focus {
+  background: #f8fafc !important;
+  border-color: #cbd5e1 !important;
+}
+
+.wk-specdays-strip {
+  display: flex;
+  flex-direction: column;
+  gap: .4rem;
+  padding-top: .48rem;
+  border-top: 1px dashed #fde68a;
+}
+.wk-sd-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .6rem;
+  flex-wrap: wrap;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  border-radius: 8px;
+  padding: .38rem .65rem;
+}
+.wk-sd-left,
+.wk-sd-right {
+  display: flex;
+  align-items: center;
+  gap: .45rem;
+  flex-wrap: wrap;
+}
+.wk-sd-mode-sel {
+  font-size: .77rem !important;
+  font-weight: 600 !important;
+  padding: .22rem .48rem !important;
+  width: auto !important;
+  background: #ffffff !important;
+}
+
+/* Kolonne-toppe for Fridag, Helligdag & Særlig dag i Ugeskemaet */
+.vsched-col-head.is-specday-col {
+  background: #fffbeb;
+}
+.vcol-off-toggle {
+  margin-left: auto;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #64748b;
+  font-size: .67rem;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  cursor: pointer;
+  opacity: .72;
+  transition: opacity .12s ease, background .12s ease;
+}
+.vsched-col-head:hover .vcol-off-toggle,
+.vcol-off-toggle.is-on {
+  opacity: 1;
+}
+.vcol-off-toggle:hover {
+  background: #fffbeb;
+  border-color: #f59e0b;
+  color: #92400e;
+}
+.vcol-holiday-tag {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.vcol-hol-override {
+  border: none;
+  background: rgba(255, 255, 255, .75);
+  color: inherit;
+  font-size: .64rem;
+  font-weight: 800;
+  padding: 1px 5px;
+  border-radius: 4px;
+  cursor: pointer;
+  text-decoration: underline;
+}
+.vcol-offday-tag {
+  font-size: .7rem;
+  font-weight: 700;
+  color: #92400e;
+  background: #fef3c7;
+  border-radius: 4px;
+  padding: 1px 6px;
+  margin-top: 2px;
+  text-align: center;
+}
+.vcol-specday-tag {
+  display: inline-block;
+  width: 100%;
+  border: 1px solid #fde68a;
+  background: #fef3c7;
+  color: #92400e;
+  font-size: .7rem;
+  font-weight: 700;
+  border-radius: 5px;
+  padding: 2px 6px;
+  margin-top: 2px;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.vcol-specday-tag:hover {
+  background: #fde68a;
+}
+
+.vsched-closed-day-card {
+  position: absolute;
+  top: 24px;
+  left: 8px;
+  right: 8px;
+  padding: 1.15rem .65rem;
+  border: 1.5px dashed #cbd5e1;
+  border-radius: 10px;
+  background: rgba(248, 250, 252, .9);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  z-index: 2;
+  pointer-events: auto;
+}
+.vcdc-icon {
+  font-size: 1.35rem;
+  margin-bottom: .25rem;
+}
+.vcdc-title {
+  font-weight: 800;
+  font-size: .84rem;
+  color: #1e293b;
+}
+.vcdc-sub {
+  font-size: .75rem;
+  font-weight: 600;
+  color: #64748b;
+  margin-top: 2px;
+}
+.vcdc-hint {
+  font-size: .68rem;
+  color: #94a3b8;
+  margin-top: .55rem;
+  line-height: 1.3;
+}
+
+.vsched-block.is-projected-specday {
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, .45), 0 2px 6px rgba(15, 23, 42, .12);
+  cursor: pointer;
+}
+
+/* Touchpoints Relativ/Præcis Uge-editor & Hurtig Optakt */
+.tp-week-btn {
+  cursor: pointer;
+  border: 1px solid rgba(15, 23, 42, .12);
+  transition: transform .08s ease, filter .12s ease;
+}
+.tp-week-btn:hover {
+  filter: brightness(.95);
+  transform: translateY(-1px);
+}
+.tp-exact-wk-wrap.is-dimmed {
+  opacity: .6;
+}
+.tp-quick-presets {
+  display: flex;
+  align-items: center;
+  gap: .38rem;
+  flex-wrap: wrap;
+  margin-bottom: .55rem;
+}
+.tp-add-flex {
+  display: flex;
+  align-items: center;
+  gap: .45rem;
+  flex-wrap: wrap;
+}
+.tp-add-preset-sel {
+  width: auto !important;
+  min-width: 175px;
+  font-size: .82rem !important;
+  font-weight: 600;
+}
+.tp-add-exact-inputs {
+  display: inline-flex;
+  align-items: center;
+  gap: .25rem;
+}
+.tp-add-exact-inputs.hidden {
+  display: none !important;
+}
+.tp-add-title-inp {
+  flex: 1.5;
+  min-width: 210px;
+}
+.tp-add-target-sel {
+  flex: 1;
+  min-width: 185px;
+  max-width: 235px;
+}
+
+
+/* === v25: Specialuge-Links, Modul-Indholdsplan med Links, Rejse-/Start-Sluttider & Alternativt Program === */
+.sw-datetime-pair {
+  display: grid;
+  grid-template-columns: 1.25fr 0.95fr;
+  gap: .45rem;
+}
+.tod-hint {
+  font-size: .72rem;
+  font-weight: 700;
+  color: #1d4ed8;
+  background: #eff6ff;
+  padding: 1px 6px;
+  border-radius: 999px;
+  margin-left: 3px;
+}
+
+.sw-week-links-bar {
+  padding: .65rem .95rem !important;
+}
+.sw-wlb-row {
+  display: flex;
+  align-items: center;
+  gap: .55rem;
+  flex-wrap: wrap;
+}
+.sw-wlb-label {
+  font-size: .83rem;
+  font-weight: 700;
+  color: #0f172a;
+  white-space: nowrap;
+}
+
+.sw-inline-infobar {
+  display: flex;
+  align-items: center;
+  gap: .45rem;
+  flex-wrap: wrap;
+  padding: .48rem .65rem;
+  margin-bottom: .65rem;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 9px;
+}
+
+/* Dag-for-dag Modul-indholdsplan på Specialuger */
+.sw-modplan-days {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+.sw-mod-daygroup {
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #f8fafc;
+}
+.sw-mod-dayhead {
+  background: #f1f5f9;
+  padding: .45rem .8rem;
+  font-weight: 800;
+  font-size: .84rem;
+  color: #1e293b;
+  border-bottom: 1px solid #e2e8f0;
+}
+.sw-mod-list {
+  display: flex;
+  flex-direction: column;
+  gap: .55rem;
+  padding: .6rem .7rem;
+}
+.sw-mod-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 9px;
+  padding: .55rem .7rem;
+  display: flex;
+  flex-direction: column;
+  gap: .4rem;
+}
+.sw-mod-top {
+  display: flex;
+  align-items: center;
+  gap: .45rem;
+  flex-wrap: wrap;
+}
+.sw-mod-time {
+  font-size: .79rem;
+  font-weight: 800;
+  color: #334155;
+  background: #f1f5f9;
+  padding: .2rem .5rem;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+.sw-mod-title-inp {
+  flex: 1.5;
+  min-width: 170px;
+  font-weight: 700 !important;
+  font-size: .87rem !important;
+  padding: .25rem .48rem !important;
+}
+.sw-mod-note-inp {
+  flex: 0.9;
+  min-width: 135px;
+  max-width: 210px;
+  font-size: .79rem !important;
+  padding: .24rem .45rem !important;
+  color: #475569 !important;
+}
+.sw-mod-content-inp {
+  font-size: .82rem !important;
+  line-height: 1.4 !important;
+  padding: .35rem .52rem !important;
+  resize: vertical;
+}
+.sw-mod-link-btn.has-links {
+  background: #e0f2fe !important;
+  border-color: #7dd3fc !important;
+  color: #0369a1 !important;
+  font-weight: 700;
+}
+
+/* Rejsetids-tags & Alternativt program i Ugeskema-kolonner */
+.vcol-travel-tag {
+  font-size: .68rem;
+  font-weight: 700;
+  border-radius: 4px;
+  padding: 1px 5px;
+  margin-top: 2px;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.vcol-travel-tag.is-start {
+  background: #dbeafe;
+  color: #1e40af;
+}
+.vcol-travel-tag.is-end {
+  background: #e0e7ff;
+  color: #3730a3;
+}
+.vcol-altprog-tag {
+  font-size: .7rem;
+  font-weight: 700;
+  color: #0f766e;
+  background: #ccfbf1;
+  border: 1px solid #99f6e4;
+  border-radius: 4px;
+  padding: 1px 6px;
+  margin-top: 2px;
+  text-align: center;
+}
+.vsched-closed-day-card.is-alt-card {
+  border-color: #5eead4;
+  background: rgba(240, 253, 250, .88);
+  top: 56px;
+}
+
+.wk-event-chip.is-alt {
+  background: #f0fdfa;
+  border-color: #99f6e4;
+  color: #0f766e;
+  cursor: pointer;
+}
+.wk-event-chip.is-alt:hover {
+  background: #ccfbf1;
+}
+.wk-event-chip.is-travel {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+  color: #1d4ed8;
+  cursor: pointer;
+}
+.wk-event-chip.is-travel:hover {
+  background: #dbeafe;
+}
+
+.dmm-option-box {
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+  border-radius: 10px;
+  padding: .7rem .85rem;
+}
+.dmm-option-box.is-selected {
+  border-color: #3b82f6;
+  background: #eff6ff;
+}
+
+
+/* === v26: Centreret Skemahoved, Hjørne-Dagsindikator, Ikon-Cog, Skarpe 30m-Moduler, Lærermøde-Fuldskærm, Sammenfoldelig Huspuls, PWA & Ansvars-advarsler === */
+
+/* 1. Centreret Dagskolonne-top med venstre statusprik og højre ikon-cog */
+.vcol-dayline-grid {
+  display: grid;
+  grid-template-columns: 22px 1fr 22px;
+  align-items: center;
+  gap: 3px;
+  width: 100%;
+}
+.vcol-center-title {
+  text-align: center;
+  font-weight: 800;
+  font-size: .83rem;
+  color: #0f172a;
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.day-check-dot {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: none;
+  font-size: .68rem;
+  font-weight: 900;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  transition: transform .1s ease, filter .12s ease;
+}
+.day-check-dot:hover {
+  transform: scale(1.14);
+}
+.day-check-dot.is-ok {
+  background: #dcfce7;
+  color: #15803d;
+  box-shadow: inset 0 0 0 1px #86efac;
+}
+.day-check-dot.is-warn {
+  background: #fef3c7;
+  color: #b45309;
+  box-shadow: inset 0 0 0 1px #fcd34d;
+}
+.day-check-dot.is-closed {
+  background: #f1f5f9;
+  color: #94a3b8;
+  box-shadow: inset 0 0 0 1px #cbd5e1;
+}
+
+.vcol-cog-btn {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  font-size: .78rem;
+  line-height: 1;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: .42;
+  transition: opacity .12s ease, background .12s ease, border-color .12s ease;
+}
+.vsched-col-head:hover .vcol-cog-btn,
+.vcol-cog-btn.is-active {
+  opacity: 1;
+}
+.vcol-cog-btn:hover,
+.vcol-cog-btn.is-active {
+  background: #ffffff;
+  border-color: #cbd5e1;
+}
+.vcol-cog-spacer {
+  width: 22px;
+  height: 22px;
+}
+
+/* Forklaringsboks til Hel Undervisningsdag */
+.dc-explain-box {
+  padding: .65rem .85rem;
+  border-radius: 9px;
+  margin-bottom: .75rem;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+}
+.dc-explain-box.is-ok {
+  background: #ecfdf5;
+  border-color: #a7f3d0;
+  color: #065f46;
+}
+.dc-explain-box.is-warn {
+  background: #fffbeb;
+  border-color: #fde68a;
+  color: #92400e;
+}
+.dc-slots-list {
+  display: flex;
+  flex-direction: column;
+  gap: .45rem;
+}
+.dc-slot-row {
+  display: flex;
+  align-items: flex-start;
+  gap: .55rem;
+  padding: .5rem .65rem;
+  border-radius: 8px;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+}
+.dc-slot-row.is-met {
+  background: #f0fdf4;
+  border-color: #bbf7d0;
+}
+
+/* 2. Skarpe 30-minutters moduler i normalt ugeskema */
+.vsched-block.is-compact-30 {
+  padding: 2px 6px !important;
+  display: flex;
+  align-items: center;
+}
+.vb-compact-line {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.vb-compact-time {
+  font-size: .67rem;
+  font-weight: 700;
+  opacity: .92;
+  flex-shrink: 0;
+}
+.vb-compact-title {
+  font-size: .74rem;
+  font-weight: 800;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+  min-width: 0;
+}
+
+/* 3. 📺 Lærermøde / Fuldskærm-præsentation */
+.vsched-present-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  background: #f8fafc;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.vpresent-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: .65rem 1.15rem;
+  background: #ffffff;
+  border-bottom: 1px solid #cbd5e1;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, .05);
+  flex-wrap: wrap;
+}
+.vpresent-title-area {
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+}
+.vpresent-h2 {
+  margin: 0;
+  font-size: 1.2rem;
+  font-weight: 800;
+  color: #0f172a;
+}
+.vpresent-sub {
+  font-size: .82rem;
+  color: #475569;
+  margin-top: 1px;
+}
+.vpresent-actions {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  flex-wrap: wrap;
+}
+.vpresent-canvas {
+  flex: 1;
+  overflow: auto;
+  padding: .75rem 1rem 1.25rem;
+}
+.vpresent-grid-head {
+  display: grid;
+  position: sticky;
+  top: 0;
+  z-index: 12;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-bottom: 2px solid #94a3b8;
+  border-radius: 10px 10px 0 0;
+}
+.vpresent-col-head {
+  padding: .5rem .45rem;
+  border-left: 1px solid #e2e8f0;
+}
+.vpresent-col-head.is-holiday-col {
+  background: #fef2f2;
+}
+.vpresent-col-head.is-specday-col {
+  background: #fffbeb;
+}
+.vpresent-grid-body {
+  display: grid;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-top: none;
+  border-radius: 0 0 10px 10px;
+  position: relative;
+}
+.vpresent-day-col {
+  position: relative;
+  border-left: 1px solid #e2e8f0;
+}
+.vpresent-block {
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  border-radius: 7px;
+  padding: 5px 9px;
+  overflow: hidden;
+  cursor: pointer;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, .12);
+  transition: transform .08s ease, box-shadow .12s ease;
+}
+.vpresent-block:hover {
+  z-index: 10;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, .2);
+}
+.vpresent-block.is-short-pres {
+  padding: 3px 8px;
+  display: flex;
+  align-items: center;
+}
+.vpb-oneline {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.vpb-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+.vpb-time {
+  font-size: .78rem;
+  font-weight: 700;
+  opacity: .94;
+  flex-shrink: 0;
+}
+.vpb-title {
+  font-size: .92rem;
+  font-weight: 800;
+  line-height: 1.22;
+}
+.vpb-sub-inline {
+  font-size: .82rem;
+  opacity: .93;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vpb-detail {
+  font-size: .81rem;
+  line-height: 1.3;
+  margin-top: 2px;
+  opacity: .95;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.vpb-loc {
+  font-size: .74rem;
+  margin-top: 2px;
+  opacity: .88;
+}
+
+/* 4. Sammenfoldelige dage i Hvad sker der i huset? */
+.hp-collapsible-day {
+  padding: 0 !important;
+  overflow: hidden;
+}
+.hp-day-summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+  padding: .6rem .85rem;
+  cursor: pointer;
+  user-select: none;
+  background: #f8fafc;
+}
+.hp-day-summary::-webkit-details-marker {
+  display: none;
+}
+.hp-day-summary:hover {
+  background: #f1f5f9;
+}
+.hp-day-sum-left {
+  display: flex;
+  align-items: center;
+  gap: .45rem;
+  flex-wrap: wrap;
+}
+.hp-chevron {
+  display: inline-block;
+  transition: transform .14s ease;
+  color: #64748b;
+  font-weight: 800;
+}
+.hp-collapsible-day[open] .hp-chevron {
+  transform: rotate(90deg);
+}
+.hp-day-body {
+  padding: .6rem .85rem .75rem;
+  border-top: 1px solid #e2e8f0;
+}
+
+/* 5. Orienterings-/dagsordensboks på Fællesmøde & Teammøde */
+.les-agenda-box {
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  border-radius: 8px;
+  padding: .45rem .65rem;
+  margin-bottom: .45rem;
+}
+.les-agenda-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: .5rem;
+  margin-bottom: .3rem;
+}
+.les-agenda-items {
+  display: flex;
+  flex-direction: column;
+  gap: .28rem;
+}
+.les-agenda-pill {
+  display: flex;
+  align-items: center;
+  gap: .45rem;
+  flex-wrap: wrap;
+  background: #ffffff;
+  border: 1px solid #dbeafe;
+  border-radius: 6px;
+  padding: .24rem .5rem;
+  font-size: .81rem;
+}
+
+/* 6. Personlige Ansvars-advarsler på Forsiden + Timelærer-bar + PWA-status */
+.personal-alerts-banner {
+  background: #fffbeb !important;
+  border: 1px solid #fcd34d !important;
+  border-left: 5px solid #f59e0b !important;
+}
+.pab-header {
+  margin-bottom: .65rem;
+  color: #78350f;
+}
+.pab-grid {
+  display: flex;
+  flex-direction: column;
+  gap: .45rem;
+}
+.pab-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+  flex-wrap: wrap;
+  background: #ffffff;
+  border: 1px solid #fde68a;
+  border-radius: 8px;
+  padding: .5rem .75rem;
+}
+.pab-issues {
+  display: flex;
+  gap: .55rem;
+  flex-wrap: wrap;
+  margin-top: 2px;
+}
+.pab-issue-tag {
+  font-size: .78rem;
+  color: #b45309;
+  font-weight: 600;
+}
+
+.kpi-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: .85rem;
+}
+.staff-ratio-bar {
+  position: relative;
+  height: 20px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  overflow: hidden;
+  display: flex;
+}
+.srb-fast {
+  background: linear-gradient(90deg, #059669, #10b981);
+  height: 100%;
+}
+.srb-hourly {
+  background: #f59e0b;
+  height: 100%;
+}
+.srb-limit-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: #dc2626;
+}
+
+.sidebar-pwa-footer {
+  margin-top: auto;
+  padding-top: .65rem;
+  display: flex;
+  flex-direction: column;
+  gap: .3rem;
+}
+.sync-status-line {
+  font-size: .73rem;
+  font-weight: 700;
+  padding: .28rem .55rem;
+  border-radius: 7px;
+  text-align: center;
+  background: rgba(255, 255, 255, .08);
+  color: #cbd5e1;
+}
+.sync-status-line.is-offline {
+  background: rgba(245, 158, 11, .22);
+  color: #fde68a;
+}
+.sync-status-line.is-syncing {
+  background: rgba(59, 130, 246, .25);
+  color: #bfdbfe;
+}
+
+
+/* === v27: Viggo Dags-prik (Grå / Blå), 1-Klik Hurtig-indsæt på Restitutionsdag (Teamdyst / Fællesskab) & Redigerbar Brik-palette === */
+
+/* Symmetrisk kolonne-top så Dag + Dato forbliver 100% centreret med 2 små prikker til venstre (Lov-tjek + Viggo) og ⚙️ til højre */
+.vcol-dayline-grid {
+  grid-template-columns: 40px 1fr 40px !important;
+}
+.vcol-left-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  justify-self: start;
+}
+.vcol-right-slot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  justify-self: end;
+  min-width: 22px;
+}
+
+/* Viggo Dags-prik (Grå = mangler i Viggo, Blå = lagt i Viggo, Blå+Rav-ring = ændret siden sidst) */
+.viggo-day-dot {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  font-size: .61rem;
+  font-weight: 900;
+  letter-spacing: -.2px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  cursor: pointer;
+  transition: transform .1s ease, background .14s ease, color .14s ease, box-shadow .14s ease;
+}
+.viggo-day-dot:hover {
+  transform: scale(1.16);
+}
+.viggo-day-dot.is-pending {
+  background: #e2e8f0;
+  color: #64748b;
+  border: 1.5px solid #94a3b8;
+}
+.viggo-day-dot.is-synced {
+  background: #2563eb;
+  color: #ffffff;
+  border: 1.5px solid #1d4ed8;
+  box-shadow: 0 1px 3px rgba(37, 99, 235, .32);
+}
+.viggo-day-dot.is-changed {
+  background: #2563eb;
+  color: #ffffff;
+  border: 1.5px solid #ffffff;
+  box-shadow: 0 0 0 2px #f59e0b;
+}
+
+.vstat-viggo-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #334155;
+  transition: background .12s ease, border-color .12s ease;
+}
+.vstat-viggo-btn:hover {
+  background: #eff6ff;
+  border-color: #93c5fd;
+}
+.vstat-viggo-btn.is-all-synced {
+  background: #eff6ff;
+  border-color: #93c5fd;
+  color: #1d4ed8;
+}
+.viggo-mini-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  display: inline-block;
+}
+.viggo-mini-dot.is-pending {
+  background: #94a3b8;
+}
+.viggo-mini-dot.is-synced {
+  background: #2563eb;
+}
+
+/* 1-Klik Hurtig-indsæt på Restitutionsdag / Fridag / Alternativ dag */
+.vcdc-quick-wrap {
+  margin-top: .65rem;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: .32rem;
+}
+.vcdc-quick-label {
+  font-size: .68rem;
+  font-weight: 700;
+  color: #64748b;
+  text-transform: uppercase;
+  letter-spacing: .3px;
+}
+.vcdc-quick-pills {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .3rem;
+  flex-wrap: wrap;
+}
+.vcdc-quick-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: #ffffff;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 999px;
+  padding: 3px 9px;
+  font-size: .72rem;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, .06);
+  transition: transform .08s ease, box-shadow .12s ease, background .12s ease;
+}
+.vcdc-quick-pill:hover {
+  transform: translateY(-1px);
+  background: #f8fafc;
+  box-shadow: 0 3px 7px rgba(15, 23, 42, .12);
+}
+.vcdc-quick-edit {
+  width: 23px;
+  height: 23px;
+  border-radius: 50%;
+  border: 1px dashed #94a3b8;
+  background: transparent;
+  color: #64748b;
+  font-size: .72rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+}
+.vcdc-quick-edit:hover {
+  background: #ffffff;
+  color: #1d4ed8;
+  border-color: #1d4ed8;
+}
+
+.vcdc-floating-quickbar {
+  position: absolute;
+  bottom: 6px;
+  left: 5px;
+  right: 5px;
+  z-index: 5;
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  opacity: .35;
+  transition: opacity .15s ease;
+}
+.vsched-drop-col:hover .vcdc-floating-quickbar {
+  opacity: 1;
+}
+.vcdc-mini-pill {
+  background: rgba(255, 255, 255, .94);
+  border: 1px solid #cbd5e1;
+  border-radius: 999px;
+  font-size: .67rem;
+  font-weight: 700;
+  color: #334155;
+  padding: 2px 7px;
+  cursor: pointer;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, .08);
+}
+.vcdc-mini-pill:hover {
+  border-color: #2563eb;
+  color: #1d4ed8;
+  background: #ffffff;
+}
+
+/* Palette-titel med ✎ Tilpas-knap + Palette-editor rækker */
+.vsched-palette-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  margin-bottom: .25rem;
+}
+.pal-edit-link-btn {
+  border: none;
+  background: transparent;
+  color: #2563eb;
+  font-size: .7rem;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.pal-edit-link-btn:hover {
+  background: #eff6ff;
+}
+
+.pal-ed-list {
+  display: flex;
+  flex-direction: column;
+  gap: .45rem;
+  max-height: 52vh;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+.pal-ed-row {
+  display: flex;
+  align-items: center;
+  gap: .42rem;
+  flex-wrap: wrap;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 9px;
+  padding: .42rem .55rem;
+}
+.pal-ed-color {
+  width: 30px !important;
+  height: 30px !important;
+  padding: 1px !important;
+  border-radius: 7px !important;
+  border: 1px solid #cbd5e1 !important;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.pal-ed-title {
+  flex: 1.5;
+  min-width: 155px;
+  font-weight: 700 !important;
+  font-size: .84rem !important;
+  padding: .28rem .48rem !important;
+}
+.pal-ed-type {
+  width: 132px !important;
+  font-size: .8rem !important;
+  padding: .26rem .4rem !important;
+}
+.pal-ed-mini-lbl {
+  display: inline-flex !important;
+  flex-direction: row !important;
+  align-items: center;
+  gap: 3px;
+  margin: 0 !important;
+  font-size: .76rem !important;
+  color: #475569 !important;
+}
+.pal-ed-start {
+  width: 86px !important;
+  font-size: .79rem !important;
+  padding: .22rem .32rem !important;
+}
+.pal-ed-dur,
+.pal-ed-ubak {
+  width: 54px !important;
+  font-size: .79rem !important;
+  padding: .22rem .32rem !important;
+  text-align: center;
+}
+.pal-ed-quick-lbl {
+  display: inline-flex !important;
+  flex-direction: row !important;
+  align-items: center;
+  gap: 4px;
+  margin: 0 !important;
+  padding: .22rem .5rem;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 999px;
+  font-size: .75rem !important;
+  font-weight: 700 !important;
+  color: #0f766e !important;
+  cursor: pointer;
+}
+.pal-mini-swatch {
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  border: 1px solid rgba(15, 23, 42, .18);
+  cursor: pointer;
+  padding: 0;
+}
+.pal-mini-swatch:hover {
+  transform: scale(1.15);
+}
+
+
+/* === v29: First-Class Tværgående Årskalender (VIH · VIES · KURSUS), Sæson-matrix, Weekend-regnskab & Solo Kalender-tilstand === */
+
+.app-shell.is-calendar-solo {
+  grid-template-columns: 1fr !important;
+}
+.app-shell.is-calendar-solo .sidebar {
+  display: none !important;
+}
+.app-shell.is-calendar-solo .main-canvas {
+  max-width: 100%;
+  padding: 1.1rem 1.4rem;
+}
+
+.cal-only-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  padding: .65rem 1rem;
+  margin-bottom: .9rem;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-left: 4px solid #2563eb;
+  border-radius: 10px;
+}
+
+.mcal-toolbar-card {
+  padding: .75rem .95rem !important;
+  margin-bottom: .75rem !important;
+  display: flex;
+  flex-direction: column;
+  gap: .6rem;
+}
+.mcal-toolbar-row {
+  display: flex;
+  align-items: center;
+  gap: .55rem;
+  flex-wrap: wrap;
+}
+.mcal-toolbar-row.is-filters {
+  padding-top: .55rem;
+  border-top: 1px solid #f1f5f9;
+}
+.mcal-presets-wrap {
+  display: flex;
+  align-items: center;
+  gap: .3rem;
+  flex-wrap: wrap;
+}
+.mcal-preset-btn {
+  margin: 0 !important;
+  font-size: .76rem !important;
+  padding: .24rem .58rem !important;
+}
+.mcal-preset-btn.is-active-preset {
+  background: #1d4ed8 !important;
+  color: #ffffff !important;
+  border-color: #1d4ed8 !important;
+  font-weight: 700;
+}
+.mcal-custom-dates {
+  display: inline-flex;
+  align-items: center;
+  gap: .3rem;
+  margin-left: auto;
+}
+.mcal-custom-dates input[type="date"] {
+  width: 134px !important;
+  font-size: .79rem !important;
+  padding: .24rem .42rem !important;
+}
+
+/* Weekend-kvotebjælke */
+.mcal-weekend-strip {
+  display: flex;
+  align-items: center;
+  gap: .42rem;
+  flex-wrap: wrap;
+  padding: .48rem .85rem;
+  margin-bottom: .75rem;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  border-radius: 9px;
+  font-size: .79rem;
+  color: #1e3a8a;
+}
+.mws-title {
+  font-weight: 800;
+  margin-right: .2rem;
+}
+.mws-pill {
+  background: #ffffff;
+  border: 1px solid #dbeafe;
+  border-radius: 999px;
+  padding: .14rem .55rem;
+  color: #1e293b;
+}
+
+/* Workspace med valgfri højre Forslags-bakke */
+.mcal-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .9rem;
+  align-items: start;
+}
+.mcal-workspace.has-drawer {
+  grid-template-columns: minmax(0, 1fr) 335px;
+}
+@media (max-width: 1120px) {
+  .mcal-workspace.has-drawer {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Sheets-overblikstabel */
+.mcal-sheets-card {
+  padding: 0 !important;
+  overflow: hidden;
+}
+.mcal-sheets-scroll {
+  max-height: 73vh;
+  overflow: auto;
+}
+.mcal-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: .82rem;
+}
+.mcal-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 8;
+  background: #f8fafc;
+  border-bottom: 2px solid #cbd5e1;
+  padding: .52rem .55rem;
+  font-size: .75rem;
+  text-transform: uppercase;
+  letter-spacing: .3px;
+}
+.mcal-table thead th.th-track-vih {
+  background: #eff6ff;
+  color: #1e40af;
+  border-bottom-color: #3b82f6;
+}
+.mcal-table thead th.th-track-vies {
+  background: #fff7ed;
+  color: #c2410c;
+  border-bottom-color: #f97316;
+}
+.mcal-table thead th.th-track-kursus {
+  background: #faf5ff;
+  color: #6b21a8;
+  border-bottom-color: #a855f7;
+}
+
+.mcal-month-divider td {
+  background: #1e293b;
+  color: #ffffff;
+  font-weight: 800;
+  font-size: .8rem;
+  letter-spacing: .4px;
+  padding: .34rem .7rem;
+  position: sticky;
+  top: 33px;
+  z-index: 6;
+}
+
+.mcal-day-row td {
+  padding: 2px 5px;
+  border-bottom: 1px solid #f1f5f9;
+  vertical-align: middle;
+}
+.mcal-day-row.is-mon-top td {
+  border-top: 1.5px solid #cbd5e1;
+}
+.mcal-day-row.is-wknd {
+  background: #f8fafc;
+}
+.mcal-day-row.is-hol-row {
+  background: #fef2f2;
+}
+.mcal-day-row:hover {
+  background: #f0f9ff;
+}
+.mcal-row-flash {
+  animation: mcalFlash 1.6s ease;
+}
+@keyframes mcalFlash {
+  0%, 30% { background: #fef08a; }
+  100% { background: transparent; }
+}
+
+.mcal-wk-cell {
+  text-align: center;
+}
+.mcal-wk-badge {
+  display: inline-block;
+  background: #e2e8f0;
+  color: #334155;
+  font-size: .69rem;
+  font-weight: 800;
+  padding: 1px 5px;
+  border-radius: 5px;
+}
+.mcal-date-cell {
+  white-space: nowrap;
+}
+.mcal-date-line {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.mcal-wd {
+  font-weight: 800;
+  width: 20px;
+  color: #475569;
+}
+.mcal-day-row.is-wknd .mcal-wd {
+  color: #0284c7;
+}
+.mcal-dm {
+  color: #64748b;
+  font-variant-numeric: tabular-nums;
+}
+.mcal-hol-pill {
+  font-size: .68rem;
+  font-weight: 700;
+  color: #991b1b;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 122px;
+}
+
+.mcal-input-td {
+  border-left: 1px solid #e2e8f0;
+}
+.mcal-input-td.is-tentative-cell {
+  background: rgba(254, 243, 199, .38);
+}
+.mcal-input-td.has-coord-note {
+  background: rgba(254, 226, 226, .35);
+}
+.mcal-cell-box {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  min-height: 27px;
+}
+.mcal-cell-inp {
+  flex: 1;
+  min-width: 80px;
+  border: 1px solid transparent !important;
+  background: transparent !important;
+  padding: 3px 5px !important;
+  font-size: .81rem !important;
+  font-weight: 600;
+  color: #0f172a !important;
+  border-radius: 5px !important;
+}
+.mcal-input-td.is-tentative-cell .mcal-cell-inp {
+  font-style: italic;
+  color: #92400e !important;
+}
+.mcal-cell-inp:focus {
+  background: #ffffff !important;
+  border-color: #3b82f6 !important;
+  box-shadow: 0 0 0 2px rgba(59, 130, 246, .15);
+  outline: none;
+}
+
+.mcal-cell-addons {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+.mcal-cat-dot {
+  font-size: .66rem;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.mcal-st-tag {
+  font-size: .72rem;
+}
+.mcal-plan-link,
+.mcal-filldown-btn,
+.mcal-cog-btn {
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  font-size: .74rem;
+  padding: 1px 3px;
+  border-radius: 4px;
+  color: #64748b;
+  opacity: .22;
+  transition: opacity .12s ease, background .12s ease;
+}
+.mcal-plan-link {
+  opacity: .88;
+}
+.mcal-day-row:hover .mcal-filldown-btn,
+.mcal-day-row:hover .mcal-cog-btn,
+.mcal-cell-box:focus-within .mcal-filldown-btn,
+.mcal-cell-box:focus-within .mcal-cog-btn {
+  opacity: 1;
+}
+.mcal-filldown-btn:hover,
+.mcal-cog-btn:hover,
+.mcal-plan-link:hover {
+  background: #e2e8f0;
+  color: #0f172a;
+}
+
+/* Sæson-matrix (5–6 måneder side om side) */
+.mcal-matrix-grid {
+  display: grid;
+  gap: .65rem;
+}
+.mm-month-col {
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #ffffff;
+}
+.mm-month-head {
+  padding: .42rem .6rem;
+  font-weight: 800;
+  font-size: .83rem;
+  text-align: center;
+  border-bottom: 2px solid #2563eb;
+}
+.mm-day-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  min-height: 22px;
+  font-size: .73rem;
+  border-bottom: 1px solid #f1f5f9;
+  cursor: pointer;
+}
+.mm-day-row:hover {
+  background: #eff6ff;
+}
+.mm-day-row.is-wknd {
+  background: #f8fafc;
+}
+.mm-day-row.is-mon {
+  border-top: 1.5px solid #cbd5e1;
+}
+.mm-day-row.is-hol {
+  background: #fef2f2;
+}
+.mm-wd {
+  width: 17px;
+  font-weight: 700;
+  color: #64748b;
+  flex-shrink: 0;
+}
+.mm-num {
+  width: 16px;
+  text-align: right;
+  color: #475569;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+.mm-txt {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mm-txt.is-tent {
+  font-style: italic;
+  opacity: .85;
+}
+.mm-hol {
+  color: #991b1b;
+  font-size: .68rem;
+}
+.mm-wk {
+  font-size: .63rem;
+  font-weight: 800;
+  color: #64748b;
+  background: #e2e8f0;
+  padding: 0 4px;
+  border-radius: 3px;
+}
+.mm-vdot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.mm-vdot.is-synced {
+  background: #2563eb;
+}
+.mm-vdot.is-pending {
+  background: #94a3b8;
+}
+
+/* Forslags-bakke & Planlæg-ned-i-Indholdsplan boks */
+.mcal-drawer {
+  position: sticky;
+  top: .75rem;
+  max-height: 82vh;
+  overflow-y: auto;
+  padding: .85rem !important;
+}
+.mcal-prop-list {
+  display: flex;
+  flex-direction: column;
+  gap: .55rem;
+}
+.mcal-prop-card {
+  border: 1px solid #e2e8f0;
+  border-radius: 9px;
+  padding: .6rem .7rem;
+  background: #ffffff;
+}
+.mcal-place-box {
+  margin-top: .5rem;
+  padding: .5rem;
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: 7px;
+}
+.mp-conflict-preview {
+  margin-top: .4rem;
+  padding: .38rem .5rem;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+}
+
+.mcal-push-plan-box {
+  margin-top: .85rem;
+  padding: .7rem .85rem;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  border-radius: 9px;
+}
+.mcal-push-actions {
+  display: flex;
+  flex-direction: column;
+  gap: .45rem;
+}
+.mpa-row {
+  display: flex;
+  align-items: center;
+  gap: .4rem;
+  flex-wrap: wrap;
+}
+
+/* Årskalender-digest stribe i Uge-for-uge (Week Hero) */
+.wk-mcal-digest-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .6rem;
+  padding-top: .45rem;
+  border-top: 1px dashed #cbd5e1;
+  flex-wrap: wrap;
+}
+.wmds-items {
+  display: flex;
+  align-items: center;
+  gap: .35rem;
+  flex-wrap: wrap;
+}
+.wmds-lbl {
+  font-size: .75rem;
+  font-weight: 800;
+  color: #334155;
+}
+.wmds-chip {
+  font-size: .73rem;
+  padding: .15rem .52rem;
+  border-radius: 999px;
+  border: 1px solid rgba(15, 23, 42, .08);
+}
+.wmds-chip.is-vies {
+  background: #fff7ed;
+  color: #c2410c;
+  border-color: #fed7aa;
+}
+.wmds-chip.is-kursus {
+  background: #faf5ff;
+  color: #6b21a8;
+  border-color: #e9d5ff;
+}
+.wmds-chip.is-coord {
+  background: #fef2f2;
+  color: #991b1b;
+  border-color: #fecaca;
+}
+
+
+/* === v30: Skolens Årsplan & Kursusuge-modul (SLKS / Lange & Korte kurser, 1,00 / 0,65 uger & Scenarier) === */
+
+.ap-header-card {
+  padding: .85rem 1.05rem !important;
+  margin-bottom: .85rem !important;
+  display: flex;
+  flex-direction: column;
+  gap: .6rem;
+}
+.ap-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+  flex-wrap: wrap;
+}
+.ap-years-bar {
+  display: flex;
+  align-items: center;
+  gap: .4rem;
+  flex-wrap: wrap;
+}
+.ap-proposals-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .6rem;
+  flex-wrap: wrap;
+  padding-top: .55rem;
+  border-top: 1px solid #f1f5f9;
+}
+
+.ap-comp-active-row {
+  background: #eff6ff !important;
+}
+
+/* Visuel 12-måneders Skoleårs-tidslinje (Aug → Jul) */
+.ap-timeline-card {
+  padding: .8rem 1rem !important;
+  margin-bottom: .85rem !important;
+}
+.ap-leg-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  margin-right: 4px;
+}
+.ap-tl-months {
+  display: grid;
+  grid-template-columns: repeat(12, 1fr);
+  border: 1px solid #cbd5e1;
+  border-bottom: none;
+  border-radius: 7px 7px 0 0;
+  background: #f8fafc;
+}
+.ap-tl-mcell {
+  text-align: center;
+  font-size: .71rem;
+  font-weight: 800;
+  color: #475569;
+  padding: 3px 2px;
+  border-left: 1px solid #e2e8f0;
+}
+.ap-tl-mcell:first-child {
+  border-left: none;
+}
+.ap-tl-tracks {
+  border: 1px solid #cbd5e1;
+  border-radius: 0 0 7px 7px;
+  background: repeating-linear-gradient(
+    90deg,
+    #ffffff 0%,
+    #ffffff calc(100% / 12 - 1px),
+    #f1f5f9 calc(100% / 12 - 1px),
+    #f1f5f9 calc(100% / 12)
+  );
+  padding: 5px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ap-tl-row {
+  position: relative;
+  height: 22px;
+  width: 100%;
+}
+.ap-tl-bar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 5px;
+  color: #ffffff;
+  font-size: .7rem;
+  font-weight: 700;
+  padding: 0 7px;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  white-space: nowrap;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, .15);
+}
+.ap-tl-bar span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Kursuskort i Årsplanen */
+.ap-courses-stack {
+  display: flex;
+  flex-direction: column;
+  gap: .6rem;
+}
+.ap-course-card {
+  border: 1px solid #e2e8f0;
+  border-left: 4px solid #2563eb;
+  border-radius: 10px;
+  background: #ffffff;
+  padding: .65rem .8rem;
+  display: flex;
+  flex-direction: column;
+  gap: .45rem;
+}
+.ap-course-card.is-warn {
+  border-left-color: #f59e0b;
+  background: #fffdf7;
+}
+.ap-course-card.is-error {
+  border-left-color: #dc2626;
+  background: #fef2f2;
+}
+.ap-cc-main {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: .65rem;
+  flex-wrap: wrap;
+}
+.ap-cc-title-col {
+  flex: 1.8;
+  min-width: 240px;
+}
+.ap-inp-title {
+  width: 100%;
+  font-weight: 800 !important;
+  font-size: .9rem !important;
+  padding: .3rem .52rem !important;
+}
+.ap-cc-dates-col,
+.ap-cc-nums-col {
+  display: flex;
+  align-items: flex-end;
+  gap: .45rem;
+  flex-wrap: wrap;
+}
+.ap-mini-field {
+  font-size: .72rem !important;
+  font-weight: 700 !important;
+  color: #475569 !important;
+  margin: 0 !important;
+  gap: 2px !important;
+}
+.ap-mini-field input,
+.ap-mini-field select {
+  font-size: .8rem !important;
+  padding: .26rem .42rem !important;
+}
+.ap-mini-field input[type="date"] {
+  width: 132px !important;
+}
+.ap-mini-calc {
+  padding: 0 .35rem .2rem;
+  text-align: right;
+  min-width: 62px;
+}
+.ap-cc-actions-col {
+  display: flex;
+  align-items: center;
+  gap: .3rem;
+  padding-bottom: 2px;
+}
+
+.ap-cc-subbar {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.ap-warn-line {
+  font-size: .79rem;
+  font-weight: 700;
+  color: #b45309;
+  background: #fef3c7;
+  padding: 3px 8px;
+  border-radius: 6px;
+}
+.ap-course-card.is-error .ap-warn-line {
+  color: #991b1b;
+  background: #fee2e2;
+}
+.ap-tip-line {
+  font-size: .78rem;
+  color: #1e40af;
+  background: #eff6ff;
+  padding: 3px 8px;
+  border-radius: 6px;
+}
+.ap-cc-expanded {
+  margin-top: .25rem;
+  padding-top: .55rem;
+  border-top: 1px dashed #cbd5e1;
+}
+
+
+/* === v31: Google Workspace Login-Gate & Multi-User Sidebar Profil === */
+.auth-gate-wrap {
+  min-height: 78vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.5rem;
+}
+.auth-gate-card {
+  max-width: 440px;
+  width: 100%;
+  padding: 2rem 1.75rem !important;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, .08);
+}
+
+.fb-user-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .45rem;
+  padding: .45rem .6rem;
+  background: rgba(255, 255, 255, .07);
+  border: 1px solid rgba(255, 255, 255, .12);
+  border-radius: 8px;
+  margin-top: .25rem;
+}
+.fb-user-box.hidden {
+  display: none !important;
+}
+.fbu-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.fbu-info strong {
+  font-size: .78rem;
+  color: #ffffff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fbu-info span {
+  font-size: .68rem;
+  color: #94a3b8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+
+/* === v33: Isoleret Enkelt-Semester Import & Forhåndsvisnings-modal === */
+.single-sem-import-card {
+  border: 1.5px solid #93c5fd !important;
+  background: linear-gradient(180deg, #f8fbff 0%, #ffffff 48%) !important;
+}
+.imp-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .55rem;
+}
+@media (max-width: 640px) {
+  .imp-summary-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.imp-stat-box {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: .55rem .75rem;
+  border-radius: 8px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+}
+
+
+/* === v34: Enkle, rolige Dagplaner, Handlingsorienteret Lærer-forside & Mobil-menu === */
+
+/* 1. Mobil-menu knap (kun synlig på skærme <= 900px) */
+.mobile-menu-toggle {
+  display: none;
+  border: 1px solid #334155;
+  background: #1e293b;
+  color: #f8fafc;
+  border-radius: 7px;
+  padding: .35rem .65rem;
+  font-size: .82rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+@media (max-width: 900px) {
+  .mobile-menu-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .sidebar {
+    padding: .75rem .9rem !important;
+    gap: .65rem !important;
+  }
+  .sidebar-brand {
+    padding-bottom: 0 !important;
+    border-bottom: none !important;
+  }
+  .sidebar:not(.is-mobile-open) .sidebar-nav,
+  .sidebar:not(.is-mobile-open) .sidebar-pwa-footer {
+    display: none !important;
+  }
+  .sidebar.is-mobile-open .sidebar-brand {
+    padding-bottom: .65rem !important;
+    border-bottom: 1px solid #1e293b !important;
+  }
+}
+
+/* 2. Enkel 1-spaltet Dagsplan på Fag & Specialuger (nul visuel støj) */
+.lcard3-expanded.daycard-simple {
+  display: flex !important;
+  flex-direction: column;
+  padding: .55rem .8rem .65rem;
+  gap: .32rem;
+}
+.lcard3.is-collapsed .lcard3-expanded.daycard-simple {
+  display: none !important;
+}
+
+.daycard-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+  flex-wrap: wrap;
+}
+.daycard-head-left,
+.daycard-head-right {
+  display: flex;
+  align-items: center;
+  gap: .4rem;
+  flex-wrap: wrap;
+}
+.daycard-dt-pill {
+  display: inline-flex;
+  align-items: baseline;
+  gap: .4rem;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #1e293b;
+  font-size: .83rem;
+  padding: 2px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background .12s ease, border-color .12s ease;
+}
+.daycard-dt-pill:hover {
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+}
+.daycard-dt-pill.is-struck {
+  text-decoration: line-through;
+  opacity: .65;
+}
+.daycard-time-txt {
+  color: #64748b;
+  font-size: .78rem;
+  font-weight: 500;
+}
+.daycard-idx {
+  font-size: .74rem;
+  font-weight: 700;
+  color: #94a3b8;
+}
+.daycard-inits-pill {
+  margin: 0 !important;
+  font-size: .72rem !important;
+  font-weight: 700;
+  padding: 1px 6px !important;
+  cursor: pointer;
+  border: 1px solid transparent;
+}
+.daycard-inits-pill:hover {
+  border-color: #cbd5e1;
+  background: #e2e8f0;
+}
+
+/* Diskrete værktøjsknapper der træder frem ved hover/fokus på dagen */
+.daycard-hover-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  opacity: .32;
+  transition: opacity .14s ease;
+}
+.lcard3:hover .daycard-hover-tools,
+.lcard3:focus-within .daycard-hover-tools {
+  opacity: 1;
+}
+.daycard-tool-btn {
+  border: 1px solid transparent;
+  background: transparent;
+  color: #475569;
+  font-size: .78rem;
+  padding: 2px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+  line-height: 1.2;
+}
+.daycard-tool-btn:hover {
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+  color: #0f172a;
+}
+.daycard-tool-btn.has-links {
+  opacity: 1;
+  background: #e0f2fe;
+  color: #0369a1;
+  font-weight: 700;
+}
+
+.daycard-meta-drawer {
+  display: flex;
+  align-items: center;
+  gap: .55rem;
+  flex-wrap: wrap;
+  padding: .45rem .6rem;
+  margin: .15rem 0 .2rem;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+}
+.daycard-meta-drawer.hidden {
+  display: none !important;
+}
+
+.daycard-body {
+  display: flex;
+  flex-direction: column;
+  gap: .25rem;
+  padding-left: .2rem;
+}
+.daycard-title-inp {
+  width: 100%;
+  font-size: .96rem !important;
+  font-weight: 700 !important;
+  color: #0f172a !important;
+  border: 1px solid transparent !important;
+  background: transparent !important;
+  padding: .24rem .42rem !important;
+  border-radius: 6px !important;
+  transition: background .12s ease, border-color .12s ease;
+}
+.daycard-title-inp::placeholder {
+  font-weight: 500;
+  color: #94a3b8;
+}
+.daycard-title-inp:hover {
+  background: #f8fafc !important;
+}
+.daycard-title-inp:focus {
+  background: #ffffff !important;
+  border-color: #93c5fd !important;
+  box-shadow: 0 0 0 2px rgba(59, 130, 246, .12);
+  outline: none;
+}
+
+.daycard-desc-inp {
+  font-size: .84rem !important;
+  line-height: 1.42 !important;
+  color: #334155 !important;
+  border: 1px solid transparent !important;
+  background: transparent !important;
+  padding: .2rem .42rem !important;
+  border-radius: 6px !important;
+  min-height: 28px;
+  transition: background .12s ease, border-color .12s ease;
+}
+.daycard-desc-inp::placeholder {
+  color: #94a3b8;
+}
+.daycard-desc-inp:hover {
+  background: #f8fafc !important;
+}
+.daycard-desc-inp:focus {
+  background: #ffffff !important;
+  border-color: #cbd5e1 !important;
+  outline: none;
+}
+
+/* Enkle Modulkort på Specialuger */
+.sw-mod-card.sw-mod-simple {
+  padding: .48rem .7rem !important;
+  gap: .22rem !important;
+}
+.is-clean-inp {
+  border: 1px solid transparent !important;
+  background: transparent !important;
+}
+.is-clean-inp:hover,
+.is-clean-subinp:hover {
+  background: #f8fafc !important;
+}
+.is-clean-inp:focus,
+.is-clean-subinp:focus {
+  background: #ffffff !important;
+  border-color: #93c5fd !important;
+  outline: none;
+}
+.is-clean-subinp {
+  border: 1px solid transparent !important;
+  background: transparent !important;
+}
+.sw-ubak-quiet {
+  display: inline-flex !important;
+  flex-direction: row !important;
+  align-items: center;
+  gap: 2px;
+  margin: 0 !important;
+  font-size: .72rem !important;
+  color: #64748b !important;
+  padding: 1px 5px;
+  border-radius: 5px;
+}
+.sw-ubak-quiet input {
+  width: 36px !important;
+  border: 1px solid transparent !important;
+  background: transparent !important;
+  text-align: right;
+  font-size: .76rem !important;
+  font-weight: 700 !important;
+  padding: 1px 2px !important;
+  color: #334155 !important;
+}
+.sw-ubak-quiet input:focus,
+.sw-ubak-quiet input:hover {
+  background: #f8fafc !important;
+  border-color: #cbd5e1 !important;
+}
+
+/* 3. Handlingsorienteret Lærer-forside (Min Hverdag) */
+.pulse-actions-card {
+  border: 1.5px solid #fcd34d !important;
+  background: linear-gradient(180deg, #fffbeb 0%, #ffffff 65%) !important;
+  padding: .9rem 1.05rem !important;
+}
+.pac-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: .5rem;
+  flex-wrap: wrap;
+  margin-bottom: .65rem;
+  color: #78350f;
+}
+.pac-list {
+  display: flex;
+  flex-direction: column;
+  gap: .45rem;
+}
+.pac-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+  flex-wrap: wrap;
+  background: #ffffff;
+  border: 1px solid #fde68a;
+  border-radius: 9px;
+  padding: .52rem .75rem;
+}
+.pac-info {
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  min-width: 220px;
+  flex: 1;
+}
+.pac-icon {
+  font-size: 1.15rem;
+}
+.pac-title-line {
+  display: flex;
+  align-items: center;
+  gap: .4rem;
+  flex-wrap: wrap;
+}
+.pac-reason {
+  font-size: .8rem;
+  color: #92400e;
+  margin-top: 1px;
+}
+.pac-cta {
+  display: flex;
+  align-items: center;
+  gap: .35rem;
+  flex-shrink: 0;
+}
+
+.pulse-week-context {
+  display: flex;
+  align-items: center;
+  gap: .38rem;
+  flex-wrap: wrap;
+  padding-bottom: .55rem;
+  margin-bottom: .6rem;
+  border-bottom: 1px dashed #e2e8f0;
+}
+.pulse-lessons-list {
+  display: flex;
+  flex-direction: column;
+  gap: .5rem;
+}
+.pulse-les-card {
+  border: 1px solid #e2e8f0;
+  border-radius: 9px;
+  padding: .52rem .7rem;
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+  gap: .3rem;
+}
+.pulse-les-card.is-empty {
+  border-style: dashed;
+  border-color: #93c5fd;
+  background: #f8fbff;
+}
+.pulse-les-card.is-canc {
+  background: #f8fafc;
+  opacity: .72;
+}
+.plc-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+  flex-wrap: wrap;
+  font-size: .81rem;
+}
+.plc-when {
+  display: flex;
+  align-items: center;
+  gap: .35rem;
+  flex-wrap: wrap;
+}
+.plc-topic {
+  font-weight: 700;
+  font-size: .9rem;
+  color: #0f172a;
+  padding: 2px 0;
+}
+.plc-quick-form {
+  display: flex;
+  align-items: center;
+  gap: .38rem;
+}
+.plc-quick-inp {
+  flex: 1;
+  font-size: .82rem !important;
+  padding: .28rem .5rem !important;
+}
+
+.pulse-courses-grid {
+  display: flex;
+  flex-direction: column;
+  gap: .5rem;
+}
+.pulse-course-card {
+  border: 1px solid #e2e8f0;
+  border-radius: 9px;
+  padding: .55rem .72rem;
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+  gap: .38rem;
+}
+.pulse-course-card.is-sw-card {
+  background: #f8fafc;
+}
+.pcc-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+}
+.pcc-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: .4rem;
+  flex-wrap: wrap;
+  flex: 1;
+  min-width: 0;
+}
+.pcc-progress-row {
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+}
+.pcc-bar {
+  flex: 1;
+  height: 6px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  overflow: hidden;
+  max-width: 150px;
+}
+.pcc-bar-fill {
+  height: 100%;
+  background: #3b82f6;
+  border-radius: 999px;
+}
+.pcc-bar-fill.is-full {
+  background: #10b981;
+}
+.pcc-meta {
+  font-size: .76rem;
+  color: #64748b;
+}
+
+
+/* === v35: Minimerbar Venstremenu på Større Skærme (Arbejdsro & Slank Ikon-skinne) === */
+.sidebar {
+  transition: width .18s cubic-bezier(.4, 0, .2, 1), padding .18s ease;
+}
+.sidebar .nav-btn {
+  display: flex;
+  align-items: center;
+  gap: .55rem;
+  position: relative;
+}
+.sidebar .nav-ico {
+  flex-shrink: 0;
+  width: 20px;
+  text-align: center;
+  font-size: 1rem;
+  line-height: 1;
+}
+.sidebar .nav-lbl {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sidebar-collapse-btn {
+  border: 1px solid #334155;
+  background: rgba(30, 41, 59, .85);
+  color: #cbd5e1;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  font-size: .95rem;
+  font-weight: 800;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: background .12s ease, color .12s ease, border-color .12s ease;
+}
+.sidebar-collapse-btn:hover {
+  background: #334155;
+  color: #ffffff;
+  border-color: #475569;
+}
+
+.sb-mini-sem-chip,
+.nav-mini-divider {
+  display: none;
+}
+
+@media (max-width: 900px) {
+  .sidebar-collapse-btn {
+    display: none !important;
+  }
+}
+
+/* Minimeret tilstand på større skærme (> 900px) */
+@media (min-width: 901px) {
+  .app-shell.is-sidebar-collapsed .sidebar {
+    width: 66px;
+    padding: .9rem .48rem;
+    gap: .6rem;
+    align-items: center;
+    overflow-x: visible;
+    overflow-y: auto;
+  }
+
+  /* Giv hovedlærredet ekstra bredde og arbejdsro når venstremenuen er minimeret */
+  .app-shell.is-sidebar-collapsed .main-canvas {
+    max-width: 1680px;
+  }
+
+  .app-shell.is-sidebar-collapsed .sidebar-brand {
+    flex-direction: column;
+    gap: .45rem;
+    padding-bottom: .55rem;
+    width: 100%;
+    justify-content: center;
+  }
+  .app-shell.is-sidebar-collapsed .sidebar-brand-text,
+  .app-shell.is-sidebar-collapsed .sidebar-selectors,
+  .app-shell.is-sidebar-collapsed .nav-lbl,
+  .app-shell.is-sidebar-collapsed .nav-group-label,
+  .app-shell.is-sidebar-collapsed .nav-admin-details > summary {
+    display: none !important;
+  }
+
+  .app-shell.is-sidebar-collapsed .brand-logo {
+    width: 36px;
+    height: 36px;
+    font-size: .85rem;
+  }
+
+  .app-shell.is-sidebar-collapsed .sb-mini-sem-chip {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    padding: .24rem .2rem;
+    border-radius: 6px;
+    border: 1px solid #334155;
+    background: #1e293b;
+    color: #93c5fd;
+    font-size: .68rem;
+    font-weight: 800;
+    letter-spacing: .3px;
+    cursor: pointer;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .app-shell.is-sidebar-collapsed .sb-mini-sem-chip:hover {
+    background: #334155;
+    color: #ffffff;
+  }
+
+  .app-shell.is-sidebar-collapsed .sidebar-nav {
+    width: 100%;
+    align-items: center;
+    gap: .22rem;
+  }
+  .app-shell.is-sidebar-collapsed .nav-mini-divider {
+    display: block;
+    width: 28px;
+    height: 1px;
+    background: #1e293b;
+    margin: .28rem auto;
+  }
+
+  /* Vis altid Admin-ikonknapperne (🔒 & 🎨) i ikon-skinnen for Admin, selv om <details> var lukket */
+  .app-shell.is-sidebar-collapsed .nav-admin-details {
+    width: 100%;
+  }
+  .app-shell.is-sidebar-collapsed .nav-admin-details > .nav-admin-items {
+    display: flex !important;
+    align-items: center;
+    margin-top: .2rem !important;
+    padding-top: .3rem;
+    border-top: 1px solid #1e293b;
+  }
+
+  .app-shell.is-sidebar-collapsed .nav-btn {
+    width: 42px;
+    height: 40px;
+    padding: 0;
+    justify-content: center;
+    border-radius: 9px;
+  }
+  .app-shell.is-sidebar-collapsed .nav-ico {
+    width: auto;
+    font-size: 1.12rem;
+  }
+
+  /* Svævende tooltip til højre for ikon-knappen ved hover */
+  .app-shell.is-sidebar-collapsed .nav-btn[data-tip]:hover::after {
+    content: attr(data-tip);
+    position: fixed;
+    left: 72px;
+    transform: translateY(-1px);
+    background: #0f172a;
+    color: #f8fafc;
+    border: 1px solid #334155;
+    padding: .32rem .65rem;
+    border-radius: 7px;
+    font-size: .79rem;
+    font-weight: 600;
+    white-space: nowrap;
+    box-shadow: 0 6px 18px rgba(15, 23, 42, .28);
+    z-index: 120;
+    pointer-events: none;
+  }
+
+  /* Kompakt status-fod i minimeret tilstand */
+  .app-shell.is-sidebar-collapsed .sidebar-pwa-footer {
+    width: 100%;
+    align-items: center;
+  }
+  .app-shell.is-sidebar-collapsed #btn-install-pwa {
+    width: 40px !important;
+    padding: .3rem 0;
+    justify-content: center;
+  }
+  .app-shell.is-sidebar-collapsed .sync-status-line,
+  .app-shell.is-sidebar-collapsed .autosave-pill {
+    width: 38px;
+    height: 26px;
+    padding: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    white-space: nowrap;
+    text-indent: 0;
+    font-size: 0 !important;
+  }
+  .app-shell.is-sidebar-collapsed .sync-status-line::before {
+    content: '🟢';
+    font-size: .82rem;
+  }
+  .app-shell.is-sidebar-collapsed .sync-status-line.is-offline::before {
+    content: '🟠';
+  }
+  .app-shell.is-sidebar-collapsed .sync-status-line.is-syncing::before {
+    content: '🔄';
+  }
+  .app-shell.is-sidebar-collapsed .autosave-pill::before {
+    content: '✓';
+    font-size: .85rem;
+    font-weight: 900;
+    color: #34d399;
+  }
+}
+
+
+/* === v36: UBAK-badges, Skema-kolonnetop, Viggo-piller, Forslag i Kalender, 12-mdr Årsplan & Praksisfortællinger === */
+
+/* 1. Ensartet UBAK-badge størrelse på ALLE skemabrikker (inkl. 30-min Morgensamling & Fællessang!) */
+.vb-ubak,
+.vb-compact-line .vb-ubak,
+.vpb-oneline .vb-ubak,
+.vpresent-block .vb-ubak {
+  font-size: .68rem !important;
+  font-weight: 800 !important;
+  line-height: 1.25 !important;
+  padding: 1px 5px !important;
+  border-radius: 4px !important;
+  background: rgba(0, 0, 0, .2) !important;
+  flex-shrink: 0;
+  margin-left: auto;
+}
+.vb-compact-title {
+  font-size: .76rem !important;
+  font-weight: 700 !important;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+/* 2. Forhindr klipning af "Mandag / Tirsdag / Onsdag" i ugeskemaets kolonnetop */
+.vcol-dayline-grid {
+  grid-template-columns: auto minmax(0, 1fr) auto !important;
+  gap: 4px !important;
+}
+.vcol-center-title {
+  font-size: .8rem !important;
+  min-width: 0;
+}
+.vsched-fullscreen-corner-btn {
+  padding: .3rem .52rem !important;
+  font-size: .95rem !important;
+  line-height: 1 !important;
+  margin-left: .15rem;
+}
+
+/* 3. Tydelig "Tilbage til Indholdsplan"-bjælke når Kun kalender er slået til */
+.solo-exit-bar {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  flex-wrap: wrap;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  border-radius: 10px;
+  padding: .5rem .85rem;
+  margin-bottom: .75rem;
+}
+
+/* 4. Selvforklarende Viggo-knapper & inline Forslag i den Overordnede Årskalender */
+.viggo-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  border-radius: 999px;
+  font-size: .68rem;
+  font-weight: 700;
+  padding: 1px 7px;
+  cursor: pointer;
+  white-space: nowrap;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #475569;
+  transition: all .12s ease;
+}
+.viggo-pill-btn:hover {
+  border-color: #60a5fa;
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+.viggo-pill-btn.is-synced {
+  background: #dbeafe;
+  border-color: #93c5fd;
+  color: #1e40af;
+}
+.viggo-pill-btn.is-changed {
+  background: #fef3c7;
+  border-color: #fcd34d;
+  color: #92400e;
+}
+
+.mcal-status-chip {
+  border-radius: 6px;
+  font-size: .68rem;
+  font-weight: 700;
+  padding: 1px 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  border: 1px solid #fcd34d;
+  background: #fef3c7;
+  color: #92400e;
+}
+.mcal-status-chip.is-prop {
+  background: #fef9c3;
+  border-color: #fde047;
+  color: #854d0e;
+}
+.mcal-status-chip:hover {
+  background: #fde68a;
+}
+
+.mcal-inline-prop-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+  flex-wrap: wrap;
+  margin-top: 3px;
+  padding: 3px 7px;
+  border-radius: 6px;
+  background: #fffbeb;
+  border: 1px dashed #f59e0b;
+  font-size: .75rem;
+  color: #78350f;
+}
+.btn-tiny-prop {
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #334155;
+  border-radius: 5px;
+  font-size: .69rem;
+  font-weight: 700;
+  padding: 1px 6px;
+  cursor: pointer;
+}
+.btn-tiny-prop.is-ok {
+  background: #059669;
+  border-color: #059669;
+  color: #ffffff;
+}
+.btn-tiny-prop:hover {
+  opacity: .9;
+}
+
+/* 5. 12-Måneders Kalender-gitter i Årsplan-planlæggeren */
+.ap-12m-grid {
+  grid-template-columns: repeat(auto-fill, minmax(235px, 1fr)) !important;
+  gap: .75rem !important;
+}
+.ap-cal-month {
+  padding: .55rem .6rem !important;
+}
+.ap-cal-day {
+  position: relative;
+  border-radius: 4px;
+  cursor: default;
+}
+.ap-cal-day[data-ap-focus-cid] {
+  cursor: pointer;
+}
+.ap-cal-day.is-edge-day {
+  box-shadow: inset 0 0 0 1.5px currentColor;
+}
+.ap-multi-sup {
+  font-size: .58rem;
+  font-weight: 900;
+  margin-left: 1px;
+}
+.ap-course-tag {
+  font-size: .71rem !important;
+  padding: 2px 6px !important;
+  border-radius: 5px !important;
+  margin: 2px 0 3px !important;
+  font-weight: 700 !important;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 6. Flere selvstændige Praksisfortællings-kort på fagsiden */
+.pstories-stack {
+  display: flex;
+  flex-direction: column;
+  gap: .85rem;
+}
+.pstory-card {
+  border: 1px solid #e2e8f0;
+  border-left: 4px solid #2563eb;
+  border-radius: 10px;
+  background: #ffffff;
+  padding: .65rem .85rem .75rem;
+}
+.pstory-head {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  flex-wrap: wrap;
+  padding-bottom: .45rem;
+  margin-bottom: .35rem;
+  border-bottom: 1px solid #f1f5f9;
+}
+.pstory-title-inp {
+  flex: 1;
+  min-width: 210px;
+  font-weight: 700 !important;
+  font-size: .95rem !important;
+  padding: .24rem .45rem !important;
+}
+.pstory-meta-controls {
+  display: flex;
+  align-items: center;
+  gap: .35rem;
+  flex-wrap: wrap;
+}
+.pstory-author-sel,
+.pstory-date-inp {
+  font-size: .77rem !important;
+  padding: .22rem .45rem !important;
+  background: #f8fafc !important;
+}
+.pstory-body .rte-wrap {
+  margin-top: 0;
+}
+.pstory-body .rte-head {
+  display: none;
+}
+
+
+/* === v37: Luftig, Uafklippet Skemakolonne-top (Kun advarsel ved fejl) & Kompakt Formateret Skemanote === */
+
+/* 1. Luftig dagskolonne-top i skemaet — kappes ALDRIG over i siderne */
+.vsched-col-head {
+  position: relative;
+  padding: 6px 5px 5px !important;
+}
+.vcol-clean-header {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  width: 100%;
+  min-height: 22px;
+  line-height: 1.25;
+  text-align: center;
+}
+.vcol-clean-header.has-cog {
+  padding-right: 20px;
+  padding-left: 4px;
+}
+.vcol-badges-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+.vcol-day-label {
+  font-weight: 800;
+  font-size: .82rem;
+  color: #0f172a;
+  white-space: nowrap;
+}
+.vcol-clean-header .vcol-date {
+  font-weight: 700;
+  font-size: .78rem;
+  color: #2563eb;
+  white-space: nowrap;
+}
+.vcol-cog-float {
+  position: absolute;
+  top: 5px;
+  right: 3px;
+  width: 20px !important;
+  height: 20px !important;
+  font-size: .73rem !important;
+}
+
+/* 2. Kompakt formateret Notes-felt lige under skemaet */
+.sched-note-under-box {
+  margin-top: .75rem;
+  padding-top: .7rem;
+  border-top: 1px dashed #cbd5e1;
+}
+.rte-compact-note {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 9px;
+  padding: .48rem .7rem .55rem;
+  transition: border-color .14s ease, background .14s ease, box-shadow .14s ease;
+}
+.rte-compact-note.is-editing {
+  background: #ffffff;
+  border-color: #93c5fd;
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, .1);
+}
+.rte-compact-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+  flex-wrap: wrap;
+  margin-bottom: .32rem;
+}
+.rte-compact-label {
+  font-size: .79rem;
+  font-weight: 700;
+  color: #334155;
+}
+.rte-mini-toolbar {
+  display: inline-flex !important;
+  align-items: center;
+  gap: 2px !important;
+  padding: 2px 4px !important;
+  margin: 0 !important;
+  background: #ffffff !important;
+  border: 1px solid #e2e8f0 !important;
+  border-radius: 6px !important;
+}
+.rte-mini-toolbar .rte-btn {
+  padding: 2px 6px !important;
+  font-size: .74rem !important;
+  min-height: 22px !important;
+}
+.rte-compact-editable {
+  min-height: 44px !important;
+  padding: .35rem .45rem !important;
+  font-size: .86rem !important;
+  line-height: 1.45 !important;
+  background: transparent !important;
+  border: none !important;
+}
+.rte-compact-editable p {
+  margin: .15rem 0;
+}
+.rte-compact-editable ul,
+.rte-compact-editable ol {
+  margin: .2rem 0;
+  padding-left: 1.25rem;
+}
+
+
+/* === v38: Kompakt Uge-top, Lettere/Smallere Skrift på Skemabrikker, Ens Bredde på Venstre Brik-kolonne & Skemanote i Skemabredde === */
+
+/* 1. Kompakt 1-linjes Uge-strip med pile i siderne */
+.wk-strip-compact-card {
+  display: flex !important;
+  align-items: center !important;
+  gap: .4rem !important;
+  padding: .42rem .55rem !important;
+  margin-bottom: .5rem !important;
+}
+.wk-strip-arrow {
+  width: 28px;
+  height: 36px;
+  border-radius: 7px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #334155;
+  font-size: 1.15rem;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background .12s ease, border-color .12s ease;
+}
+.wk-strip-arrow:hover:not(:disabled) {
+  background: #eff6ff;
+  border-color: #93c5fd;
+  color: #1d4ed8;
+}
+.wk-strip-arrow:disabled {
+  opacity: .35;
+  cursor: default;
+}
+.wk-strip-compact-card .wk-pill {
+  padding: .24rem .42rem !important;
+  min-width: 38px !important;
+}
+
+/* 2. Kompakt Uge-hovedkort med kort bemærkning lige under overskriften */
+.wk-hero-card {
+  padding: .52rem .8rem !important;
+  margin-bottom: .5rem !important;
+  display: flex;
+  flex-direction: column;
+  gap: .22rem !important;
+}
+.wk-hero-top {
+  display: flex;
+  align-items: flex-start !important;
+  justify-content: space-between;
+  gap: .65rem;
+  flex-wrap: wrap;
+}
+.wk-hero-left-col {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 260px;
+  flex: 1;
+}
+.wk-hero-title-group {
+  display: flex;
+  align-items: center;
+  gap: .4rem;
+  flex-wrap: wrap;
+}
+.wk-hero-title-inp {
+  width: auto !important;
+  min-width: 150px;
+  max-width: 290px;
+  font-size: 1.02rem !important;
+  font-weight: 700 !important;
+  padding: .12rem .35rem !important;
+}
+.wk-hero-subnote {
+  display: flex;
+  align-items: center;
+  gap: .28rem;
+  padding-left: .15rem;
+  max-width: 560px;
+}
+.wk-hero-subnote .wk-hero-note-inp {
+  font-size: .79rem !important;
+  color: #475569 !important;
+  padding: .1rem .32rem !important;
+  height: 24px !important;
+}
+.wk-mcal-digest-strip {
+  margin-top: .15rem !important;
+  padding-top: .3rem !important;
+  border-top: 1px solid #f1f5f9 !important;
+  font-size: .76rem !important;
+}
+
+/* 3. Tættere skema-kort & Venstre brik-kolonne i samme bredde som skemakolonnerne */
+.vsched-card-tight {
+  padding: .65rem .8rem !important;
+}
+.vsched-wrap {
+  gap: .55rem !important;
+}
+.vsched-topbar {
+  padding-bottom: .45rem !important;
+  gap: .5rem !important;
+}
+.vsched-main {
+  grid-template-columns: clamp(196px, 17.5%, 236px) minmax(0, 1fr) !important;
+  gap: .45rem !important;
+  align-items: start;
+}
+@media (max-width: 860px) {
+  .vsched-main {
+    grid-template-columns: 1fr !important;
+  }
+}
+.vsched-right-col {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  width: 100%;
+}
+.vsched-right-col .sched-note-under-box {
+  margin-top: .55rem !important;
+  padding-top: 0 !important;
+  border-top: none !important;
+  width: 100%;
+}
+
+/* 4. Lettere & smallere skrifttype på venstre-kolonnens brikker + skemabrikkerne i selve skemaet */
+.vsched-palette {
+  padding: .45rem !important;
+  gap: .32rem !important;
+}
+.vsched-palette-title {
+  font-size: .69rem !important;
+  font-weight: 600 !important;
+  letter-spacing: .35px !important;
+}
+.palette-chip {
+  padding: .34rem .48rem !important;
+  border-radius: 6px !important;
+  font-size: .76rem !important;
+  font-weight: 400 !important;
+  letter-spacing: -0.01em !important;
+  gap: 5px;
+  line-height: 1.22;
+}
+.palette-dur {
+  font-size: .67rem !important;
+  font-weight: 400 !important;
+  opacity: .86;
+  flex-shrink: 0;
+}
+
+.vsched-block {
+  left: 2px !important;
+  right: 2px !important;
+  padding: 3px 6px 6px !important;
+  border-radius: 6px !important;
+}
+.vb-head {
+  font-size: .66rem !important;
+  font-weight: 400 !important;
+  letter-spacing: -0.01em;
+  opacity: .92;
+}
+.vb-title {
+  font-size: .77rem !important;
+  font-weight: 500 !important;
+  letter-spacing: -0.01em;
+  line-height: 1.16 !important;
+  margin-top: 1px;
+}
+.vb-note {
+  font-size: .69rem !important;
+  font-weight: 400 !important;
+  letter-spacing: -0.01em;
+  line-height: 1.14 !important;
+}
+.vb-compact-line {
+  gap: 4px !important;
+}
+.vb-compact-time {
+  font-size: .65rem !important;
+  font-weight: 400 !important;
+  letter-spacing: -0.01em;
+}
+.vb-compact-title {
+  font-size: .74rem !important;
+  font-weight: 500 !important;
+  letter-spacing: -0.01em;
+}
+.vb-ubak,
+.vb-compact-line .vb-ubak,
+.vpb-oneline .vb-ubak,
+.vpresent-block .vb-ubak {
+  font-size: .65rem !important;
+  font-weight: 500 !important;
+  padding: 0 4px !important;
+}
+
+
+/* === v39: Forståelig Sidebar-status uden overlap + Klippestabil Drag & Drop i Skemaet === */
+
+/* 1. Sidebar-brand uden overlap mellem status-badge og «-knappen */
+.sidebar-brand {
+  gap: .55rem !important;
+}
+.sidebar-brand-text {
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+#mode-badge {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: .69rem !important;
+  font-weight: 600 !important;
+  padding: 1px 7px !important;
+}
+
+/* 2. Stabil HTML5 Drag & Drop på skemabrikker og palette-brikker:
+   Undgå at indre tekst-spans sluger mousedown/dragstart som tekstmarkering,
+   og undgå at fridagskort blokerer drop-kolonnen under træk! */
+.palette-chip,
+.vsched-block {
+  -webkit-user-drag: element;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.palette-chip > * {
+  pointer-events: none;
+}
+.vsched-block > *:not(.vb-resize) {
+  pointer-events: none;
+}
+.vsched-block .vb-resize {
+  pointer-events: auto;
+  z-index: 8;
+}
+.vsched-closed-day-card {
+  pointer-events: none;
+}
+body.is-dragging-vsched .vsched-block,
+body.is-dragging-vsched .vsched-closed-day-card,
+body.is-dragging-vsched .vsched-closed-day-card *,
+body.is-dragging-vsched .drop-ghost {
+  pointer-events: none !important;
+}

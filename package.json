@@ -1,0 +1,25 @@
+{
+  "name": "vih-indholdsplan-app",
+  "version": "4.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Visuel Indholdsplan, Skemaeditor, UBAK-regnskab, Tværgående Årskalender og SLKS-Årsplan for Vejle Idrætshøjskole",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "firebase": "^11.0.0"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.12",
+    "@types/node": "^26.6.12",
+    "fallow": "^3.3.0",
+    "typescript": "^7.1.2",
+    "vite": "^6.0.0",
+    "vitest": "^2.1.0"
+  }
+}

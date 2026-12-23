@@ -1,0 +1,12 @@
+{
+  "defaultBookId": "hsb-19",
+  "editions": [
+    {
+      "id": "hsb-19",
+      "name": "Højskolesangbogen — 19. udgave (2020)",
+      "shortLabel": "HSB 19. udg.",
+      "file": "/songbooks/hsb-19.json",
+      "songCount": 601
+    }
+  ]
+}

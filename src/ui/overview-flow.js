@@ -1,0 +1,1270 @@
+import { FAGGRUPPER } from '../data/faggrupper.js';
+import { CALENDAR_CATEGORIES } from '../data/calendar-meta.js';
+import { jumpToMasterCalendarRange } from './master-calendar.js';
+import { renderHalfYearCalendar } from './halfyear-calendar.js';
+import { mountVisualScheduleEditor, computeVisualScheduleStats } from './visual-schedule.js';
+import {
+  checklistItemMatchesWeek,
+  buildDateRangeColumns,
+  normalizeScheduleForColumns,
+  formatDanishDate,
+  getWeekDatesMap,
+  formatSpecialDateTimeSpan,
+  formatTimeWithPeriod,
+  normalizeWeekDayModeEntry,
+  getIsoWeekNumber,
+  getDanishWeekdayShort,
+  buildEffectiveNormalWeekSchedule,
+  evaluateDayViggoStatus,
+  getMasterCalendarWeekDigest
+} from '../services/calendar-engine.js';
+import { normalizeLinksArray, deriveLinkLabel, renderLinksChipsHtml } from './links-helper.js';
+import { selectSpecialWeekInView } from './special-weeks.js';
+import { getSelectedProposalId, renderProposalsBarHtml, renderInlineProposalMenuHtml, bindProposalsBar } from './proposals-bar.js';
+import { renderDashboard } from './dashboard.js';
+import { createCompactNoteEditorHtml, bindRichEditors } from './rich-editor.js';
+import { escapeHtml, showToast } from './utils.js';
+
+let flowSubTab = 'weeks';
+let selectedWeekNum = 2;
+let selectedTplId = null;
+const selectedTrackByWeek = {}; // { [weekNum]: specialWeekId }
+
+function getActivePeriodsForWeek(sem, wk) {
+  return (sem.periods || []).filter(p => wk >= Number(p.startWeek) && wk <= Number(p.endWeek));
+}
+
+export function setOverviewSubTab(st) { if (['halfyear', 'weeks', 'daytypes', 'templates', 'ubak'].includes(st)) flowSubTab = st; }
+export function getOverviewSubTab() { return flowSubTab; }
+
+export function renderOverviewFlow(container, store, navigateToCourse) {
+  const sem = store.getSemester();
+  const templates = store.ensureScheduleTemplates(sem);
+  if (!selectedTplId || !templates.some(t => t.id === selectedTplId)) {
+    selectedTplId = templates[0].id;
+  }
+
+  container.innerHTML = `
+    <div class="page-head">
+      <div>
+        <h1>Oversigt over forløb — ${escapeHtml(sem.title)}</h1>
+        <p class="subtitle">Scroll gennem alle 25 uger i rækkefølge med forstyrrelser og specialuger, administrér grundskemaer eller tjek UBAK-regnskabet.</p>
+      </div>
+      <div class="head-actions">
+        ${store.isAdmin() ? `
+          <label class="btn btn-outline btn-sm" style="margin:0;cursor:pointer;flex-direction:row;">
+            📥 Importér Skema-JSON
+            <input type="file" id="inp-import-schedule" accept=".json" style="display:none;" />
+          </label>
+        ` : ''}
+      </div>
+    </div>
+
+    <div class="subtabs">
+      <button class="subtab-btn ${flowSubTab === 'halfyear' ? 'active' : ''}" data-st="halfyear">📅 Halvårskalender</button>
+      <button class="subtab-btn ${flowSubTab === 'weeks' ? 'active' : ''}" data-st="weeks">📆 Uge-for-uge (Uge 1–${(sem.weeks || []).length})</button>
+      <button class="subtab-btn ${flowSubTab === 'daytypes' ? 'active' : ''}" data-st="daytypes">⚙️ Helligdage & Dagstyper</button>
+      ${store.isAdmin() ? `
+        <button class="subtab-btn ${flowSubTab === 'templates' ? 'active' : ''}" data-st="templates">🗓️ Grundskemaer & Perioder (${templates.length})</button>
+      ` : ''}
+      <button class="subtab-btn ${flowSubTab === 'ubak' ? 'active' : ''}" data-st="ubak">📊 Uge- & UBAK-dokumentation</button>
+    </div>
+
+    <div id="flow-sub-body"></div>
+  `;
+
+  container.querySelectorAll('.subtab-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      flowSubTab = btn.dataset.st;
+      window.dispatchEvent(new CustomEvent('vih:navigate', { detail: { view: 'overview', sub: flowSubTab } }));
+    });
+  });
+
+  container.querySelector('#inp-import-schedule')?.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const json = JSON.parse(await file.text());
+      const msg = await store.importFromScheduleAppJson(json);
+      showToast(msg);
+    } catch {
+      showToast('Kunne ikke læse JSON-filen.');
+    }
+  });
+
+  const body = container.querySelector('#flow-sub-body');
+  if (flowSubTab === 'halfyear') {
+    renderHalfYearCalendar(body, store, (wkNum) => {
+      selectedWeekNum = wkNum;
+      flowSubTab = 'weeks';
+      window.dispatchEvent(new CustomEvent('vih:navigate', { detail: { view: 'overview', sub: 'weeks' } }));
+    });
+  } else if (flowSubTab === 'weeks') {
+    renderWeekByWeekView(body, store, sem, templates);
+  } else if (flowSubTab === 'daytypes') {
+    renderCentralDayTypesView(body, store, sem);
+  } else if (flowSubTab === 'templates' && store.isAdmin()) {
+    renderTemplatesView(body, store, sem, templates);
+  } else {
+    renderDashboard(body, store, navigateToCourse);
+  }
+}
+
+function renderWeekByWeekView(body, store, sem, templates) {
+  const weeks = sem.weeks || [];
+  const activeWeek = weeks.find(w => w.week === selectedWeekNum) || weeks[0];
+  const prevWeek = weeks.find(w => w.week === activeWeek.week - 1);
+  const matchingSpecials = (sem.specialWeeks || []).filter(sw => sw.week === activeWeek.week && sw.category !== 'saerlig_dag');
+  const specialDaysInWeek = (sem.specialWeeks || []).filter(sw => sw.week === activeWeek.week && sw.category === 'saerlig_dag');
+  const weekChecklist = (sem.checklist || []).filter(c => !c.archived && !c.done && !c.targetOfferingId && checklistItemMatchesWeek(c, activeWeek.week));
+
+  const tpl = store.getTemplateForWeek(sem, activeWeek);
+  const prevTpl = prevWeek ? store.getTemplateForWeek(sem, prevWeek) : tpl;
+  const isScheduleSwitch = activeWeek.kind === 'normal' && prevWeek && prevWeek.kind === 'normal' && tpl.id !== prevTpl.id;
+  const activePeriods = getActivePeriodsForWeek(sem, activeWeek.week);
+  const isSpecialWeek = activeWeek.kind === 'rejseuge' || activeWeek.kind === 'temauge' || activeWeek.kind === 'special';
+
+  body.innerHTML = `
+    <!-- Kompakt 1-linjes uge-strip med pile i siderne -->
+    <div class="card wk-strip-compact-card">
+      <button type="button" class="wk-strip-arrow" id="btn-prev-wk" title="Forrige uge" ${activeWeek.week <= weeks[0]?.week ? 'disabled' : ''}>‹</button>
+      <div class="week-strip" style="flex:1;min-width:0;">
+        ${weeks.map((w, idx) => {
+          const isSel = w.week === activeWeek.week;
+          const isRejse = w.kind === 'rejseuge';
+          const isTema = w.kind === 'temauge' || w.kind === 'special';
+          const wkSpecials = (sem.specialWeeks || []).filter(sw => sw.week === w.week && sw.category !== 'saerlig_dag');
+          const swCount = wkSpecials.length;
+          const sdCount = (sem.specialWeeks || []).filter(sw => sw.week === w.week && sw.category === 'saerlig_dag').length;
+          const propCount = (w.proposals?.length || 0) + wkSpecials.reduce((acc, s) => acc + (s.proposals?.length || 0), 0);
+          const hasOverride = Array.isArray(w.overrideSchedule) && w.overrideSchedule.length > 0;
+          const bad = w.teachingHours < 17 || w.teachingDays < 4;
+          const wTpl = store.getTemplateForWeek(sem, w);
+          const pW = idx > 0 ? weeks[idx - 1] : null;
+          const pWTpl = pW ? store.getTemplateForWeek(sem, pW) : wTpl;
+          const switched = w.kind === 'normal' && pW && pW.kind === 'normal' && wTpl.id !== pWTpl.id;
+
+          const subIcon = isRejse
+            ? (swCount > 1 ? `✈️×${swCount}` : '✈️')
+            : isTema
+              ? (swCount > 1 ? `🎭×${swCount}` : '🎭')
+              : propCount > 0 ? `💡${propCount}` : sdCount > 0 ? '⭐' : hasOverride ? '⚡' : switched ? '🔀' : '·';
+
+          return `
+            <button class="wk-pill ${isSel ? 'active' : ''} ${isRejse ? 'is-rejse' : isTema ? 'is-tema' : ''} ${hasOverride ? 'has-override' : ''} ${bad ? 'is-bad' : ''}"
+                    data-wk="${w.week}"
+                    title="Uge ${w.week}: ${escapeHtml(w.title)}${swCount > 1 ? ` (${swCount} parallelle skemaer/spor)` : ''}">
+              <div class="wk-pill-num">U${w.week}</div>
+              <div class="wk-pill-sub">${subIcon}</div>
+            </button>
+          `;
+        }).join('')}
+      </div>
+      <button type="button" class="wk-strip-arrow" id="btn-next-wk" title="Næste uge" ${activeWeek.week >= weeks[weeks.length - 1]?.week ? 'disabled' : ''}>›</button>
+    </div>
+
+    ${(() => {
+      const compactPeriods = activePeriods.filter(p => p.id !== 'HELE');
+      const wkDates = getWeekDatesMap(sem, activeWeek.week);
+      const holMap = new Map((sem.holidays || []).map(h => [h.date, h.name]));
+      const dayNamesShort = { man: 'Man', tir: 'Tir', ons: 'Ons', tor: 'Tor', fre: 'Fre' };
+      const allDayNames = { man: 'Man', tir: 'Tir', ons: 'Ons', tor: 'Tor', fre: 'Fre', lor: 'Lør', son: 'Søn' };
+      const weekHolidays = Object.entries(wkDates)
+        .filter(([dk, iso]) => dayNamesShort[dk] && holMap.has(iso))
+        .map(([dk, iso]) => ({ dk, dayLabel: dayNamesShort[dk], name: holMap.get(iso), active: Boolean(activeWeek.activeHolidayDays?.[dk]) }));
+      const weekDayModes = Object.entries(activeWeek.offDays || {})
+        .map(([dk, raw]) => ({ dk, dayLabel: dayNamesShort[dk], entry: normalizeWeekDayModeEntry(raw) }))
+        .filter(x => x.dayLabel && x.entry);
+      const isoToDayLbl = Object.fromEntries(Object.entries(wkDates).map(([dk, iso]) => [iso, allDayNames[dk] || dk]));
+      const earlyDepartures = (sem.specialWeeks || []).filter(sw =>
+        sw.week !== activeWeek.week &&
+        sw.category !== 'saerlig_dag' &&
+        sw.startDate &&
+        isoToDayLbl[sw.startDate]
+      );
+
+      const helpTip = activeWeek.kind === 'normal'
+        ? `Bygger på ${tpl.name}. Helligdage og lukkede fridage (🏖️ Fri) tømmes automatisk for normalundervisning. Træk forstyrrelser ind fra venstre, eller klik på et fag for at redigere dagens indhold.`
+        : `Knyttet til ${matchingSpecials.length} forløb under Rejser, Temauger & Dage.`;
+
+      return `
+        <div class="card wk-hero-card">
+          <div class="wk-hero-top">
+            <div class="wk-hero-left-col">
+              <div class="wk-hero-title-group">
+                <span class="wk-hero-num">Uge ${activeWeek.week}</span>
+                <input type="text" id="wk-edit-title" class="wk-hero-title-inp" value="${escapeHtml(activeWeek.title)}" placeholder="Ugeoverskrift..." title="Klik for at omdøbe ugens overskrift" />
+                <div class="wk-hero-badges">
+                  <span class="badge ${isSpecialWeek ? 'badge-info' : 'badge-neutral'}">${isSpecialWeek ? (activeWeek.kind === 'rejseuge' ? '✈️ Rejseuge' : '🎭 Temauge') : 'Normaluge'}</span>
+                  ${!isSpecialWeek ? compactPeriods.map(p => `<span class="wk-period-tag">${escapeHtml(p.id)}: U${p.startWeek}–${p.endWeek}</span>`).join('') : ''}
+                  ${isScheduleSwitch ? '<span class="badge badge-warn">🔀 Skemaskift</span>' : ''}
+                  ${activeWeek.overrideSchedule ? '<span class="badge badge-warn">⚡ Tilpasset</span>' : ''}
+                  ${weekHolidays.map(h => `<span class="wk-event-chip is-hol" title="Helligdag (${h.active ? 'undervisning slået til' : 'automatisk undervisningsfri'})">🎉 ${h.dayLabel}: ${escapeHtml(h.name)}</span>`).join('')}
+                  ${weekDayModes.map(dm => dm.entry.mode === 'alt_program'
+                    ? `<button type="button" class="wk-event-chip is-alt btn-quick-reopen-offday" data-day="${dm.dk}" title="Normalfag udgår — eleverne har alternativt program (klik for at nulstille til normaldag)">🔄 ${dm.dayLabel} (Alt. program): ${escapeHtml(dm.entry.label)} ×</button>`
+                    : `<button type="button" class="wk-event-chip is-off btn-quick-reopen-offday" data-day="${dm.dk}" title="Undervisningsfri dag (klik for at genåbne normalundervisning)">🏖️ ${dm.dayLabel} (Fri): ${escapeHtml(dm.entry.label)} ×</button>`
+                  ).join('')}
+                  ${earlyDepartures.map(ed => `
+                    <button type="button" class="wk-event-chip is-travel btn-open-special-day" data-swid="${escapeHtml(ed.id)}" title="Afrejse / opstart i denne uge — klik for at åbne forløbet">
+                      🛫 Afrejse ${isoToDayLbl[ed.startDate]}: ${escapeHtml(ed.title.replace(/^Uge\s*\d+\s*[—–-]\s*/i, ''))}${ed.startTime ? ` ${escapeHtml(formatTimeWithPeriod(ed.startTime))}` : ''} ↗
+                    </button>
+                  `).join('')}
+                </div>
+              </div>
+
+              <div class="wk-hero-subnote">
+                <span class="muted" style="font-size:.76rem;">📝</span>
+                <input type="text" id="wk-edit-notes" class="wk-hero-note-inp" value="${escapeHtml(activeWeek.notes || '')}" placeholder="Tilføj kort bemærkning under ugeoverskriften..." />
+              </div>
+            </div>
+
+            <div class="wk-hero-controls">
+              ${activeWeek.kind === 'normal' ? `
+                <select id="sel-wk-tpl" class="wk-ctrl-pill-select" title="Vælg grundskema for Uge ${activeWeek.week}">
+                  ${templates.map(t => `<option value="${escapeHtml(t.id)}" ${t.id === tpl.id ? 'selected' : ''}>🗓️ ${escapeHtml(t.name)}</option>`).join('')}
+                </select>
+              ` : ''}
+
+              <label class="wk-ctrl-pill ${activeWeek.flyttedag ? 'is-active-flyt' : ''}" title="Markér som flyttedag (Tilskudsbekendtgørelsen § 12 stk. 4)">
+                <input type="checkbox" id="wk-edit-flyt" ${activeWeek.flyttedag ? 'checked' : ''} />
+                <span>⇄ Flyttedag</span>
+              </label>
+
+              <label class="wk-ctrl-pill ${activeWeek.overnightNights > 0 ? 'is-active-night' : ''}" title="Antal overnatninger uden for skolen i denne uge">
+                <span>🌙</span>
+                <input type="number" id="wk-edit-nights" class="wk-nights-inp" value="${activeWeek.overnightNights}" min="0" max="16" />
+                <span>overnat.</span>
+              </label>
+
+              ${activeWeek.kind === 'normal' && activeWeek.overrideSchedule ? `
+                <button type="button" class="btn btn-sm btn-danger-outline" id="btn-reset-override" title="Fjern manuelle skematilpasninger på ugen">↺ Nulstil</button>
+              ` : ''}
+
+              <span class="wk-help-dot" title="${escapeHtml(helpTip)}">?</span>
+            </div>
+          </div>
+
+          ${(() => {
+            const digest = getMasterCalendarWeekDigest(store.getMasterCalendar(), sem, activeWeek.week);
+            if (digest.vihItems.length === 0 && digest.campusItems.length === 0 && digest.coordNotes.length === 0) return '';
+            const mondayIso = wkDates.man || sem.startDate;
+            return `
+              <div class="wk-mcal-digest-strip">
+                <div class="wmds-items">
+                  <span class="wmds-lbl">🗓️ Årskalender i Uge ${activeWeek.week}:</span>
+                  ${digest.vihItems.map(it => {
+                    const cat = CALENDAR_CATEGORIES[it.category] || CALENDAR_CATEGORIES.faellesskab;
+                    return `<span class="wmds-chip" style="background:${cat.bg};color:${cat.fg};" title="🔵 VIH (${it.dayLabel} ${formatDanishDate(it.isoDate)})">${escapeHtml(it.dayLabel)}: ${it.status !== 'confirmed' ? '⏳ ' : ''}<strong>${escapeHtml(it.title)}</strong></span>`;
+                  }).join('')}
+                  ${digest.campusItems.map(ci => `
+                    <span class="wmds-chip ${ci.track === 'vies' ? 'is-vies' : 'is-kursus'}" title="${ci.track === 'vies' ? '🟠 VIES' : '🟣 Kursus'} (${ci.dayLabel} ${formatDanishDate(ci.isoDate)})">
+                      ${ci.track === 'vies' ? '🟠' : '🟣'} ${escapeHtml(ci.dayLabel)}: ${escapeHtml(ci.title)}
+                    </span>
+                  `).join('')}
+                  ${digest.coordNotes.map(cn => `
+                    <span class="wmds-chip is-coord" title="Koordineringsnote (${cn.dayLabel})">⚠️ ${escapeHtml(cn.dayLabel)}: ${escapeHtml(cn.note)}</span>
+                  `).join('')}
+                </div>
+                <button type="button" class="btn-link-inline" id="btn-jump-mcal-from-wk" data-iso="${escapeHtml(mondayIso)}" style="white-space:nowrap;">
+                  Åbn i Årskalender →
+                </button>
+              </div>
+            `;
+          })()}
+
+          ${specialDaysInWeek.length > 0 ? `
+            <div class="wk-specdays-strip">
+              ${specialDaysInWeek.map(sd => {
+                const mode = sd.weekIntegration || 'replace_daytime';
+                return `
+                  <div class="wk-sd-item">
+                    <div class="wk-sd-left">
+                      <span class="badge badge-warn">⭐ Særligt forløb</span>
+                      <strong>${escapeHtml(sd.icon || '⭐')} ${escapeHtml(sd.title)}</strong>
+                      <span class="small muted">(${escapeHtml(formatSpecialDateTimeSpan(sd))})</span>
+                      ${normalizeLinksArray(sd.links).map(lnk => `<a href="${escapeHtml(lnk.url)}" target="_blank" rel="noopener noreferrer" class="chip" style="margin:0;font-size:.72rem;text-decoration:none;background:#f0f9ff;color:#0369a1;border:1px solid #bae6fd;">🔗 ${escapeHtml(lnk.label)} ↗</a>`).join('')}
+                    </div>
+                    <div class="wk-sd-right">
+                      <select class="wk-sd-mode-sel" data-swid="${escapeHtml(sd.id)}" title="Vælg hvordan forløbet vises i ugeskemaet herunder">
+                        <option value="replace_daytime" ${mode === 'replace_daytime' ? 'selected' : ''}>🔄 Erstatter dagskema (beholder aften)</option>
+                        <option value="replace_all" ${mode === 'replace_all' ? 'selected' : ''}>🔄 Erstatter hele dagen</option>
+                        <option value="separate" ${mode === 'separate' ? 'selected' : ''}>📋 Kun separat plan (vis normalfag)</option>
+                      </select>
+                      <button type="button" class="btn btn-sm btn-outline btn-open-special-day" data-swid="${escapeHtml(sd.id)}">
+                        Redigér forløb (${(sd.schedule || []).length} moduler) →
+                      </button>
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          ` : ''}
+        </div>
+      `;
+    })()}
+
+    <div id="wk-visual-host"></div>
+
+    <div id="day-mode-modal" class="modal hidden">
+      <div class="modal-card" style="max-width:500px;">
+        <div class="modal-head">
+          <div class="modal-head-text">
+            <h2 style="margin:0;" id="dmm-heading">⚙️ Dagstype i ugeskemaet</h2>
+            <p class="muted small" style="margin:.2rem 0 0;">Vælg om eleverne har alternativt program (normalfag udgår) eller egentlig undervisningsfri.</p>
+          </div>
+          <button type="button" class="modal-close-corner" id="dmm-close" title="Luk">✕</button>
+        </div>
+        <div id="dmm-body"></div>
+      </div>
+    </div>
+  `;
+
+  body.querySelectorAll('.wk-pill').forEach(btn => {
+    btn.addEventListener('click', () => {
+      selectedWeekNum = Number(btn.dataset.wk);
+      renderWeekByWeekView(body, store, sem, templates);
+    });
+  });
+  body.querySelector('#btn-prev-wk')?.addEventListener('click', () => {
+    const idx = weeks.findIndex(w => w.week === selectedWeekNum);
+    if (idx > 0) { selectedWeekNum = weeks[idx - 1].week; renderWeekByWeekView(body, store, sem, templates); }
+  });
+  body.querySelector('#btn-next-wk')?.addEventListener('click', () => {
+    const idx = weeks.findIndex(w => w.week === selectedWeekNum);
+    if (idx >= 0 && idx < weeks.length - 1) { selectedWeekNum = weeks[idx + 1].week; renderWeekByWeekView(body, store, sem, templates); }
+  });
+
+  body.querySelector('#wk-edit-title')?.addEventListener('change', e => store.updateWeek(activeWeek.week, { title: e.target.value }));
+  body.querySelector('#wk-edit-notes')?.addEventListener('change', e => store.updateWeek(activeWeek.week, { notes: e.target.value }));
+  body.querySelector('#wk-edit-flyt')?.addEventListener('change', e => store.updateWeek(activeWeek.week, { flyttedag: e.target.checked }));
+  body.querySelector('#wk-edit-nights')?.addEventListener('change', e => store.updateWeek(activeWeek.week, { overnightNights: Number(e.target.value) }));
+
+  // Bekræftelse ved skift af grundskema hvis ugen har tilpasninger!
+  body.querySelector('#sel-wk-tpl')?.addEventListener('change', (e) => {
+    if (activeWeek.overrideSchedule && activeWeek.overrideSchedule.length > 0) {
+      const ok = confirm(`Skift af grundskema på Uge ${activeWeek.week} nulstiller ugens indlagte forstyrrelser/tilpasninger. Vil du fortsætte?`);
+      if (!ok) {
+        e.target.value = tpl.id;
+        return;
+      }
+    }
+    store.updateWeek(activeWeek.week, { scheduleTemplateId: e.target.value, overrideSchedule: null });
+  });
+
+  // Bekræftelse ("Accepter") på "Nulstil til grundskema" så man aldrig mister arbejde ved fejlklik!
+  body.querySelector('#btn-reset-override')?.addEventListener('click', () => {
+    const ok = confirm(`Vil du nulstille Uge ${activeWeek.week} til "${tpl.name}"?\n\nAlle forstyrrelser og ændringer, du har lagt ind på denne uges skema, fjernes.`);
+    if (!ok) return;
+    store.resetWeekOverride(activeWeek.week);
+    showToast(`Uge ${activeWeek.week} er nulstillet til ${tpl.name}`);
+  });
+
+  body.querySelectorAll('.btn-central-viggo').forEach(vBtn => {
+    vBtn.addEventListener('click', async () => {
+      const synced = await store.toggleViggoDaySync(vBtn.dataset.vkey, '');
+      showToast(synced ? '🔵 Markeret som lagt i Viggo' : '⚪ Viggo-markering fjernet');
+    });
+  });
+
+  body.querySelector('#btn-jump-mcal-from-wk')?.addEventListener('click', (e) => {
+    const focusIso = e.currentTarget.dataset.iso;
+    const yr = (sem.startDate || '2027-01-01').slice(0, 4);
+    const isSpring = Number((sem.startDate || '2027-01-01').slice(5, 7)) <= 6;
+    jumpToMasterCalendarRange({
+      startDate: isSpring ? `${yr}-01-01` : `${yr}-08-01`,
+      endDate: isSpring ? `${yr}-06-30` : `${yr}-12-31`,
+      focusIso
+    });
+    window.dispatchEvent(new CustomEvent('vih:navigate', { detail: { view: 'calendar' } }));
+  });
+
+  body.querySelectorAll('.btn-open-special-day').forEach(btn => {
+    btn.addEventListener('click', () => {
+      selectSpecialWeekInView(btn.dataset.swid);
+      window.dispatchEvent(new CustomEvent('vih:navigate', { detail: { view: 'special' } }));
+    });
+  });
+
+  body.querySelectorAll('.wk-sd-mode-sel').forEach(sel => {
+    sel.addEventListener('change', async () => {
+      await store.updateSpecialWeek(sel.dataset.swid, { weekIntegration: sel.value }, false);
+      showToast('✓ Opdaterede visning af særligt forløb i ugeskemaet');
+    });
+  });
+
+  body.querySelectorAll('.btn-quick-reopen-offday').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      await store.setWeekOffDay(activeWeek.week, btn.dataset.day, '');
+      showToast('✓ Genåbnede normalundervisning på dagen');
+    });
+  });
+
+  const host = body.querySelector('#wk-visual-host');
+
+  if (isSpecialWeek && matchingSpecials.length > 0) {
+    const activeSwId = selectedTrackByWeek[activeWeek.week] && matchingSpecials.some(s => s.id === selectedTrackByWeek[activeWeek.week])
+      ? selectedTrackByWeek[activeWeek.week]
+      : matchingSpecials[0].id;
+    const chosenSw = matchingSpecials.find(s => s.id === activeSwId) || matchingSpecials[0];
+
+    const swProposals = chosenSw.proposals || [];
+    const activePropId = getSelectedProposalId('special', chosenSw.id, swProposals);
+    const activeProp = activePropId ? swProposals.find(p => p.id === activePropId) : null;
+    const shownSchedule = activeProp ? (activeProp.schedule || []) : (chosenSw.schedule || []);
+
+    const chosenCustomDays = buildDateRangeColumns(chosenSw.startDate, chosenSw.endDate);
+    const daysForTpl = chosenCustomDays ? chosenCustomDays.map(c => c.key) : (chosenSw.dayCount === 7 ? ['man', 'tir', 'ons', 'tor', 'fre', 'lor', 'son'] : ['man', 'tir', 'ons', 'tor', 'fre']);
+
+    const swChecklist = (sem.checklist || []).filter(c =>
+      !c.archived && !c.done && !c.targetOfferingId &&
+      checklistItemMatchesWeek(c, activeWeek.week) &&
+      (!c.sourceId || c.sourceType !== 'special' || c.sourceId === chosenSw.id)
+    );
+
+    const starterBtnsHtml = shownSchedule.length === 0
+      ? `<button type="button" class="btn btn-outline btn-sm" id="btn-inline-sw-base">🗓️ Basér på Grundskemaet</button>
+         <button type="button" class="btn btn-primary btn-sm" id="btn-inline-sw-tpl">⚡ Indsæt ${daysForTpl.length}-dags skabelon</button>`
+      : `<button type="button" class="btn btn-outline btn-sm" id="btn-inline-sw-base" title="Erstat skemaet med ugens Grundskema">🗓️ Hent Grundskema</button>`;
+
+    host.innerHTML = `
+      <div class="card">
+        <div class="parallel-tracks-bar compact">
+          <div class="ptb-tabs">
+            ${matchingSpecials.map(sw => {
+              const st = computeVisualScheduleStats(sw.schedule || [], undefined, null, buildDateRangeColumns(sw.startDate, sw.endDate));
+              const hasSched = st.hours > 0 || (sw.schedule || []).length > 0;
+              const pCnt = (sw.proposals || []).length;
+              const cleanName = sw.title.replace(/^Uge\s*\d+\s*[—–-]\s*/i, '').replace(/\s*\((Rejseuge|Hjemmespor|Temauge)\)\s*$/i, '');
+              return `
+                <button type="button" class="ptb-tab ${sw.id === chosenSw.id ? 'active' : ''}" data-swid="${escapeHtml(sw.id)}">
+                  <span>${escapeHtml(sw.icon || '✈️')} ${escapeHtml(cleanName)}</span>
+                  <span class="ptb-meta ${hasSched ? 'is-ok' : 'is-warn'}">${hasSched ? `✓ ${st.hours} t.` : '⚠ Mangler skema'}${pCnt ? ` · 💡${pCnt}` : ''}</span>
+                </button>
+              `;
+            }).join('')}
+            <button type="button" class="btn btn-sm btn-outline" id="btn-add-parallel-track" title="Tilføj parallelt spor i Uge ${activeWeek.week}">+ Spor</button>
+          </div>
+          <div class="head-actions">
+            <button type="button" class="btn btn-sm btn-danger-outline" id="btn-del-inline-sw" title="Slet det valgte spor/forløb">🗑 Slet</button>
+            <button type="button" class="btn btn-sm btn-outline" id="btn-goto-special-tab">Redigér formål & datoer →</button>
+          </div>
+        </div>
+
+        <div class="sw-inline-infobar">
+          <span class="chip" style="margin:0;background:#eff6ff;color:#1e40af;border:1px solid #bfdbfe;">
+            🕒 ${escapeHtml(formatSpecialDateTimeSpan(chosenSw))}
+          </span>
+          ${normalizeLinksArray(chosenSw.links).map(lnk => `
+            <a href="${escapeHtml(lnk.url)}" target="_blank" rel="noopener noreferrer" class="les-link-chip" style="text-decoration:none;">
+              <span class="les-link-a">🔗 ${escapeHtml(lnk.label)} ↗</span>
+            </a>
+          `).join('')}
+          <button type="button" class="btn btn-sm btn-outline" id="btn-goto-sw-modplan" style="margin-left:auto;">
+            📋 Modul-indholdsplan & uge-links →
+          </button>
+        </div>
+
+        ${renderProposalsBarHtml({
+          targetKind: 'special',
+          targetId: chosenSw.id,
+          proposals: swProposals,
+          activeProposalId: activePropId,
+          hideWhenEmpty: true
+        })}
+
+        <div id="sw-single-host"></div>
+      </div>
+    `;
+
+    const bindSwProps = () => bindProposalsBar(host, store, {
+      targetKind: 'special',
+      targetId: chosenSw.id,
+      proposals: swProposals,
+      onRerender: () => renderWeekByWeekView(body, store, sem, templates)
+    });
+    bindSwProps();
+
+    host.querySelectorAll('.ptb-tab').forEach(btn => {
+      btn.addEventListener('click', () => {
+        selectedTrackByWeek[activeWeek.week] = btn.dataset.swid;
+        renderWeekByWeekView(body, store, sem, templates);
+      });
+    });
+
+    host.querySelector('#btn-add-parallel-track')?.addEventListener('click', async () => {
+      const name = prompt(`Navn på nyt parallelt spor i Uge ${activeWeek.week} (fx "Hjemme på VIH" eller "Kulturrejse"):`);
+      if (!name || !name.trim()) return;
+      const isHome = name.toLowerCase().includes('hjemme');
+      const created = await store.addSpecialWeek({
+        week: activeWeek.week,
+        category: isHome ? 'hjemmespor' : 'rejseuge',
+        icon: isHome ? '🏡' : '✈️',
+        title: `Uge ${activeWeek.week} — ${name.trim()}`,
+        subtitle: '',
+        dayCount: isHome ? 5 : 7,
+        leaders: store.currentUser ? [store.currentUser.id] : [],
+        overnightNights: 0,
+        purpose: ''
+      });
+      selectedTrackByWeek[activeWeek.week] = created.id;
+      showToast(`Tilføjede sporet "${created.title}"`);
+    });
+
+    host.querySelector('#btn-del-inline-sw')?.addEventListener('click', async () => {
+      const ok = confirm(`Vil du slette "${chosenSw.title}"?\n\nHvis ugen ikke har andre spor, skifter Uge ${activeWeek.week} tilbage til normaluge.`);
+      if (!ok) return;
+      delete selectedTrackByWeek[activeWeek.week];
+      await store.deleteSpecialWeek(chosenSw.id);
+      showToast(`Slettede "${chosenSw.title}"`);
+    });
+
+    [host.querySelector('#btn-goto-special-tab'), host.querySelector('#btn-goto-sw-modplan')].forEach(b => {
+      b?.addEventListener('click', () => {
+        selectSpecialWeekInView(chosenSw.id);
+        window.dispatchEvent(new CustomEvent('vih:navigate', { detail: { view: 'special' } }));
+      });
+    });
+
+    mountVisualScheduleEditor(host.querySelector('#sw-single-host'), {
+      schedule: shownSchedule,
+      mode: 'special',
+      dayCount: daysForTpl.length,
+      customDays: chosenCustomDays,
+      travelMeta: { startDate: chosenSw.startDate, startTime: chosenSw.startTime, endDate: chosenSw.endDate, endTime: chosenSw.endTime },
+      title: activeProp ? `${chosenSw.title} — ${activeProp.name}` : chosenSw.title,
+      subtitle: chosenSw.subtitle || `Uge ${chosenSw.week}`,
+      semesterTitle: sem.title,
+      semester: sem,
+      weekNum: activeWeek.week,
+      teachersList: store.state.teachers,
+      weekChecklistItems: swChecklist,
+      disruptionPalette: store.getDisruptionPalette(),
+      onSaveDisruptionPalette: (list) => store.saveDisruptionPalette(list),
+      onResetDisruptionPalette: () => store.resetDisruptionPalette(),
+      viggoFallbackPrefix: chosenSw.id,
+      onToggleViggoDay: async (vKey, sig) => {
+        const synced = await store.toggleViggoDaySync(vKey, sig);
+        showToast(synced ? '🔵 Markeret som lagt i Viggo' : '⚪ Viggo-markering fjernet');
+      },
+      onBatchViggoWeek: async (entries, targetState) => {
+        await store.setViggoDaysBatch(entries, targetState);
+        showToast(targetState ? `🔵 Markerede alle ${entries.length} dage i ugen som lagt i Viggo!` : '⚪ Nulstillede Viggo-markering for ugen');
+      },
+      scheduleNotesHtml: chosenSw.scheduleNotes || '',
+      scheduleNoteConfig: {
+        id: 'rte-inline-sw-sched-note',
+        label: '📝 Kort note til ugens skema',
+        initialHtml: chosenSw.scheduleNotes || '',
+        placeholder: 'Skriv en kort note under skemaet (fx mødetid, transport, påklædning eller praktisk info)...',
+        onSave: (val) => store.updateSpecialWeek(chosenSw.id, { scheduleNotes: val }, true)
+      },
+      extraActionsHtml: `${swProposals.length === 0 ? renderInlineProposalMenuHtml({ targetKind: 'special', targetId: chosenSw.id }) : ''}${starterBtnsHtml}`,
+      onAfterRender: () => bindSwProps(),
+      onNavigateWeek: (delta) => {
+        const idx = weeks.findIndex(w => w.week === selectedWeekNum);
+        const nxt = weeks[idx + delta];
+        if (nxt) { selectedWeekNum = nxt.week; renderWeekByWeekView(body, store, sem, templates); }
+      },
+      onChecklistItemPlaced: (chkId, dayKey) => {
+        if (!activeProp) {
+          store.markChecklistPlacedOnSchedule(chkId, activeWeek.week, dayKey);
+          showToast(`👌 Krydsede punktet af på Kalendertjeklisten (lagt i Uge ${activeWeek.week})`);
+        } else {
+          showToast('📌 Punkt lagt ind i forslaget (krydses af på tjeklisten, når forslaget gøres gældende)');
+        }
+      },
+      onChange: (newSched) => {
+        if (activeProp) {
+          store.updateScheduleProposal({ targetKind: 'special', targetId: chosenSw.id, proposalId: activeProp.id, updates: { schedule: newSched } }, true);
+        } else {
+          store.updateSpecialWeek(chosenSw.id, { schedule: newSched });
+        }
+      }
+    });
+
+    host.querySelector('#btn-inline-sw-base')?.addEventListener('click', async () => {
+      if (shownSchedule.length > 0 && !confirm('Vil du indlæse ugens Grundskema her?\n\n(Tip: Brug "+ Nyt skemaforslag" ovenfor, hvis du vil beholde det nuværende skema og lave et separat forslag baseret på Grundskemaet).')) {
+        return;
+      }
+      if (activeProp) {
+        await store.loadBaseScheduleIntoProposal({ targetKind: 'special', targetId: chosenSw.id, proposalId: activeProp.id });
+      } else {
+        await store.applyBaseScheduleToSpecialWeek(chosenSw.id);
+      }
+      showToast('🗓️ Grundskema indlæst!');
+    });
+
+    host.querySelector('#btn-inline-sw-tpl')?.addEventListener('click', async () => {
+      const tplBlocks = [];
+      daysForTpl.forEach((d, i) => {
+        tplBlocks.push({ id: `t1-${i}`, day: d, title: 'Morgenmad', start: '07:30', end: '08:15', color: '#e2e8f0', textColor: '#334155', type: 'pause', ubakPct: 0, note: '' });
+        tplBlocks.push({ id: `t2-${i}`, day: d, title: 'Formiddagsmodul', start: '09:00', end: '12:00', color: '#2563eb', textColor: '#ffffff', type: 'undervisning', ubakPct: 55, note: '' });
+        tplBlocks.push({ id: `t3-${i}`, day: d, title: 'Frokost', start: '12:00', end: '12:45', color: '#e2e8f0', textColor: '#334155', type: 'pause', ubakPct: 0, note: '' });
+        tplBlocks.push({ id: `t4-${i}`, day: d, title: 'Eftermiddagsmodul', start: '13:30', end: '16:00', color: '#22c55e', textColor: '#ffffff', type: 'undervisning', ubakPct: 55, note: '' });
+        tplBlocks.push({ id: `t5-${i}`, day: d, title: 'Aftensamling / Fællesskab', start: '19:30', end: '21:00', color: '#7c3aed', textColor: '#ffffff', type: 'samvaer', ubakPct: 100, note: '' });
+      });
+      if (activeProp) {
+        await store.updateScheduleProposal({ targetKind: 'special', targetId: chosenSw.id, proposalId: activeProp.id, updates: { schedule: tplBlocks } }, false);
+      } else {
+        await store.updateSpecialWeek(chosenSw.id, { schedule: tplBlocks });
+      }
+      showToast(`${daysForTpl.length}-dags skabelon indsat!`);
+    });
+  } else {
+    const wkProposals = activeWeek.proposals || [];
+    const activePropId = getSelectedProposalId('week', activeWeek.week, wkProposals);
+    const activeProp = activePropId ? wkProposals.find(p => p.id === activePropId) : null;
+    const effectiveSchedule = activeProp
+      ? (activeProp.schedule || [])
+      : (activeWeek.overrideSchedule || tpl.schedule || []);
+
+    host.innerHTML = `
+      <div class="card vsched-card-tight">
+        ${renderProposalsBarHtml({
+          targetKind: 'week',
+          targetId: activeWeek.week,
+          proposals: wkProposals,
+          activeProposalId: activePropId,
+          hideWhenEmpty: true
+        })}
+        <div id="normal-wk-editor"></div>
+      </div>
+    `;
+
+    const bindWkProps = () => bindProposalsBar(host, store, {
+      targetKind: 'week',
+      targetId: activeWeek.week,
+      proposals: wkProposals,
+      onRerender: () => renderWeekByWeekView(body, store, sem, templates)
+    });
+    bindWkProps();
+
+    mountVisualScheduleEditor(host.querySelector('#normal-wk-editor'), {
+      schedule: effectiveSchedule,
+      baseSchedule: tpl.schedule || [],
+      mode: 'week_override',
+      dayCount: 5,
+      title: activeProp ? `Uge ${activeWeek.week} — ${activeProp.name}` : `Uge ${activeWeek.week} — ${activeWeek.title}`,
+      subtitle: activePeriods.map(p => p.name).join(' · ') || `Uge ${activeWeek.week}`,
+      semesterTitle: sem.title,
+      semester: sem,
+      weekNum: activeWeek.week,
+      weekObj: activeWeek,
+      scheduleNotesHtml: activeWeek.scheduleNotes || '',
+      scheduleNoteConfig: {
+        id: 'rte-normal-wk-sched-note',
+        label: `📝 Kort note til skemaet (Uge ${activeWeek.week})`,
+        initialHtml: activeWeek.scheduleNotes || '',
+        placeholder: 'Skriv evt. en kort formateret note under ugeskemaet (fx særlige tidspunkter, omlægninger eller beskeder til ugen)...',
+        onSave: (val) => store.updateWeek(activeWeek.week, { scheduleNotes: val }, true)
+      },
+      extraActionsHtml: wkProposals.length === 0 ? renderInlineProposalMenuHtml({ targetKind: 'week', targetId: activeWeek.week }) : '',
+      onAfterRender: () => bindWkProps(),
+      teachersList: store.state.teachers,
+      weekChecklistItems: weekChecklist,
+      disruptionPalette: store.getDisruptionPalette(),
+      onSaveDisruptionPalette: (list) => store.saveDisruptionPalette(list),
+      onResetDisruptionPalette: () => store.resetDisruptionPalette(),
+      isAlternateTemplate: Boolean(templates.length > 0 && tpl.id !== templates[0].id),
+      viggoFallbackPrefix: `wk${activeWeek.week}`,
+      onToggleViggoDay: async (vKey, sig) => {
+        const synced = await store.toggleViggoDaySync(vKey, sig);
+        showToast(synced ? '🔵 Markeret som lagt i Viggo' : '⚪ Viggo-markering fjernet');
+      },
+      onBatchViggoWeek: async (entries, targetState) => {
+        await store.setViggoDaysBatch(entries, targetState);
+        showToast(targetState ? `🔵 Markerede ${entries.length} tilpassede dage i Uge ${activeWeek.week} som lagt i Viggo!` : '⚪ Nulstillede Viggo-markering for ugen');
+      },
+      onNavigateWeek: (delta) => {
+        const idx = weeks.findIndex(w => w.week === selectedWeekNum);
+        const nxt = weeks[idx + delta];
+        if (nxt) { selectedWeekNum = nxt.week; renderWeekByWeekView(body, store, sem, templates); }
+      },
+      onToggleOffDay: (dayKey) => {
+        const dayTitleMap = { man: 'Mandag', tir: 'Tirsdag', ons: 'Onsdag', tor: 'Torsdag', fre: 'Fredag' };
+        const wkDatesMap = getWeekDatesMap(sem, activeWeek.week);
+        const iso = wkDatesMap[dayKey] || '';
+        const holObj = (sem.holidays || []).find(h => h.date === iso);
+        const isHolActive = Boolean(activeWeek.activeHolidayDays?.[dayKey]);
+        const curEntry = normalizeWeekDayModeEntry(activeWeek.offDays?.[dayKey]);
+        const dmModal = body.querySelector('#day-mode-modal');
+        const dmBody = body.querySelector('#dmm-body');
+        const dmHeading = body.querySelector('#dmm-heading');
+        if (!dmModal || !dmBody) return;
+
+        if (dmHeading) dmHeading.textContent = `⚙️ ${dayTitleMap[dayKey] || dayKey}${iso ? ' (' + formatDanishDate(iso) + ')' : ''} · Uge ${activeWeek.week}`;
+        const defAlt = curEntry?.mode === 'alt_program' ? curEntry.label : (/gensyn/i.test(activeWeek.title) ? 'Gensynsweekend' : 'Alternativt program');
+        const defOff = curEntry?.mode === 'off_day' ? curEntry.label : (/restitution/i.test(activeWeek.title) ? 'Restitutionsdag' : 'Undervisningsfri');
+
+        dmBody.innerHTML = `
+          <div style="display:flex;flex-direction:column;gap:.65rem;">
+            ${holObj ? `
+              <div class="dmm-option-box ${isHolActive ? 'is-selected' : ''}" style="border-color:#fca5a5;background:#fef2f2;">
+                <div style="font-weight:700;font-size:.88rem;color:#991b1b;margin-bottom:.2rem;">🎉 Helligdag: ${escapeHtml(holObj.name)}</div>
+                <div class="small muted" style="margin-bottom:.5rem;">
+                  Helligdage er som standard undervisningsfri i skemaet. Brug kun override herunder, hvis I ekstraordinært gennemfører normalundervisning på selve helligdagen.
+                </div>
+                <button type="button" class="btn btn-sm ${isHolActive ? 'btn-outline' : 'btn-primary'}" id="dmm-toggle-hol">
+                  ${isHolActive ? '🏖️ Luk normalundervisning igen (standard for helligdag)' : '✓ Override helligdag: Gennemfør normalundervisning'}
+                </button>
+              </div>
+            ` : ''}
+
+            <div class="dmm-option-box ${curEntry?.mode === 'alt_program' ? 'is-selected' : ''}">
+              <div style="font-weight:700;font-size:.88rem;margin-bottom:.2rem;">🔄 Alternativt program (Normalfag udgår — eleverne har IKKE fri)</div>
+              <div class="small muted" style="margin-bottom:.45rem;">Brug ved fx afrejsedag eller fællesdag: Normalfag aflyses automatisk, måltider står kvar, og du lægger dagens alternative programbrikker ind.</div>
+              <div style="display:flex;gap:.4rem;">
+                <input type="text" id="dmm-alt-inp" value="${escapeHtml(defAlt)}" placeholder="Fx Afrejsedag, Fællesdag..." style="flex:1;" />
+                <button type="button" class="btn btn-primary btn-sm" id="dmm-save-alt">Sæt alt. program</button>
+              </div>
+            </div>
+
+            <div class="dmm-option-box ${curEntry?.mode === 'off_day' ? 'is-selected' : ''}">
+              <div style="font-weight:700;font-size:.88rem;margin-bottom:.2rem;">🏖️ Undervisningsfri / Restitutionsdag</div>
+              <div class="small muted" style="margin-bottom:.45rem;">Brug ved fx Restitutionsfredag, hvor eleverne reelt har fri uden skemalagt program (dækkes evt. af en Flyttedag).</div>
+              <div style="display:flex;gap:.4rem;">
+                <input type="text" id="dmm-off-inp" value="${escapeHtml(defOff)}" placeholder="Fx Restitutionsfredag..." style="flex:1;" />
+                <button type="button" class="btn btn-outline btn-sm" id="dmm-save-off">Sæt fridag</button>
+              </div>
+            </div>
+
+            ${curEntry ? `
+              <button type="button" class="btn btn-outline" id="dmm-restore-normal" style="width:100%;">
+                ↺ Nulstil til normal skemadag (alle normalfag kører)
+              </button>
+            ` : ''}
+
+            <div style="padding-top:.45rem;border-top:1px solid var(--border);display:flex;justify-content:flex-end;">
+              <button type="button" class="btn-link-inline" id="dmm-goto-central">⚙️ Se & redigér alle semestrets helligdage og dagstyper samlet →</button>
+            </div>
+          </div>
+        `;
+        dmModal.classList.remove('hidden');
+
+        const closeDm = () => dmModal.classList.add('hidden');
+        body.querySelector('#dmm-close')?.addEventListener('click', closeDm, { once: true });
+        dmModal.onclick = (ev) => { if (ev.target === dmModal) closeDm(); };
+
+        dmBody.querySelector('#dmm-toggle-hol')?.addEventListener('click', async () => {
+          closeDm();
+          await store.toggleWeekHolidayTeaching(activeWeek.week, dayKey);
+          showToast(isHolActive ? `🎉 ${holObj.name} sat tilbage til undervisningsfri` : `✓ Override slået til: Normalundervisning vises på ${holObj.name}`);
+        });
+        dmBody.querySelector('#dmm-save-alt')?.addEventListener('click', async () => {
+          const lbl = (dmBody.querySelector('#dmm-alt-inp')?.value || '').trim() || 'Alternativt program';
+          closeDm();
+          await store.setWeekOffDay(activeWeek.week, dayKey, { mode: 'alt_program', label: lbl });
+          showToast(`🔄 ${dayTitleMap[dayKey]} sat til alternativt program (${lbl})`);
+        });
+        dmBody.querySelector('#dmm-save-off')?.addEventListener('click', async () => {
+          const lbl = (dmBody.querySelector('#dmm-off-inp')?.value || '').trim() || 'Undervisningsfri';
+          closeDm();
+          await store.setWeekOffDay(activeWeek.week, dayKey, { mode: 'off_day', label: lbl });
+          showToast(`🏖️ ${dayTitleMap[dayKey]} markeret undervisningsfri (${lbl})`);
+        });
+        dmBody.querySelector('#dmm-restore-normal')?.addEventListener('click', async () => {
+          closeDm();
+          await store.setWeekOffDay(activeWeek.week, dayKey, '');
+          showToast(`✓ ${dayTitleMap[dayKey]} er normal skemadag igen`);
+        });
+        dmBody.querySelector('#dmm-goto-central')?.addEventListener('click', () => {
+          closeDm();
+          flowSubTab = 'daytypes';
+          window.dispatchEvent(new CustomEvent('vih:navigate', { detail: { view: 'overview', sub: 'daytypes' } }));
+        });
+      },
+      onToggleHolidayTeaching: async (dayKey) => {
+        await store.toggleWeekHolidayTeaching(activeWeek.week, dayKey);
+      },
+      onOpenSpecialDay: (swId) => {
+        selectSpecialWeekInView(swId);
+        window.dispatchEvent(new CustomEvent('vih:navigate', { detail: { view: 'special' } }));
+      },
+      onChecklistItemPlaced: (chkId, dayKey) => {
+        if (!activeProp) {
+          store.markChecklistPlacedOnSchedule(chkId, activeWeek.week, dayKey);
+          showToast(`👌 Krydsede punktet af på Kalendertjeklisten (lagt i Uge ${activeWeek.week})`);
+        } else {
+          showToast('📌 Punkt lagt ind i forslaget (krydses af på tjeklisten, når forslaget gøres gældende)');
+        }
+      },
+      onSaveLinkedLesson: async (offeringId, lessonData, silent = false) => {
+        await store.upsertLinkedLessonFromSchedule(offeringId, lessonData, silent);
+        showToast('✓ Opdaterede indholdsplanen direkte fra ugeskemaet!');
+      },
+      onBlockMoved: (oldBlk, newBlk) => {
+        if (!activeProp) {
+          store.syncLinkedLessonOnBlockMove(activeWeek.week, oldBlk, newBlk);
+        }
+      },
+      onChange: (newBlocks) => {
+        if (activeProp) {
+          store.updateScheduleProposal({ targetKind: 'week', targetId: activeWeek.week, proposalId: activeProp.id, updates: { schedule: newBlocks } }, true);
+        } else {
+          store.saveWeekOverrideSchedule(activeWeek.week, newBlocks, true);
+        }
+      }
+    });
+  }
+}
+
+function renderTemplatesView(body, store, sem, templates) {
+  const activeTpl = templates.find(t => t.id === selectedTplId) || templates[0];
+  const periods = sem.periods || [];
+  const allGroups = Object.values(FAGGRUPPER);
+
+  body.innerHTML = `
+    <details class="card collapsible-card" style="margin-bottom:1rem;">
+      <summary class="collapsible-summary">
+        <div class="summary-left">
+          <span class="summary-title">Perioder & Fagskift (${periods.length})</span>
+          <div class="summary-pills">
+            ${periods.map(p => `<span class="chip"><strong>${escapeHtml(p.id)}</strong> U${p.startWeek}–${p.endWeek}</span>`).join('')}
+          </div>
+        </div>
+        <span class="summary-toggle-label">Rediger perioder ▾</span>
+      </summary>
+      <div class="collapsible-body">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th style="width:72px;">Kode</th>
+                <th style="width:185px;">Periodenavn</th>
+                <th style="width:78px;">Fra uge</th>
+                <th style="width:78px;">Til uge</th>
+                <th>Fagkategorier der skifter / følger denne periode</th>
+                <th style="width:52px;"></th>
+              </tr>
+            </thead>
+            <tbody>
+              ${periods.map(p => `
+                <tr class="per-row" data-pid="${escapeHtml(p.id)}">
+                  <td><strong>${escapeHtml(p.id)}</strong></td>
+                  <td><input type="text" class="per-name full-w" value="${escapeHtml(p.name)}" /></td>
+                  <td><input type="number" class="per-start full-w" min="1" max="52" value="${p.startWeek}" /></td>
+                  <td><input type="number" class="per-end full-w" min="1" max="52" value="${p.endWeek}" /></td>
+                  <td>
+                    <div class="per-groups-wrap">
+                      ${allGroups.map(g => {
+                        const checked = (p.groups || []).includes(g.id);
+                        return `
+                          <label class="per-grp-chip ${checked ? 'is-on' : ''}">
+                            <input type="checkbox" class="per-grp-chk" value="${g.id}" ${checked ? 'checked' : ''} />
+                            <span class="dot" style="background:${g.color};margin-right:3px;"></span>${escapeHtml(g.label)}
+                          </label>
+                        `;
+                      }).join('')}
+                    </div>
+                  </td>
+                  <td><button type="button" class="btn btn-sm btn-danger-outline btn-del-per" data-pid="${escapeHtml(p.id)}" title="Fjern periode">×</button></td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+
+        <form id="add-period-form" class="inline-form" style="margin-top:.85rem;padding-top:.75rem;border-top:1px solid var(--border);">
+          <input type="text" name="id" placeholder="Kode (fx K3)" required style="width:95px;" />
+          <input type="text" name="name" placeholder="Navn (fx Komp./Insp. K3)" required style="min-width:190px;flex:1;" />
+          <input type="number" name="startWeek" min="1" max="52" placeholder="Fra uge" required style="width:88px;" />
+          <input type="number" name="endWeek" min="1" max="52" placeholder="Til uge" required style="width:88px;" />
+          <button type="submit" class="btn btn-primary btn-sm">+ Opret periode</button>
+        </form>
+      </div>
+    </details>
+
+    <div class="card" style="margin-bottom:1rem;">
+      <div class="section-head">
+        <div>
+          <h2>Grundskemaer & Periode-tilknytning</h2>
+          <p class="muted small">Vælg eller opret et grundskema og klik på en periode herunder for at tilknytte det til de uger.</p>
+        </div>
+        <div class="head-actions">
+          <select id="sel-active-tpl">
+            ${templates.map(t => `<option value="${escapeHtml(t.id)}" ${t.id === activeTpl.id ? 'selected' : ''}>${escapeHtml(t.name)}</option>`).join('')}
+          </select>
+          <button class="btn btn-primary btn-sm" id="btn-new-tpl">+ Opret ekstra grundskema</button>
+        </div>
+      </div>
+
+      <div class="inline-form" style="padding-top:.6rem;border-top:1px solid var(--border);">
+        <span class="small"><strong>Tilknyt "${escapeHtml(activeTpl.name)}" til periode:</strong></span>
+        ${periods.map(p => {
+          const normalInRange = (sem.weeks || []).filter(w => w.week >= p.startWeek && w.week <= p.endWeek && w.kind === 'normal');
+          const assignedCount = normalInRange.filter(w => (w.scheduleTemplateId || templates[0].id) === activeTpl.id).length;
+          const isAllActive = normalInRange.length > 0 && assignedCount === normalInRange.length;
+          return `
+            <button type="button" class="btn btn-sm ${isAllActive ? 'btn-primary' : 'btn-outline'} btn-assign-range" data-from="${p.startWeek}" data-to="${p.endWeek}">
+              ${isAllActive ? '✓ ' : ''}${escapeHtml(p.name)} (U${p.startWeek}–${p.endWeek})
+            </button>
+          `;
+        }).join('')}
+      </div>
+    </div>
+
+    <div class="card" id="tpl-visual-host"></div>
+  `;
+
+  body.querySelectorAll('.per-row').forEach(row => {
+    const pid = row.dataset.pid;
+    const saveRow = () => {
+      const name = row.querySelector('.per-name').value.trim();
+      const startWeek = Number(row.querySelector('.per-start').value || 1);
+      const endWeek = Number(row.querySelector('.per-end').value || startWeek);
+      const groups = [...row.querySelectorAll('.per-grp-chk:checked')].map(c => c.value);
+      store.updatePeriod(pid, { name, startWeek, endWeek, groups });
+    };
+    row.querySelector('.per-name')?.addEventListener('change', saveRow);
+    row.querySelector('.per-start')?.addEventListener('change', saveRow);
+    row.querySelector('.per-end')?.addEventListener('change', saveRow);
+    row.querySelectorAll('.per-grp-chk').forEach(chk => chk.addEventListener('change', saveRow));
+  });
+
+  body.querySelectorAll('.btn-del-per').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const pid = btn.dataset.pid;
+      if (confirm(`Fjern perioden ${pid}?`)) {
+        store.deletePeriod(pid);
+        showToast(`Fjernede perioden ${pid}`);
+      }
+    });
+  });
+
+  body.querySelector('#add-period-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    await store.addPeriod({
+      id: fd.get('id'),
+      name: fd.get('name'),
+      startWeek: Number(fd.get('startWeek')),
+      endWeek: Number(fd.get('endWeek')),
+      groups: ['kompetence', 'inspiration']
+    });
+    showToast(`Oprettede perioden "${fd.get('name')}"`);
+  });
+
+  body.querySelector('#sel-active-tpl')?.addEventListener('change', (e) => {
+    selectedTplId = e.target.value;
+    renderTemplatesView(body, store, sem, templates);
+  });
+
+  body.querySelector('#btn-new-tpl')?.addEventListener('click', async () => {
+    const name = prompt('Navn på nyt grundskema (fx "Grundskema Periode 2-3"):');
+    if (!name || !name.trim()) return;
+    const created = await store.createScheduleTemplate(name.trim(), activeTpl.id);
+    selectedTplId = created.id;
+    showToast(`Oprettede "${created.name}"`);
+  });
+
+  body.querySelectorAll('.btn-assign-range').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const from = Number(btn.dataset.from);
+      const to = Number(btn.dataset.to);
+      await store.assignTemplateToWeekRange(from, to, activeTpl.id);
+      showToast(`"${activeTpl.name}" er nu aktivt for normaluger i uge ${from}–${to}`);
+    });
+  });
+
+  mountVisualScheduleEditor(body.querySelector('#tpl-visual-host'), {
+    schedule: activeTpl.schedule || [],
+    mode: 'base',
+    dayCount: 5,
+    title: `${activeTpl.name} — ${sem.title}`,
+    subtitle: 'Normaluge-grundskema (styrer auto-generering af lektionsdatoer)',
+    semesterTitle: sem.title,
+    onChange: (newSched) => store.saveScheduleTemplate(activeTpl.id, newSched)
+  });
+}
+
+
+function renderCentralDayTypesView(body, store, sem) {
+  const isAdmin = store.isAdmin();
+  const weeksMap = new Map((sem.weeks || []).map(w => [w.week, w]));
+  const dayNames = { man: 'Mandag', tir: 'Tirsdag', ons: 'Onsdag', tor: 'Torsdag', fre: 'Fredag', lor: 'Lørdag', son: 'Søndag' };
+  const rows = [];
+
+  // 1) Helligdage inden for (eller tæt på) kursusperioden
+  for (const h of (sem.holidays || [])) {
+    const wk = getIsoWeekNumber(h.date);
+    const wObj = weeksMap.get(wk);
+    const parts = h.date.split('-').map(Number);
+    const dt = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2]));
+    const dk = ['son', 'man', 'tir', 'ons', 'tor', 'fre', 'lor'][dt.getUTCDay()];
+    const overridden = Boolean(wObj?.activeHolidayDays?.[dk]);
+    const inCourse = h.date >= sem.startDate && h.date <= sem.endDate;
+    rows.push({
+      sortDate: h.date,
+      week: wk,
+      inCourse,
+      dayKey: dk,
+      dayLabel: `${dayNames[dk] || ''} ${formatDanishDate(h.date)}`.trim(),
+      kind: 'holiday',
+      title: h.name,
+      overridden,
+      isoDate: h.date
+    });
+  }
+
+  // 2) Fridage & Alternative programdage på de enkelte uger (`w.offDays`)
+  for (const w of (sem.weeks || [])) {
+    const dMap = getWeekDatesMap(sem, w.week);
+    for (const [dk, raw] of Object.entries(w.offDays || {})) {
+      const entry = normalizeWeekDayModeEntry(raw);
+      if (!entry) continue;
+      const iso = dMap[dk] || '';
+      rows.push({
+        sortDate: iso || `2027-99-${w.week}`,
+        week: w.week,
+        inCourse: true,
+        dayKey: dk,
+        dayLabel: `${dayNames[dk] || dk} ${iso ? formatDanishDate(iso) : ''}`.trim(),
+        kind: entry.mode, // 'alt_program' | 'off_day'
+        title: entry.label,
+        isoDate: iso
+      });
+    }
+  }
+
+  // 3) Særlige dage / Forløb (`category === 'saerlig_dag'`)
+  for (const sd of (sem.specialWeeks || []).filter(s => s.category === 'saerlig_dag')) {
+    const span = sd.startDate
+      ? (sd.startDate === sd.endDate ? `${getDanishWeekdayShort(sd.startDate)} ${formatDanishDate(sd.startDate)}` : `${formatDanishDate(sd.startDate)} – ${formatDanishDate(sd.endDate)}`)
+      : `Uge ${sd.week}`;
+    rows.push({
+      sortDate: sd.startDate || `2027-99-${sd.week}`,
+      week: sd.week,
+      inCourse: true,
+      dayKey: '',
+      dayLabel: span,
+      kind: 'special_day',
+      title: sd.title,
+      icon: sd.icon || '⭐',
+      integration: sd.weekIntegration || 'replace_daytime',
+      swId: sd.id
+    });
+  }
+
+  rows.sort((a, b) => (a.sortDate || '').localeCompare(b.sortDate || ''));
+
+  body.innerHTML = `
+    <div class="card" style="margin-bottom:1rem;">
+      <div class="section-head">
+        <div>
+          <h2 style="margin:0;">⚙️ Central oversigt: Helligdage, Fridage, Alternative dage & Særlige forløb</h2>
+          <p class="muted small" style="margin:.2rem 0 0;">
+            Samlet liste over alle afvigende enkeltdage på tværs af semesteret — ændringer her slår direkte igennem i både <em>Uge-for-uge skemaerne</em>, <em>UBAK-timeregnskabet</em> og <em>fagenes lektionsplaner</em>.
+          </p>
+        </div>
+      </div>
+
+      ${isAdmin ? `
+        <div class="two-col" style="margin-bottom:1rem;gap:.85rem;">
+          <form id="central-add-daymode-form" style="background:#f8fafc;border:1px solid var(--border);border-radius:9px;padding:.7rem .85rem;">
+            <div class="small" style="font-weight:700;margin-bottom:.4rem;">+ Tilføj Fridag eller Alternativ programdag på dato</div>
+            <div style="display:flex;gap:.4rem;flex-wrap:wrap;">
+              <input type="date" name="isoDate" value="${escapeHtml(sem.startDate)}" required style="width:142px;" />
+              <select name="mode" style="width:175px;">
+                <option value="alt_program">🔄 Alternativt program</option>
+                <option value="off_day">🏖️ Undervisningsfri</option>
+              </select>
+              <input type="text" name="label" placeholder="Årsag / titel (fx Afrejsedag, Restitution)..." required style="flex:1;min-width:160px;" />
+              <button type="submit" class="btn btn-primary btn-sm">Tilføj</button>
+            </div>
+          </form>
+
+          <form id="central-add-holiday-form" style="background:#f8fafc;border:1px solid var(--border);border-radius:9px;padding:.7rem .85rem;">
+            <div class="small" style="font-weight:700;margin-bottom:.4rem;">+ Tilføj Helligdag til kalenderen</div>
+            <div style="display:flex;gap:.4rem;flex-wrap:wrap;">
+              <input type="date" name="isoDate" value="${escapeHtml(sem.startDate)}" required style="width:142px;" />
+              <input type="text" name="name" placeholder="Navn på helligdag (fx Grundlovsdag)..." required style="flex:1;min-width:180px;" />
+              <button type="submit" class="btn btn-outline btn-sm">+ Helligdag</button>
+            </div>
+          </form>
+        </div>
+      ` : ''}
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:70px;">Uge</th>
+              <th style="width:185px;">Dato / Dag</th>
+              <th style="width:200px;">Dagstype</th>
+              <th>Titel / Begivenhed</th>
+              <th style="width:95px;text-align:center;">Viggo</th>
+              <th style="width:265px;">Skema-handling / Indstilling</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rows.map(r => `
+              <tr style="${!r.inCourse ? 'opacity:.55;' : ''}">
+                <td>
+                  ${r.inCourse && weeksMap.has(r.week)
+                    ? `<button type="button" class="btn-link-inline btn-jump-wk-from-central" data-wk="${r.week}">Uge ${r.week} →</button>`
+                    : `<span class="muted">U${r.week || '—'}</span>`}
+                </td>
+                <td><strong>${escapeHtml(r.dayLabel)}</strong>${!r.inCourse ? ' <span class="small muted">(uden for kursus)</span>' : ''}</td>
+                <td>
+                  ${r.kind === 'holiday'
+                    ? (r.overridden
+                        ? '<span class="badge badge-ok">🎉 Helligdag (UV aktiv)</span>'
+                        : '<span class="badge badge-bad">🎉 Helligdag (Fri)</span>')
+                    : r.kind === 'alt_program'
+                      ? '<span class="badge badge-info">🔄 Alternativt program</span>'
+                      : r.kind === 'off_day'
+                        ? '<span class="badge badge-warn">🏖️ Undervisningsfri</span>'
+                        : '<span class="badge badge-warn">⭐ Særligt forløb</span>'
+                  }
+                </td>
+                <td><strong>${r.icon ? `${escapeHtml(r.icon)} ` : ''}${escapeHtml(r.title)}</strong></td>
+                <td style="text-align:center;">
+                  ${(() => {
+                    if (!r.inCourse) return '<span class="muted">—</span>';
+                    if (r.kind === 'special_day') {
+                      const sdObj = (sem.specialWeeks || []).find(s => s.id === r.swId);
+                      const cols = sdObj ? (buildDateRangeColumns(sdObj.startDate, sdObj.endDate) || []) : [];
+                      if (cols.length === 0) return '<span class="muted">—</span>';
+                      return `<div style="display:inline-flex;gap:4px;align-items:center;justify-content:center;">` + cols.map(c => {
+                        const rec = sem.viggoSyncedDates?.[c.isoDate];
+                        const isSyn = Boolean(rec && rec.synced);
+                        return `<button type="button" class="viggo-day-dot ${isSyn ? 'is-synced' : 'is-pending'} btn-central-viggo" data-vkey="${escapeHtml(c.isoDate)}" title="${escapeHtml(c.label)} (${escapeHtml(c.shortDate)}): ${isSyn ? '✓ Lagt i Viggo' : 'Mangler i Viggo — klik for at markere'}">V</button>`;
+                      }).join('') + `</div>`;
+                    }
+                    if (!r.isoDate) return '<span class="muted">—</span>';
+                    const rec = sem.viggoSyncedDates?.[r.isoDate];
+                    const isSyn = Boolean(rec && rec.synced);
+                    return `<button type="button" class="viggo-day-dot ${isSyn ? 'is-synced' : 'is-pending'} btn-central-viggo" data-vkey="${escapeHtml(r.isoDate)}" title="${isSyn ? '✓ Lagt i Viggo — klik for at fjerne' : 'Mangler i Viggo — klik for at markere'}">V</button>`;
+                  })()}
+                </td>
+                <td>
+                  ${r.kind === 'holiday' ? `
+                    <div style="display:flex;gap:.35rem;align-items:center;flex-wrap:wrap;">
+                      ${r.inCourse && weeksMap.has(r.week) && isAdmin ? `
+                        <button type="button" class="btn btn-sm btn-outline btn-central-hol-override" data-wk="${r.week}" data-dk="${escapeHtml(r.dayKey)}">
+                          ${r.overridden ? '🏖️ Sæt som fri (standard)' : '⚙️ Override: Vis UV'}
+                        </button>
+                      ` : '<span class="small muted">Automatisk fri</span>'}
+                      ${isAdmin ? `<button type="button" class="btn-icon-subtle btn-central-del-hol" data-iso="${escapeHtml(r.isoDate)}" title="Fjern helligdag fra kalenderen">×</button>` : ''}
+                    </div>
+                  ` : (r.kind === 'alt_program' || r.kind === 'off_day') ? `
+                    <div style="display:flex;gap:.35rem;align-items:center;flex-wrap:wrap;">
+                      ${isAdmin ? `
+                        <select class="central-daymode-sel" data-wk="${r.week}" data-dk="${escapeHtml(r.dayKey)}" data-lbl="${escapeHtml(r.title)}" style="font-size:.78rem;padding:.2rem .4rem;width:auto;">
+                          <option value="alt_program" ${r.kind === 'alt_program' ? 'selected' : ''}>🔄 Alternativt program</option>
+                          <option value="off_day" ${r.kind === 'off_day' ? 'selected' : ''}>🏖️ Undervisningsfri</option>
+                          <option value="normal">↺ Gendan normaldag</option>
+                        </select>
+                      ` : ''}
+                      <button type="button" class="btn btn-sm btn-outline btn-jump-wk-from-central" data-wk="${r.week}">Åbn uge →</button>
+                    </div>
+                  ` : `
+                    <div style="display:flex;gap:.35rem;align-items:center;flex-wrap:wrap;">
+                      ${isAdmin ? `
+                        <select class="central-sd-int-sel" data-swid="${escapeHtml(r.swId)}" style="font-size:.78rem;padding:.2rem .4rem;width:auto;">
+                          <option value="replace_daytime" ${r.integration === 'replace_daytime' ? 'selected' : ''}>Erstatter dagskema</option>
+                          <option value="replace_all" ${r.integration === 'replace_all' ? 'selected' : ''}>Erstatter hele dagen</option>
+                          <option value="separate" ${r.integration === 'separate' ? 'selected' : ''}>Kun separat plan</option>
+                        </select>
+                      ` : ''}
+                      <button type="button" class="btn btn-sm btn-outline btn-open-special-day" data-swid="${escapeHtml(r.swId)}">Redigér →</button>
+                    </div>
+                  `}
+                </td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+
+  body.querySelectorAll('.btn-jump-wk-from-central').forEach(btn => {
+    btn.addEventListener('click', () => {
+      selectedWeekNum = Number(btn.dataset.wk);
+      flowSubTab = 'weeks';
+      window.dispatchEvent(new CustomEvent('vih:navigate', { detail: { view: 'overview', sub: 'weeks' } }));
+    });
+  });
+
+  body.querySelectorAll('.btn-central-viggo').forEach(vBtn => {
+    vBtn.addEventListener('click', async () => {
+      const synced = await store.toggleViggoDaySync(vBtn.dataset.vkey, '');
+      showToast(synced ? '🔵 Markeret som lagt i Viggo' : '⚪ Viggo-markering fjernet');
+    });
+  });
+
+  body.querySelector('#btn-jump-mcal-from-wk')?.addEventListener('click', (e) => {
+    const focusIso = e.currentTarget.dataset.iso;
+    const yr = (sem.startDate || '2027-01-01').slice(0, 4);
+    const isSpring = Number((sem.startDate || '2027-01-01').slice(5, 7)) <= 6;
+    jumpToMasterCalendarRange({
+      startDate: isSpring ? `${yr}-01-01` : `${yr}-08-01`,
+      endDate: isSpring ? `${yr}-06-30` : `${yr}-12-31`,
+      focusIso
+    });
+    window.dispatchEvent(new CustomEvent('vih:navigate', { detail: { view: 'calendar' } }));
+  });
+
+  body.querySelectorAll('.btn-open-special-day').forEach(btn => {
+    btn.addEventListener('click', () => {
+      selectSpecialWeekInView(btn.dataset.swid);
+      window.dispatchEvent(new CustomEvent('vih:navigate', { detail: { view: 'special' } }));
+    });
+  });
+
+  if (!isAdmin) return;
+
+  body.querySelector('#central-add-daymode-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const iso = fd.get('isoDate');
+    const ok = await store.setDayModeByIsoDate(iso, fd.get('mode'), fd.get('label'));
+    if (!ok) showToast('Vælg en hverdag (Man–Fre) inden for semesteret.');
+    else showToast('✓ Dagstype tilføjet til ugeskemaet og den centrale liste');
+  });
+
+  body.querySelector('#central-add-holiday-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    await store.addSemesterHoliday(fd.get('isoDate'), fd.get('name'));
+    showToast('🎉 Helligdag tilføjet');
+  });
+
+  body.querySelectorAll('.btn-central-hol-override').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      await store.toggleWeekHolidayTeaching(Number(btn.dataset.wk), btn.dataset.dk);
+      showToast('Opdaterede helligdags-override');
+    });
+  });
+
+  body.querySelectorAll('.btn-central-del-hol').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      if (!confirm('Fjern denne helligdag fra semestrets kalender?')) return;
+      await store.deleteSemesterHoliday(btn.dataset.iso);
+      showToast('Helligdag fjernet');
+    });
+  });
+
+  body.querySelectorAll('.central-daymode-sel').forEach(sel => {
+    sel.addEventListener('change', async () => {
+      const wk = Number(sel.dataset.wk);
+      const dk = sel.dataset.dk;
+      const val = sel.value;
+      if (val === 'normal') {
+        await store.setWeekOffDay(wk, dk, '');
+        showToast('✓ Gendannet til normal skemadag');
+      } else {
+        await store.setWeekOffDay(wk, dk, { mode: val, label: sel.dataset.lbl || 'Alternativt program' });
+        showToast('✓ Opdaterede dagstype');
+      }
+    });
+  });
+
+  body.querySelectorAll('.central-sd-int-sel').forEach(sel => {
+    sel.addEventListener('change', async () => {
+      await store.updateSpecialWeek(sel.dataset.swid, { weekIntegration: sel.value }, false);
+      showToast('✓ Opdaterede samspil med ugeskemaet');
+    });
+  });
+}

@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="da">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#1d4ed8" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="/icons/icon-192.svg" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231d4ed8'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' fill='white' font-family='Arial,sans-serif' font-weight='900' font-size='26'%3EVIH%3C/text%3E%3C/svg%3E" />
+  <title>VIH Indholdsplan — Vejle Idrætshøjskole</title>
+  <link rel="stylesheet" href="/src/styles.css?v=40" />
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar no-print">
+      <div class="sidebar-brand">
+        <div class="brand-logo" id="sidebar-logo-host" title="VIH Indholdsplan">VIH</div>
+        <div class="sidebar-brand-text" style="flex:1;min-width:0;">
+          <div class="brand-title">Indholdsplan</div>
+          <span id="mode-badge" class="badge badge-info">Indlæser...</span>
+        </div>
+        <button type="button" class="sidebar-collapse-btn" id="btn-collapse-sidebar" title="Minimér venstremenu (Alt+M)" aria-label="Minimér eller udvid venstremenu">«</button>
+        <button type="button" class="mobile-menu-toggle" id="btn-mobile-menu" aria-label="Åbn eller skjul menu">☰ Menu</button>
+      </div>
+
+      <!-- Kompakt aktiv-semester pille (vises kun når venstremenuen er minimeret) -->
+      <button type="button" class="sb-mini-sem-chip" id="btn-mini-sem-expand" title="Klik for at folde menuen ud og skifte semester">F2027</button>
+
+      <div class="sidebar-selectors">
+        <label class="sb-sel-label">Semester
+          <select id="semester-select"></select>
+        </label>
+        <label class="sb-sel-label" id="user-select-wrap">Aktiv bruger
+          <select id="user-select"></select>
+        </label>
+        <div id="firebase-user-box" class="fb-user-box hidden"></div>
+      </div>
+
+      <nav class="sidebar-nav">
+        <button class="nav-btn" data-view="calendar" data-tip="Overordnet Årskalender (VIH · VIES · Kursus)"><span class="nav-ico">🗓️</span><span class="nav-lbl">Årskalender (VIH · VIES · Kursus)</span></button>
+        <button class="nav-btn active" data-view="pulse" data-tip="Min Hverdag & Styring"><span class="nav-ico">🏠</span><span class="nav-lbl">Min Hverdag & Styring</span></button>
+        <button class="nav-btn" data-view="about" data-tip="Om indholdsplanen"><span class="nav-ico">❓</span><span class="nav-lbl">Om indholdsplanen</span></button>
+        <button class="nav-btn" data-view="overview" data-tip="Oversigt over forløb"><span class="nav-ico">📋</span><span class="nav-lbl">Oversigt over forløb</span></button>
+        <button class="nav-btn" data-view="checklist" data-tip="Kalendertjekliste"><span class="nav-ico">👌</span><span class="nav-lbl">Kalendertjekliste</span></button>
+
+        <div class="nav-group-label">Fag & Lektionsplaner</div>
+        <div class="nav-mini-divider" aria-hidden="true"></div>
+        <button class="nav-btn" data-view="idraet" data-tip="Idrætsfag"><span class="nav-ico">⛳</span><span class="nav-lbl">Idrætsfag</span></button>
+        <button class="nav-btn" data-view="kompetence" data-tip="Kompetencefag"><span class="nav-ico">🎓</span><span class="nav-lbl">Kompetencefag</span></button>
+        <button class="nav-btn" data-view="inspiration" data-tip="Inspirationsfag"><span class="nav-ico">💡</span><span class="nav-lbl">Inspirationsfag</span></button>
+        <button class="nav-btn" data-view="dgl" data-tip="Det Gælder Livet"><span class="nav-ico">🌍</span><span class="nav-lbl">Det Gælder Livet</span></button>
+        <button class="nav-btn" data-view="faelles" data-tip="Fællesfag"><span class="nav-ico">🧤</span><span class="nav-lbl">Fællesfag</span></button>
+
+        <div class="nav-group-label">Særlige uger & Rammer</div>
+        <div class="nav-mini-divider" aria-hidden="true"></div>
+        <button class="nav-btn" data-view="special" data-tip="Rejser, Temauger & Dage"><span class="nav-ico">✈️</span><span class="nav-lbl">Rejser, Temauger & Dage</span></button>
+        <button class="nav-btn" data-view="guidance" data-tip="Vejledning & Teamsamtaler"><span class="nav-ico">🪬</span><span class="nav-lbl">Vejledning & Teamsamtaler</span></button>
+        <button class="nav-btn" data-view="teachers" data-tip="Lærerne & Timelærere"><span class="nav-ico">👥</span><span class="nav-lbl">Lærerne & Timelærere</span></button>
+
+        <details class="nav-admin-details" id="nav-admin-section">
+          <summary class="nav-group-label" style="cursor:pointer;user-select:none;">⚙️ Redaktør & Admin ▾</summary>
+          <div class="nav-admin-items" style="display:flex;flex-direction:column;gap:.2rem;margin-top:.2rem;">
+            <button class="nav-btn" data-view="versions" data-tip="Godkend, Import & Backup"><span class="nav-ico">🔒</span><span class="nav-lbl">Godkend, Klon & Backup</span></button>
+            <button class="nav-btn" data-view="settings" data-tip="Logo & Sangbog (601)"><span class="nav-ico">🎨</span><span class="nav-lbl">Logo & Sangbog (601)</span></button>
+          </div>
+        </details>
+
+        <button class="nav-btn nav-btn-highlight" id="nav-print-btn" data-view="print" data-tip="Samlet PDF (Alle faner)"><span class="nav-ico">🖨</span><span class="nav-lbl">Samlet PDF (Alle faner)</span></button>
+      </nav>
+
+      <div class="sidebar-pwa-footer">
+        <button type="button" class="btn btn-sm btn-outline hidden" id="btn-install-pwa" style="width:100%;margin-bottom:.35rem;"><span class="nav-ico">📲</span><span class="nav-lbl">Installér som app</span></button>
+        <div class="sync-status-line" id="sync-status-pill" title="Netværks- og offline-status">🟢 Online · Klar til offline</div>
+        <div class="autosave-pill" id="autosave-pill" title="Auto-gem status">✓ Alt er gemt</div>
+      </div>
+    </aside>
+
+    <main id="app-content" class="main-canvas"></main>
+  </div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

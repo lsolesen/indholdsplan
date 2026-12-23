@@ -1,0 +1,134 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isVIHUser() {
+      return request.auth != null
+        && request.auth.token.email != null
+        && request.auth.token.email.matches('.*@vih\\.dk$')
+        && request.auth.token.email_verified == true;
+    }
+
+    function isVIESUser() {
+      return request.auth != null
+        && request.auth.token.email != null
+        && request.auth.token.email.matches('.*@vies\\.dk$')
+        && request.auth.token.email_verified == true;
+    }
+
+    function isCampusCalendarUser() {
+      return isVIHUser() || isVIESUser();
+    }
+
+    // Åben KUN på helt tom database indtil første @vih.dk-opstart har låst /appConfig/bootstrap
+    function isBootstrapOpen() {
+      return isVIHUser() && !exists(/databases/$(database)/documents/appConfig/bootstrap);
+    }
+
+    function isAdmin() {
+      return isVIHUser()
+        && exists(/databases/$(database)/documents/teachers/$(request.auth.token.email))
+        && get(/databases/$(database)/documents/teachers/$(request.auth.token.email)).data.role == 'admin';
+    }
+
+    match /appConfig/bootstrap {
+      allow read: if isVIHUser();
+      allow create: if isBootstrapOpen();
+      allow update: if isAdmin();
+      allow delete: if false;
+    }
+
+    match /appConfig/settings {
+      allow read: if isCampusCalendarUser();
+      allow create, update: if isAdmin() || isBootstrapOpen();
+      allow delete: if false;
+    }
+
+    match /appConfig/semesterCatalog {
+      allow read: if isVIHUser();
+      allow create, update: if isVIHUser();
+      allow delete: if false;
+    }
+
+    match /teachers/{email} {
+      allow read: if isCampusCalendarUser();
+      // Kun Admin (eller første gangs bootstrap) kan oprette admins eller ændre andres roller/ansættelse.
+      // En ny @vih.dk-bruger kan kun selv-registrere sig som almindelig 'teacher' ('fast'), og @vies.dk kun som 'calendar_vies'.
+      allow create: if isAdmin()
+        || isBootstrapOpen()
+        || (isVIHUser()
+            && request.auth.token.email == email
+            && request.resource.data.role == 'teacher'
+            && request.resource.data.employment == 'fast')
+        || (isVIESUser()
+            && request.auth.token.email == email
+            && request.resource.data.role == 'calendar_vies');
+      // Almindelige brugere kan aldrig ændre deres eget 'role'- eller 'employment'-felt!
+      allow update: if isAdmin()
+        || (isCampusCalendarUser()
+            && request.auth.token.email == email
+            && request.resource.data.role == resource.data.role
+            && request.resource.data.employment == resource.data.employment);
+      allow delete: if false;
+    }
+
+    // VIHs officielle SLKS Årsplan er KUN for @vih.dk (læs) og Admin (skriv) — aldrig @vies.dk!
+    match /masterCalendar/annualPlans {
+      allow read: if isVIHUser();
+      allow create, update: if isAdmin() || isBootstrapOpen();
+      allow delete: if false;
+    }
+
+    // Fælles Årskalender (meta + års-opdelte year_2026, year_2027, year_2028... + legacy main) deles mellem @vih.dk og @vies.dk
+    match /masterCalendar/{docId} {
+      allow read: if docId != 'annualPlans' && isCampusCalendarUser();
+      allow create, update: if docId != 'annualPlans' && isCampusCalendarUser();
+      allow delete: if false;
+    }
+
+    match /semesters/{semesterId} {
+      allow read: if isVIHUser();
+      allow create: if isAdmin() || isBootstrapOpen();
+      // Lærere må opdatere uge-tilpasninger og Viggo-status, men KUN Admin må ændre schoolDocs, baseSchedule og godkendelsesfelter!
+      allow update: if isAdmin()
+        || (isVIHUser()
+            && request.resource.data.schoolDocs == resource.data.schoolDocs
+            && request.resource.data.baseSchedule == resource.data.baseSchedule
+            && request.resource.data.approver == resource.data.approver
+            && request.resource.data.approvalDates == resource.data.approvalDates);
+      allow delete: if false;
+
+      match /offerings/{offeringId} {
+        allow read, create, update: if isVIHUser();
+        allow delete: if false;
+
+        match /lessons/{lessonId} {
+          allow read, create, update: if isVIHUser();
+          allow delete: if false;
+        }
+        match /revisions/{revId} {
+          allow read, create, update, delete: if isVIHUser();
+        }
+      }
+
+      match /specialWeeks/{swId} {
+        allow read, create, update, delete: if isVIHUser();
+      }
+
+      match /checklist/{itemId} {
+        allow read, create, update, delete: if isVIHUser();
+      }
+
+      match /snapshots/{snapshotId} {
+        allow read: if isVIHUser();
+        allow create, update: if isAdmin();
+        allow delete: if false;
+
+        match /chunks/{chunkId} {
+          allow read: if isVIHUser();
+          allow create, update: if isAdmin();
+          allow delete: if false;
+        }
+      }
+    }
+  }
+}
