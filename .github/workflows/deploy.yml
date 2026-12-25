@@ -30,21 +30,23 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Run quality gate (verify / unit tests)
-        run: |
-          if npm pkg get scripts.verify | grep -qv '{}'; then
-            npm run verify
-          else
-            npm test
-          fi
+      - name: Run quality gate
+        run: npm run verify
 
       - name: Configure GitHub Pages
         id: pages
         uses: actions/configure-pages@v5
 
       - name: Build Vite production bundle
-        # Bruger automatisk Pages' base_path (fx '/repo-navn/' på github.io eller '/' på eget domæne som vih.dk)
-        run: npx vite build --base="${{ steps.pages.outputs.base_path }}/"
+        env:
+          VITE_USE_FIREBASE: 'false'
+          VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
+          VITE_FIREBASE_PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+          VITE_FIREBASE_STORAGE_BUCKET: ${{ secrets.VITE_FIREBASE_STORAGE_BUCKET }}
+          VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.VITE_FIREBASE_MESSAGING_SENDER_ID }}
+          VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
+        run: npx vite build --base="${{ steps.pages.outputs.base_path }}"
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3

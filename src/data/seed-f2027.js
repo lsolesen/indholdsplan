@@ -2,7 +2,7 @@
  * Komplet Start- & Katalogdata til Vejle Idrætshøjskole — Forårskursus 2027 (F2027)
  */
 
-import { FAGGRUPPER } from './faggrupper.js';
+import { FAGGRUPPER } from '../domain/faggrupper.js';
 export { FAGGRUPPER };
 
 const SEED_DATA = {

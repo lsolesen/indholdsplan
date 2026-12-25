@@ -1,7 +1,7 @@
-import { FAGGRUPPER } from '../data/faggrupper.js';
-import { calculateCompliance } from '../services/ubak-engine.js';
-import { cloneSemesterData } from '../services/calendar-engine.js';
-import { escapeHtml, showToast } from './utils.js';
+import { cloneSemesterData } from '../domain/calendar-engine.js';
+import { FAGGRUPPER } from '../domain/faggrupper.js';
+import { calculateCompliance } from '../domain/ubak-engine.js';
+import { escapeHtml, fdStr, showToast } from './utils.js';
 
 let pendingImportSession = null; // { candidates, selectedIdx, rawTeachers, overrideId, overrideTitle, archiveUnknownTeachers, switchToImported, confirmOverwrite }
 let showPasteJsonModal = false;
@@ -10,13 +10,18 @@ export function renderVersions(container, store) {
   const sem = store.getSemester();
   const c = calculateCompliance(sem, store.state.teachers);
   const diag = store.getStorageDiagnostics();
-  const allSemesters = store.getAllSemesters().sort((a, b) => (a.startDate || a.id).localeCompare(b.startDate || b.id));
+  const allSemesters = store
+    .getAllSemesters()
+    .sort((a, b) => (a.startDate || a.id).localeCompare(b.startDate || b.id));
+  const trashItems = store.getAllTrashItems();
 
   let previewData = null;
   let previewError = '';
   if (pendingImportSession) {
     try {
-      const cand = pendingImportSession.candidates[pendingImportSession.selectedIdx] || pendingImportSession.candidates[0];
+      const cand =
+        pendingImportSession.candidates[pendingImportSession.selectedIdx] ||
+        pendingImportSession.candidates[0];
       previewData = store.previewSingleSemesterImport(cand.rawSem, {
         rawTeachers: pendingImportSession.rawTeachers,
         overrideId: pendingImportSession.overrideId,
@@ -50,6 +55,53 @@ export function renderVersions(container, store) {
         <span class="small muted">${diag.pendingOfflineOps > 0 ? `🟠 ${diag.pendingOfflineOps} offline-ændringer i kø` : '🟢 Synkroniseret'}</span>
       </div>
     </div>
+
+    <!-- ♻️ PAPIRKURV & GENDANNELSE (INTET GÅR TABT VED SLETNING) -->
+    <details class="card collapsible-card" style="margin-bottom:1.15rem;" ${trashItems.length > 0 ? 'open' : ''}>
+      <summary class="collapsible-summary">
+        <div class="summary-left">
+          <span class="summary-title">♻️ Papirkurv &amp; Gendan slettede elementer (${trashItems.length})</span>
+          <span class="badge ${trashItems.length > 0 ? 'badge-info' : 'badge-ok'}">${trashItems.length > 0 ? `${trashItems.length} kan gendannes` : 'Tom'}</span>
+          <span class="small muted">Fag, lektioner, praksisfortællinger, temauger, spor, skemabrikker og kalenderpunkter kan gendannes her</span>
+        </div>
+        <span class="summary-chevron" aria-hidden="true"><svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="5 7.5 10 12.5 15 7.5"></polyline></svg></span>
+      </summary>
+      <div class="collapsible-body">
+        <div id="deleted-sem-backups-host"></div>
+        ${
+          trashItems.length === 0
+            ? `
+          <div class="small muted">Papirkurven er tom lige nu. Hvis nogen sletter et fag, en lektion, et spor, et skema eller en kalenderbegivenhed, lander det automatisk her klar til 1-klik gendannelse.</div>
+        `
+            : `
+          <div class="rev-list" style="max-height:310px;overflow-y:auto;">
+            ${trashItems
+              .map(
+                (tr) => `
+              <div class="rev-row">
+                <div style="min-width:0;flex:1;">
+                  <div style="display:flex;align-items:center;gap:.4rem;flex-wrap:wrap;">
+                    <span class="badge badge-neutral">${escapeHtml(tr.kindLabel)}</span>
+                    <strong>${escapeHtml(tr.title)}</strong>
+                    ${tr.subtitle ? `<span class="small muted">· ${escapeHtml(tr.subtitle)}</span>` : ''}
+                  </div>
+                  <div class="small muted" style="margin-top:2px;">
+                    Slettet ${new Date(tr.deletedAt).toLocaleString('da-DK', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}
+                    af <strong>${escapeHtml(tr.deletedByName || tr.deletedByInitials || 'Ukendt')}</strong>
+                  </div>
+                </div>
+                <button type="button" class="btn btn-sm btn-primary btn-restore-trash-item" data-trashid="${escapeHtml(tr.id)}">
+                  ↺ Gendan
+                </button>
+              </div>
+            `
+              )
+              .join('')}
+          </div>
+        `
+        }
+      </div>
+    </details>
 
     <!-- NY SEKTION: ISOLERET IMPORT & EKSPORT AF ENKELT INDHOLDSPLAN -->
     <section class="card single-sem-import-card" style="margin-bottom:1.15rem;">
@@ -88,17 +140,20 @@ export function renderVersions(container, store) {
             </tr>
           </thead>
           <tbody>
-            ${allSemesters.map(s => {
-              const isCur = s.id === store.currentSemesterId;
-              return `
+            ${allSemesters
+              .map((s) => {
+                const isCur = s.id === store.currentSemesterId;
+                return `
                 <tr style="${isCur ? 'background:#eff6ff;' : ''}">
                   <td><strong>${escapeHtml(s.id)}</strong> ${isCur ? '<span class="badge badge-info">Aktiv</span>' : ''}</td>
                   <td><strong>${escapeHtml(s.title || s.id)}</strong></td>
                   <td class="muted">${escapeHtml(s.startDate || '—')} → ${escapeHtml(s.endDate || '—')}</td>
                   <td>
-                    ${s._isStub
-                      ? '<span class="badge badge-neutral">☁️ I hvile (0 KB RAM)</span>'
-                      : `<span class="badge badge-ok">✓ Indlæst (${(s.offerings || []).filter(o => !o.archived).length} fag)</span>`}
+                    ${
+                      s._isStub
+                        ? '<span class="badge badge-neutral">☁️ I hvile (0 KB RAM)</span>'
+                        : `<span class="badge badge-ok">✓ Indlæst (${(s.offerings || []).filter((o) => !o.archived).length} fag)</span>`
+                    }
                   </td>
                   <td style="text-align:right;">
                     <div style="display:inline-flex;gap:.35rem;align-items:center;">
@@ -109,7 +164,8 @@ export function renderVersions(container, store) {
                   </td>
                 </tr>
               `;
-            }).join('')}
+              })
+              .join('')}
           </tbody>
         </table>
       </div>
@@ -133,7 +189,12 @@ export function renderVersions(container, store) {
 
         <h3 style="margin-top:1.25rem;">Gemte snapshots for ${escapeHtml(sem.id)} (${(sem.snapshots || []).length})</h3>
         <div class="rev-list">
-          ${(sem.snapshots || []).length === 0 ? '<p class="muted">Ingen låste snapshots endnu.</p>' : sem.snapshots.map(s => `
+          ${
+            (sem.snapshots || []).length === 0
+              ? '<p class="muted">Ingen låste snapshots endnu.</p>'
+              : sem.snapshots
+                  .map(
+                    (s) => `
             <div class="rev-row">
               <div>
                 <strong>${escapeHtml(s.version)}</strong> · <span class="muted">${new Date(s.createdAt).toLocaleString('da-DK')}</span>
@@ -145,7 +206,10 @@ export function renderVersions(container, store) {
                 <span class="badge badge-ok">Låst</span>
               </div>
             </div>
-          `).join('')}
+          `
+                  )
+                  .join('')
+          }
         </div>
       </section>
 
@@ -235,7 +299,9 @@ function renderSingleImportPreviewModalHtml(session, previewData, previewError) 
         🛡️ <strong>Sikkerhedsgaranti:</strong> Importen gemmer <u>kun</u> dette semester. Dine øvrige semestre, den tværgående Årskalender og SLKS-Årsplanerne ændres ikke.
       </div>
 
-      ${session.candidates.length > 1 ? `
+      ${
+        session.candidates.length > 1
+          ? `
         <div style="margin-bottom:.75rem;">
           <label>Filen indeholder ${session.candidates.length} semestre — vælg hvilket semester du vil importere nu:
             <select id="sel-imp-candidate">
@@ -243,13 +309,19 @@ function renderSingleImportPreviewModalHtml(session, previewData, previewError) 
             </select>
           </label>
         </div>
-      ` : ''}
+      `
+          : ''
+      }
 
-      ${previewError ? `
+      ${
+        previewError
+          ? `
         <div style="background:#fef2f2;border:1px solid #fecaca;color:#991b1b;padding:.7rem .85rem;border-radius:8px;margin-bottom:.85rem;">
           ⚠️ ${escapeHtml(previewError)}
         </div>
-      ` : sum ? `
+      `
+          : sum
+            ? `
         <div class="form-grid" style="grid-template-columns: 165px 1fr; margin-bottom:.75rem;">
           <label>Semesterkode (ID)
             <input type="text" id="imp-override-id" value="${escapeHtml(sum.semId)}" style="font-weight:800;text-transform:uppercase;" />
@@ -259,7 +331,9 @@ function renderSingleImportPreviewModalHtml(session, previewData, previewError) 
           </label>
         </div>
 
-        ${exists ? `
+        ${
+          exists
+            ? `
           <div style="background:#fffbeb;border:1px solid #f59e0b;color:#92400e;padding:.65rem .85rem;border-radius:8px;font-size:.82rem;margin-bottom:.8rem;">
             ⚠️ <strong>Semesterkoden "${escapeHtml(sum.semId)}" findes allerede i systemet!</strong>
             <div style="margin-top:.3rem;">Skriv enten en ny kode i feltet ovenfor (fx <code>${escapeHtml(sum.semId)}-ARKIV</code>), eller sæt flueben herunder for at opdatere netop <code>${escapeHtml(sum.semId)}</code>:</div>
@@ -268,7 +342,9 @@ function renderSingleImportPreviewModalHtml(session, previewData, previewError) 
               <span>Ja, erstat kun det eksisterende semester <strong>${escapeHtml(sum.semId)}</strong> (andre semestre røres ikke)</span>
             </label>
           </div>
-        ` : ''}
+        `
+            : ''
+        }
 
         <div class="imp-summary-grid">
           <div class="imp-stat-box">
@@ -294,40 +370,55 @@ function renderSingleImportPreviewModalHtml(session, previewData, previewError) 
         </div>
 
         <div class="chip-wrap" style="margin:.65rem 0;">
-          ${Object.entries(sum.groupCounts).filter(([, cnt]) => cnt > 0).map(([gk, cnt]) => `
+          ${Object.entries(sum.groupCounts)
+            .filter(([, cnt]) => cnt > 0)
+            .map(
+              ([gk, cnt]) => `
             <span class="chip" style="margin:0;">
               <span class="dot" style="background:${FAGGRUPPER[gk]?.color || '#64748b'};"></span>
               ${escapeHtml(FAGGRUPPER[gk]?.label || gk)}: <strong>${cnt}</strong>
             </span>
-          `).join('')}
+          `
+            )
+            .join('')}
         </div>
 
-        ${previewData.addedTeachers.length > 0 ? `
+        ${
+          previewData.addedTeachers.length > 0
+            ? `
           <div style="background:#f8fafc;border:1px solid var(--border);border-radius:8px;padding:.55rem .75rem;margin-bottom:.7rem;font-size:.8rem;">
             <strong>Tidligere/nye undervisere fundet i planen (${previewData.addedTeachers.length}):</strong>
             <div class="chip-wrap" style="margin-top:.3rem;">
-              ${previewData.addedTeachers.map(t => `<span class="chip" style="margin:0;font-size:.73rem;">${escapeHtml(t.name)} (${escapeHtml(t.initials)})</span>`).join('')}
+              ${previewData.addedTeachers.map((t) => `<span class="chip" style="margin:0;font-size:.73rem;">${escapeHtml(t.name)} (${escapeHtml(t.initials)})</span>`).join('')}
             </div>
             <label class="checkbox-line" style="margin:.45rem 0 0;font-size:.8rem;">
               <input type="checkbox" id="chk-imp-archive-teachers" ${session.archiveUnknownTeachers ? 'checked' : ''} />
               <span>Tilføj disse som <em>arkiverede</em> lærere (vises korrekt på det historiske semester, men forstyrrer ikke nutidige lærerlister)</span>
             </label>
           </div>
-        ` : ''}
+        `
+            : ''
+        }
 
         <label class="checkbox-line" style="margin:.4rem 0 .85rem;font-size:.84rem;">
           <input type="checkbox" id="chk-imp-switch-after" ${session.switchToImported ? 'checked' : ''} />
           <span>Åbn det importerede semester (<strong>${escapeHtml(sum.semId)}</strong>) med det samme efter import</span>
         </label>
-      ` : ''}
+      `
+            : ''
+      }
 
       <div style="display:flex;justify-content:space-between;align-items:center;padding-top:.65rem;border-top:1px solid var(--border);">
         <button type="button" class="btn btn-outline" id="btn-cancel-sem-preview">Annullér</button>
-        ${sum && !previewError ? `
+        ${
+          sum && !previewError
+            ? `
           <button type="button" class="btn btn-primary" id="btn-commit-sem-import" ${exists && !session.confirmOverwrite ? 'disabled' : ''}>
             📥 Importér ${escapeHtml(sum.semId)} sikkert nu
           </button>
-        ` : ''}
+        `
+            : ''
+        }
       </div>
     </div>
   `;
@@ -335,6 +426,51 @@ function renderSingleImportPreviewModalHtml(session, previewData, previewError) 
 
 function bindVersionsEvents(container, store, sem, c, previewData) {
   const rerender = () => renderVersions(container, store);
+
+  container.querySelectorAll('.btn-restore-trash-item').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const tid = /** @type {HTMLElement} */ (btn).dataset.trashid || '';
+      const ok = await store.restoreTrashItem(tid);
+      if (ok) showToast('↺ Elementet er gendannet!');
+    });
+  });
+
+  // Asynkron indlæsning af evt. sikkerhedskopierede slettede semestre fra IndexedDB
+  const semBackupsHost = container.querySelector('#deleted-sem-backups-host');
+  if (semBackupsHost) {
+    store.listDeletedSemesterBackups().then((backups) => {
+      if (!backups || backups.length === 0 || !document.body.contains(semBackupsHost)) return;
+      semBackupsHost.innerHTML = `
+        <div class="trash-sem-backups-box">
+          <div class="small" style="font-weight:700;margin-bottom:.35rem;">🛡️ Automatiske sikkerhedskopier af fjernede indholdsplaner (${backups.length}):</div>
+          <div class="rev-list" style="margin-bottom:.65rem;">
+            ${backups
+              .map(
+                (b) => `
+              <div class="rev-row">
+                <div>
+                  <strong>${escapeHtml(b.semId)} — ${escapeHtml(b.title)}</strong>
+                  <span class="small muted"> · Sikkerhedskopieret ${new Date(b.deletedAt).toLocaleString('da-DK')}</span>
+                </div>
+                <button type="button" class="btn btn-sm btn-outline btn-restore-sem-backup" data-bckid="${escapeHtml(b.id)}">
+                  ↺ Gendan hele ${escapeHtml(b.semId)}
+                </button>
+              </div>
+            `
+              )
+              .join('')}
+          </div>
+        </div>
+      `;
+      semBackupsHost.querySelectorAll('.btn-restore-sem-backup').forEach((bBtn) => {
+        bBtn.addEventListener('click', async () => {
+          const bckId = /** @type {HTMLElement} */ (bBtn).dataset.bckid || '';
+          const ok = await store.restoreDeletedSemesterBackup(bckId);
+          if (ok) showToast('↺ Hele indholdsplanen er gendannet!');
+        });
+      });
+    });
+  }
 
   container.querySelector('#btn-ver-goto-aarsplan')?.addEventListener('click', () => {
     window.dispatchEvent(new CustomEvent('vih:navigate', { detail: { view: 'calendar', sub: 'aarsplan' } }));
@@ -375,7 +511,10 @@ function bindVersionsEvents(container, store, sem, c, previewData) {
     setTimeout(() => container.querySelector('#inp-paste-sem-json')?.focus(), 40);
   });
 
-  const closePaste = () => { showPasteJsonModal = false; rerender(); };
+  const closePaste = () => {
+    showPasteJsonModal = false;
+    rerender();
+  };
   container.querySelector('#btn-close-paste-sem')?.addEventListener('click', closePaste);
   container.querySelector('#btn-cancel-paste-sem')?.addEventListener('click', closePaste);
   container.querySelector('#paste-sem-modal')?.addEventListener('click', (e) => {
@@ -383,7 +522,10 @@ function bindVersionsEvents(container, store, sem, c, previewData) {
   });
   container.querySelector('#btn-analyze-paste-sem')?.addEventListener('click', () => {
     const raw = container.querySelector('#inp-paste-sem-json')?.value || '';
-    if (!raw.trim()) { showToast('Indsæt JSON-indholdet først.'); return; }
+    if (!raw.trim()) {
+      showToast('Indsæt JSON-indholdet først.');
+      return;
+    }
     startImportSessionFromText(raw);
   });
 
@@ -404,20 +546,24 @@ function bindVersionsEvents(container, store, sem, c, previewData) {
     }
   };
 
-  container.querySelector('#btn-export-active-sem')?.addEventListener('click', () => triggerSingleExport(sem.id));
-  container.querySelectorAll('.btn-export-sem-row').forEach(btn => {
+  container
+    .querySelector('#btn-export-active-sem')
+    ?.addEventListener('click', () => triggerSingleExport(sem.id));
+  container.querySelectorAll('.btn-export-sem-row').forEach((btn) => {
     btn.addEventListener('click', () => triggerSingleExport(btn.dataset.sid));
   });
-  container.querySelectorAll('.btn-switch-sem-row').forEach(btn => {
+  container.querySelectorAll('.btn-switch-sem-row').forEach((btn) => {
     btn.addEventListener('click', async () => {
       await store.setCurrentSemester(btn.dataset.sid);
       showToast(`Skiftede til ${btn.dataset.sid}`);
     });
   });
-  container.querySelectorAll('.btn-del-sem-row').forEach(btn => {
+  container.querySelectorAll('.btn-del-sem-row').forEach((btn) => {
     btn.addEventListener('click', async () => {
       const sid = btn.dataset.sid;
-      const ok = confirm(`Vil du fjerne indholdsplanen "${sid}" fra systemet?\n\n(Dine øvrige indholdsplaner og Årskalenderen berøres ikke).`);
+      const ok = confirm(
+        `Vil du fjerne indholdsplanen "${sid}" fra systemet?\n\n(Dine øvrige indholdsplaner og Årskalenderen berøres ikke).`
+      );
       if (!ok) return;
       try {
         await store.deleteSingleSemester(sid);
@@ -430,7 +576,10 @@ function bindVersionsEvents(container, store, sem, c, previewData) {
 
   // Preview Modal interaktioner
   if (pendingImportSession) {
-    const closePreview = () => { pendingImportSession = null; rerender(); };
+    const closePreview = () => {
+      pendingImportSession = null;
+      rerender();
+    };
     container.querySelector('#btn-close-sem-preview')?.addEventListener('click', closePreview);
     container.querySelector('#btn-cancel-sem-preview')?.addEventListener('click', closePreview);
     container.querySelector('#preview-sem-import-modal')?.addEventListener('click', (e) => {
@@ -452,7 +601,10 @@ function bindVersionsEvents(container, store, sem, c, previewData) {
       pendingImportSession.confirmOverwrite = false;
       rerender();
       const inp = container.querySelector('#imp-override-id');
-      if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+      if (inp) {
+        inp.focus();
+        inp.setSelectionRange(inp.value.length, inp.value.length);
+      }
     });
 
     container.querySelector('#imp-override-title')?.addEventListener('change', (e) => {
@@ -494,11 +646,11 @@ function bindVersionsEvents(container, store, sem, c, previewData) {
   container.querySelector('#snap-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const fd = new FormData(e.target);
-    await store.createApprovedSnapshot(fd.get('version').trim(), fd.get('note').trim(), c);
+    await store.createApprovedSnapshot(fdStr(fd, 'version').trim(), fdStr(fd, 'note').trim(), c);
     showToast('🔒 Godkendt snapshot låst i separat arkiv!');
   });
 
-  container.querySelectorAll('.btn-download-snap').forEach(btn => {
+  container.querySelectorAll('.btn-download-snap').forEach((btn) => {
     btn.addEventListener('click', async () => {
       const snapId = btn.dataset.snapid;
       const rec = await store.getApprovedSnapshotBlob(sem.id, snapId);
@@ -520,12 +672,18 @@ function bindVersionsEvents(container, store, sem, c, previewData) {
   container.querySelector('#clone-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const fd = new FormData(e.target);
-    const newId = fd.get('newId').trim().toUpperCase();
+    const newId = fdStr(fd, 'newId').trim().toUpperCase();
     if (store.state.semesters[newId]) {
       showToast(`Semesteret ${newId} findes allerede.`);
       return;
     }
-    const cloned = cloneSemesterData(sem, newId, fd.get('newTitle').trim(), fd.get('startDate'), fd.get('endDate'));
+    const cloned = cloneSemesterData(
+      sem,
+      newId,
+      fdStr(fd, 'newTitle').trim(),
+      fdStr(fd, 'startDate'),
+      fdStr(fd, 'endDate')
+    );
     await store.addClonedSemester(cloned);
     showToast(`Oprettede ${newId} som klon af ${sem.id}!`);
   });
@@ -546,7 +704,11 @@ function bindVersionsEvents(container, store, sem, c, previewData) {
   container.querySelector('#inp-import-backup')?.addEventListener('change', async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (!confirm('Advarsel: En total-backup erstatter ALLE nuværende semestre og kalenderdata med indholdet af backupfilen.\n\n(Brug "📥 Importér enkelt indholdsplan" øverst på siden, hvis du kun vil tilføje en gammel indholdsplan).\n\nVil du fortsætte med fuld gendannelse?')) {
+    if (
+      !confirm(
+        'Advarsel: En total-backup erstatter ALLE nuværende semestre og kalenderdata med indholdet af backupfilen.\n\n(Brug "📥 Importér enkelt indholdsplan" øverst på siden, hvis du kun vil tilføje en gammel indholdsplan).\n\nVil du fortsætte med fuld gendannelse?'
+      )
+    ) {
       e.target.value = '';
       return;
     }

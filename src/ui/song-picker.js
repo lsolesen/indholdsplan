@@ -8,11 +8,11 @@
  */
 
 import {
-  songbookService,
   parseSongsList,
+  resolveSongInputToItems,
   serializeSongsList,
-  resolveSongInputToItems
-} from '../services/songbook-service.js';
+  songbookService
+} from '../data/songbook-service.js';
 import { escapeHtml } from './utils.js';
 
 export function renderMultiSongPickerHtml({ pickerId, songsString = '', editionLabel = 'HSB' }) {
@@ -23,12 +23,16 @@ export function renderMultiSongPickerHtml({ pickerId, songsString = '', editionL
       <div class="msong-top">
         <span class="msong-title">🎵 Sange (${escapeHtml(editionLabel)}):</span>
         <div class="msong-chips">
-          ${songs.map((s, idx) => `
+          ${songs
+            .map(
+              (s, idx) => `
             <span class="msong-chip">
               <span>${escapeHtml(s)}</span>
               <button type="button" class="msong-remove" data-sidx="${idx}" title="Fjern sang">×</button>
             </span>
-          `).join('')}
+          `
+            )
+            .join('')}
         </div>
       </div>
       <div class="msong-add-row">
@@ -43,7 +47,7 @@ export function renderMultiSongPickerHtml({ pickerId, songsString = '', editionL
 }
 
 export function bindMultiSongPickers(rootContainer, getCustomSongs, onSongsChanged) {
-  rootContainer.querySelectorAll('.msong-picker').forEach(picker => {
+  rootContainer.querySelectorAll('.msong-picker').forEach((picker) => {
     if (picker.dataset.bound === '1') return;
     picker.dataset.bound = '1';
 
@@ -59,20 +63,24 @@ export function bindMultiSongPickers(rootContainer, getCustomSongs, onSongsChang
     const getList = () => parseSongsList(hiddenInput.value);
 
     const updateSongs = (newList) => {
-      const deduped = [...new Set(newList.map(s => s.trim()).filter(Boolean))];
+      const deduped = [...new Set(newList.map((s) => s.trim()).filter(Boolean))];
       hiddenInput.value = serializeSongsList(deduped);
-      chipsHost.innerHTML = deduped.map((s, idx) => `
+      chipsHost.innerHTML = deduped
+        .map(
+          (s, idx) => `
         <span class="msong-chip">
           <span>${escapeHtml(s)}</span>
           <button type="button" class="msong-remove" data-sidx="${idx}" title="Fjern sang">×</button>
         </span>
-      `).join('');
+      `
+        )
+        .join('');
       bindRemoveButtons();
       if (onSongsChanged) onSongsChanged(hiddenInput.value, deduped, picker);
     };
 
     const bindRemoveButtons = () => {
-      chipsHost.querySelectorAll('.msong-remove').forEach(btn => {
+      chipsHost.querySelectorAll('.msong-remove').forEach((btn) => {
         btn.addEventListener('click', (e) => {
           e.stopPropagation();
           const idx = Number(btn.dataset.sidx);
@@ -122,16 +130,20 @@ export function bindMultiSongPickers(rootContainer, getCustomSongs, onSongsChang
         return;
       }
       activeSuggestIdx = 0;
-      dropdown.innerHTML = currentMatches.map((s, idx) => `
+      dropdown.innerHTML = currentMatches
+        .map(
+          (s, idx) => `
         <div class="msong-opt ${idx === activeSuggestIdx ? 'is-active' : ''}" data-opt-idx="${idx}">
           <span class="msong-opt-nr">${s.isCustom ? '#' : 'HSB #'}${escapeHtml(s.nr)}</span>
           <span class="msong-opt-title">${escapeHtml(s.title)}</span>
           ${s.category ? `<span class="msong-opt-cat">${escapeHtml(s.category)}</span>` : ''}
         </div>
-      `).join('');
+      `
+        )
+        .join('');
       dropdown.classList.remove('hidden');
 
-      dropdown.querySelectorAll('.msong-opt').forEach(opt => {
+      dropdown.querySelectorAll('.msong-opt').forEach((opt) => {
         opt.addEventListener('mousedown', (e) => {
           e.preventDefault(); // Undgå blur før valg
           const chosen = currentMatches[Number(opt.dataset.optIdx)];
@@ -153,13 +165,17 @@ export function bindMultiSongPickers(rootContainer, getCustomSongs, onSongsChang
         if (e.key === 'ArrowDown') {
           e.preventDefault();
           activeSuggestIdx = (activeSuggestIdx + 1) % currentMatches.length;
-          dropdown.querySelectorAll('.msong-opt').forEach((el, i) => el.classList.toggle('is-active', i === activeSuggestIdx));
+          dropdown
+            .querySelectorAll('.msong-opt')
+            .forEach((el, i) => el.classList.toggle('is-active', i === activeSuggestIdx));
           return;
         }
         if (e.key === 'ArrowUp') {
           e.preventDefault();
           activeSuggestIdx = (activeSuggestIdx - 1 + currentMatches.length) % currentMatches.length;
-          dropdown.querySelectorAll('.msong-opt').forEach((el, i) => el.classList.toggle('is-active', i === activeSuggestIdx));
+          dropdown
+            .querySelectorAll('.msong-opt')
+            .forEach((el, i) => el.classList.toggle('is-active', i === activeSuggestIdx));
           return;
         }
         if (e.key === 'Escape') {

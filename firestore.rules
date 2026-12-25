@@ -83,6 +83,38 @@ service cloud.firestore {
       allow read: if docId != 'annualPlans' && isCampusCalendarUser();
       allow create, update: if docId != 'annualPlans' && isCampusCalendarUser();
       allow delete: if false;
+
+      match /trash/{trashId} {
+        allow read, create, update, delete: if isCampusCalendarUser();
+      }
+    }
+
+    // Offentlige elev-delinger (QR-kode & direkte link til temaugeskemaer og lektionsplaner uden login).
+    // Elever kan kun hente præcis det delte dokument via dets hemmelige shareId (get: true),
+    // mens kollektionen ikke kan listes (list: false), og kun @vih.dk-lærere kan oprette/opdatere/slette.
+    match /publicShares/{shareId} {
+      allow get: if true;
+      allow list: if false;
+      allow create, update, delete: if isVIHUser();
+    }
+
+    // Korte højskolekurser (Standard-indholdsplan pr. skoleår, fælles ugerammer & enkeltkurser — kun for @vih.dk!)
+    match /shortCourseYears/{yearId} {
+      allow read: if isVIHUser();
+      allow create, update: if isVIHUser();
+      allow delete: if false;
+
+      match /courses/{courseId} {
+        allow read, create, update, delete: if isVIHUser();
+      }
+
+      match /presence/{sessionId} {
+        allow read, create, update, delete: if isVIHUser();
+      }
+
+      match /trash/{trashId} {
+        allow read, create, update, delete: if isVIHUser();
+      }
     }
 
     match /semesters/{semesterId} {
@@ -115,6 +147,10 @@ service cloud.firestore {
       }
 
       match /checklist/{itemId} {
+        allow read, create, update, delete: if isVIHUser();
+      }
+
+      match /presence/{sessionId} {
         allow read, create, update, delete: if isVIHUser();
       }
 

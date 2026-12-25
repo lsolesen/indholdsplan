@@ -2,15 +2,15 @@
 <html lang="da">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#1d4ed8" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <link rel="manifest" href="/manifest.webmanifest" />
-  <link rel="apple-touch-icon" href="/icons/icon-192.svg" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="./icons/icon-192.svg" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231d4ed8'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' fill='white' font-family='Arial,sans-serif' font-weight='900' font-size='26'%3EVIH%3C/text%3E%3C/svg%3E" />
   <title>VIH Indholdsplan — Vejle Idrætshøjskole</title>
-  <link rel="stylesheet" href="/src/styles.css?v=40" />
+  <link rel="stylesheet" href="./src/styles.css?v=65" />
 </head>
 <body>
   <div class="app-shell">
@@ -19,65 +19,164 @@
         <div class="brand-logo" id="sidebar-logo-host" title="VIH Indholdsplan">VIH</div>
         <div class="sidebar-brand-text" style="flex:1;min-width:0;">
           <div class="brand-title">Indholdsplan</div>
-          <span id="mode-badge" class="badge badge-info">Indlæser...</span>
+          <span id="mode-badge" class="badge badge-info">Starter...</span>
         </div>
         <button type="button" class="sidebar-collapse-btn" id="btn-collapse-sidebar" title="Minimér venstremenu (Alt+M)" aria-label="Minimér eller udvid venstremenu">«</button>
+        <span class="mobile-sem-pill" id="mobile-sem-pill" title="Aktivt semester">F2027</span>
         <button type="button" class="mobile-menu-toggle" id="btn-mobile-menu" aria-label="Åbn eller skjul menu">☰ Menu</button>
       </div>
 
-      <!-- Kompakt aktiv-semester pille (vises kun når venstremenuen er minimeret) -->
-      <button type="button" class="sb-mini-sem-chip" id="btn-mini-sem-expand" title="Klik for at folde menuen ud og skifte semester">F2027</button>
+      <!-- Kompakt aktiv-periode pille (vises kun når venstremenuen er minimeret) -->
+      <button type="button" class="sb-mini-sem-chip" id="btn-mini-sem-expand" title="Klik for at folde menuen ud">F2027</button>
 
-      <div class="sidebar-selectors">
-        <label class="sb-sel-label">Semester
-          <select id="semester-select"></select>
-        </label>
-        <label class="sb-sel-label" id="user-select-wrap">Aktiv bruger
-          <select id="user-select"></select>
-        </label>
-        <div id="firebase-user-box" class="fb-user-box hidden"></div>
-      </div>
+      <nav class="sidebar-nav" aria-label="Hovedmenu">
+        <!-- 1. MIN HVERDAG -->
+        <button type="button" class="nav-btn active" id="nav-btn-pulse" data-view="pulse" data-tip="Min hverdag">
+          <span class="nav-ico">🏠</span><span class="nav-lbl">Min hverdag</span>
+        </button>
 
-      <nav class="sidebar-nav">
-        <button class="nav-btn" data-view="calendar" data-tip="Overordnet Årskalender (VIH · VIES · Kursus)"><span class="nav-ico">🗓️</span><span class="nav-lbl">Årskalender (VIH · VIES · Kursus)</span></button>
-        <button class="nav-btn active" data-view="pulse" data-tip="Min Hverdag & Styring"><span class="nav-ico">🏠</span><span class="nav-lbl">Min Hverdag & Styring</span></button>
-        <button class="nav-btn" data-view="about" data-tip="Om indholdsplanen"><span class="nav-ico">❓</span><span class="nav-lbl">Om indholdsplanen</span></button>
-        <button class="nav-btn" data-view="overview" data-tip="Oversigt over forløb"><span class="nav-ico">📋</span><span class="nav-lbl">Oversigt over forløb</span></button>
-        <button class="nav-btn" data-view="checklist" data-tip="Kalendertjekliste"><span class="nav-ico">👌</span><span class="nav-lbl">Kalendertjekliste</span></button>
-
-        <div class="nav-group-label">Fag & Lektionsplaner</div>
-        <div class="nav-mini-divider" aria-hidden="true"></div>
-        <button class="nav-btn" data-view="idraet" data-tip="Idrætsfag"><span class="nav-ico">⛳</span><span class="nav-lbl">Idrætsfag</span></button>
-        <button class="nav-btn" data-view="kompetence" data-tip="Kompetencefag"><span class="nav-ico">🎓</span><span class="nav-lbl">Kompetencefag</span></button>
-        <button class="nav-btn" data-view="inspiration" data-tip="Inspirationsfag"><span class="nav-ico">💡</span><span class="nav-lbl">Inspirationsfag</span></button>
-        <button class="nav-btn" data-view="dgl" data-tip="Det Gælder Livet"><span class="nav-ico">🌍</span><span class="nav-lbl">Det Gælder Livet</span></button>
-        <button class="nav-btn" data-view="faelles" data-tip="Fællesfag"><span class="nav-ico">🧤</span><span class="nav-lbl">Fællesfag</span></button>
-
-        <div class="nav-group-label">Særlige uger & Rammer</div>
-        <div class="nav-mini-divider" aria-hidden="true"></div>
-        <button class="nav-btn" data-view="special" data-tip="Rejser, Temauger & Dage"><span class="nav-ico">✈️</span><span class="nav-lbl">Rejser, Temauger & Dage</span></button>
-        <button class="nav-btn" data-view="guidance" data-tip="Vejledning & Teamsamtaler"><span class="nav-ico">🪬</span><span class="nav-lbl">Vejledning & Teamsamtaler</span></button>
-        <button class="nav-btn" data-view="teachers" data-tip="Lærerne & Timelærere"><span class="nav-ico">👥</span><span class="nav-lbl">Lærerne & Timelærere</span></button>
-
-        <details class="nav-admin-details" id="nav-admin-section">
-          <summary class="nav-group-label" style="cursor:pointer;user-select:none;">⚙️ Redaktør & Admin ▾</summary>
-          <div class="nav-admin-items" style="display:flex;flex-direction:column;gap:.2rem;margin-top:.2rem;">
-            <button class="nav-btn" data-view="versions" data-tip="Godkend, Import & Backup"><span class="nav-ico">🔒</span><span class="nav-lbl">Godkend, Klon & Backup</span></button>
-            <button class="nav-btn" data-view="settings" data-tip="Logo & Sangbog (601)"><span class="nav-ico">🎨</span><span class="nav-lbl">Logo & Sangbog (601)</span></button>
+        <!-- 2. KALENDER -->
+        <details class="sb-tree-section" id="sb-sec-calendar">
+          <summary class="sb-tree-summary" data-tip="Kalender & Årsplan">
+            <span class="nav-ico">🗓️</span>
+            <span class="nav-lbl">Kalender</span>
+            <span class="sb-tree-chev" aria-hidden="true">▾</span>
+          </summary>
+          <div class="sb-tree-children">
+            <button type="button" class="nav-btn sb-sub-btn" data-view="calendar" data-sub="matrix" data-tip="Halvårskalender"><span class="nav-ico">🗓️</span><span class="nav-lbl">Halvårskalender</span></button>
+            <button type="button" class="nav-btn sb-sub-btn" data-view="calendar" data-sub="sheets" data-tip="Afdelinger på tværs"><span class="nav-ico">📋</span><span class="nav-lbl">Afdelinger på tværs</span></button>
+            <button type="button" class="nav-btn sb-sub-btn" id="nav-btn-aarsplan" data-view="calendar" data-sub="aarsplan" data-tip="Årsplan & Kursusuger"><span class="nav-ico">📜</span><span class="nav-lbl">Årsplan &amp; Kursusuger</span></button>
           </div>
         </details>
 
-        <button class="nav-btn nav-btn-highlight" id="nav-print-btn" data-view="print" data-tip="Samlet PDF (Alle faner)"><span class="nav-ico">🖨</span><span class="nav-lbl">Samlet PDF (Alle faner)</span></button>
+        <!-- 3. LANGE KURSER -->
+        <details class="sb-tree-section" id="sb-sec-long" open>
+          <summary class="sb-tree-summary" data-tip="Lange kurser">
+            <span class="nav-ico">📚</span>
+            <span class="nav-lbl">Lange kurser</span>
+            <span class="sb-tree-badge" id="sb-long-badge">F2027</span>
+            <span class="sb-tree-chev" aria-hidden="true">▾</span>
+          </summary>
+          <div class="sb-tree-children">
+            <div class="sb-inline-sel-wrap" id="semester-select-wrap">
+              <select id="semester-select" aria-label="Vælg semester for lange kurser"></select>
+            </div>
+            <button type="button" class="nav-btn sb-sub-btn" data-view="about" data-tip="Om Indholdsplanen"><span class="nav-ico">❓</span><span class="nav-lbl">Om Indholdsplanen</span></button>
+            <button type="button" class="nav-btn sb-sub-btn" data-view="compliance" data-tip="Lovkrav, Tilsyn & Samlet PDF"><span class="nav-ico">⚖️</span><span class="nav-lbl">Lovkrav &amp; Tilsyn</span></button>
+            <button type="button" class="nav-btn sb-sub-btn" data-view="overview" data-tip="Oversigt over forløb"><span class="nav-ico">📋</span><span class="nav-lbl">Oversigt over forløb</span></button>
+            <button type="button" class="nav-btn sb-sub-btn" data-view="checklist" data-tip="Kalendertjekliste"><span class="nav-ico">👌</span><span class="nav-lbl">Kalendertjekliste</span></button>
+            <button type="button" class="nav-btn sb-sub-btn" data-view="fag" data-tip="Fag & Lektionsplaner"><span class="nav-ico">📚</span><span class="nav-lbl">Fag</span></button>
+            <button type="button" class="nav-btn sb-sub-btn" data-view="special" data-tip="Rejser & Temauger"><span class="nav-ico">✈️</span><span class="nav-lbl">Rejser &amp; Temauger</span></button>
+            <button type="button" class="nav-btn sb-sub-btn" data-view="guidance" data-tip="Vejledning & Mentorer"><span class="nav-ico">🧭</span><span class="nav-lbl">Vejledning</span></button>
+            <button type="button" class="nav-btn sb-sub-btn" data-view="team" data-tip="Team & Teamsamtaler"><span class="nav-ico">🤝</span><span class="nav-lbl">Team</span></button>
+          </div>
+        </details>
+
+        <!-- 4. KORTE KURSER -->
+        <details class="sb-tree-section" id="sb-sec-short">
+          <summary class="sb-tree-summary" data-tip="Korte kurser">
+            <span class="nav-ico">☀️</span>
+            <span class="nav-lbl">Korte kurser</span>
+            <span class="sb-tree-badge" id="sb-short-badge">26/27</span>
+            <span class="sb-tree-chev" aria-hidden="true">▾</span>
+          </summary>
+          <div class="sb-tree-children">
+            <div class="sb-inline-sel-wrap" id="shortyear-select-wrap">
+              <select id="shortyear-select" aria-label="Vælg skoleår for korte kurser"></select>
+            </div>
+            <button type="button" class="nav-btn sb-sub-btn" data-view="shortcourses" data-sub="courses" data-tip="Korte kurser & Afdelinger"><span class="nav-ico">📋</span><span class="nav-lbl">Kurser &amp; Afdelinger</span></button>
+            <button type="button" class="nav-btn sb-sub-btn" data-view="shortcourses" data-sub="shared_weeks" data-tip="Fælles ugerammer"><span class="nav-ico">🏡</span><span class="nav-lbl">Fælles ugerammer</span></button>
+            <button type="button" class="nav-btn sb-sub-btn" data-view="shortcourses" data-sub="framework" data-tip="Standard-indholdsplan (År)"><span class="nav-ico">🏛️</span><span class="nav-lbl">Standard-indholdsplan</span></button>
+            <button type="button" class="nav-btn sb-sub-btn" data-view="shortcourses" data-sub="compliance" data-tip="Tilsyn, Lærere & Samlet PDF"><span class="nav-ico">⚖️</span><span class="nav-lbl">Tilsyn &amp; Samlet PDF</span></button>
+          </div>
+        </details>
+
+        <!-- 5. LÆRERE -->
+        <button type="button" class="nav-btn" id="nav-btn-teachers" data-view="teachers" data-tip="Lærere & Timelærere">
+          <span class="nav-ico">👥</span><span class="nav-lbl">Lærere</span>
+        </button>
+
+        <!-- 6. ADMIN -->
+        <details class="sb-tree-section nav-admin-details" id="nav-admin-section">
+          <summary class="sb-tree-summary" data-tip="Admin & Indstillinger">
+            <span class="nav-ico">🔒</span>
+            <span class="nav-lbl">Admin</span>
+            <span class="sb-tree-chev" aria-hidden="true">▾</span>
+          </summary>
+          <div class="sb-tree-children nav-admin-items">
+            <button type="button" class="nav-btn sb-sub-btn" data-view="versions" data-tip="Godkend, Klon, Import & Papirkurv"><span class="nav-ico">🔒</span><span class="nav-lbl">Godkend, Klon &amp; Backup</span></button>
+            <button type="button" class="nav-btn sb-sub-btn" data-view="settings" data-tip="Logo, Branding & Sangbog"><span class="nav-ico">🎨</span><span class="nav-lbl">Logo &amp; Sangbog (601)</span></button>
+          </div>
+        </details>
       </nav>
 
-      <div class="sidebar-pwa-footer">
-        <button type="button" class="btn btn-sm btn-outline hidden" id="btn-install-pwa" style="width:100%;margin-bottom:.35rem;"><span class="nav-ico">📲</span><span class="nav-lbl">Installér som app</span></button>
-        <div class="sync-status-line" id="sync-status-pill" title="Netværks- og offline-status">🟢 Online · Klar til offline</div>
-        <div class="autosave-pill" id="autosave-pill" title="Auto-gem status">✓ Alt er gemt</div>
+      <!-- BUND-DOK: STATUS + AKTIV BRUGER & INDSTILLINGER (GEMINI-STIL) -->
+      <div class="sidebar-pwa-footer sb-bottom-dock">
+        <button type="button" class="btn btn-sm btn-outline hidden" id="btn-install-pwa" style="width:100%;margin-bottom:.25rem;"><span class="nav-ico">📲</span><span class="nav-lbl">Installér som app</span></button>
+
+        <div class="sb-status-compact">
+          <div class="sync-status-line" id="sync-status-pill" title="Netværks- og offline-status">🟢 Online</div>
+          <div class="autosave-pill" id="autosave-pill" title="Auto-gem status">✓ Alt er gemt</div>
+        </div>
+
+        <!-- Opadgående Bruger- & Indstillingsmenu -->
+        <div class="sb-user-dock-wrap" id="sb-user-dock-wrap">
+          <div class="sb-user-popover hidden" id="sb-user-popover" role="dialog" aria-label="Bruger og indstillinger">
+            <div class="sb-up-head">
+              <strong id="sb-pop-user-name">Bruger</strong>
+              <span id="sb-pop-user-email">bruger@vih.dk</span>
+            </div>
+
+            <label class="sb-up-label" id="user-select-wrap">Skift aktiv bruger
+              <select id="user-select"></select>
+            </label>
+            <div id="firebase-user-box" class="fb-user-box hidden"></div>
+
+            <div class="sb-up-actions">
+              <button type="button" class="sb-up-item" id="btn-pop-open-settings">
+                <span>🎨 Indstillinger, Logo &amp; Sangbog</span>
+              </button>
+              <button type="button" class="sb-up-item" id="btn-pop-open-versions">
+                <span>🔒 Backup, Import &amp; Papirkurv</span>
+              </button>
+              <button type="button" class="sb-up-item" id="btn-pop-toggle-sidebar">
+                <span>« Minimér / Udvid venstremenu (Alt+M)</span>
+              </button>
+            </div>
+          </div>
+
+          <button type="button" class="sb-user-trigger" id="btn-sb-user-trigger" title="Aktiv bruger & Indstillinger" aria-expanded="false">
+            <span class="sb-user-avatar" id="sb-user-avatar">VI</span>
+            <span class="sb-user-meta nav-lbl">
+              <strong id="sb-user-name">Indlæser...</strong>
+              <small id="sb-user-role">Klar om et øjeblik</small>
+            </span>
+            <span class="sb-user-gear nav-lbl" aria-hidden="true">⚙️</span>
+          </button>
+        </div>
       </div>
     </aside>
 
     <main id="app-content" class="main-canvas"></main>
+
+    <nav class="mobile-bottom-nav no-print" id="mobile-bottom-nav" aria-label="Hurtignavigation på mobil">
+      <button type="button" class="mbn-btn active" data-mbn-view="pulse">
+        <span class="mbn-ico">🏠</span>
+        <span class="mbn-lbl">I dag</span>
+      </button>
+      <button type="button" class="mbn-btn" data-mbn-view="fag">
+        <span class="mbn-ico">📚</span>
+        <span class="mbn-lbl">Fag</span>
+      </button>
+      <button type="button" class="mbn-btn" data-mbn-view="overview" data-mbn-sub="weeks">
+        <span class="mbn-ico">📆</span>
+        <span class="mbn-lbl">Ugeskema</span>
+      </button>
+      <button type="button" class="mbn-btn" data-mbn-view="calendar">
+        <span class="mbn-ico">🗓️</span>
+        <span class="mbn-lbl">Kalender</span>
+      </button>
+    </nav>
   </div>
 
   <script type="module" src="/src/main.js"></script>

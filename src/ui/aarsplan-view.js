@@ -5,27 +5,42 @@
  * samt printklar officiel Årsplan til Bestyrelsen, Hjemmesiden og Slots- og Kulturstyrelsen.
  */
 
-import { ANNUAL_COURSE_TYPES } from '../data/seed-aarsplan.js';
-import { evaluateSchoolYearPlan } from '../services/aarsplan-engine.js';
-import { formatDanishDate, getIsoWeekNumber, formatIsoDate } from '../services/calendar-engine.js';
-import { flushAllPendingSaves } from '../services/flush-queue.js';
-import { escapeHtml, showToast } from './utils.js';
+import { evaluateSchoolYearPlan } from '../domain/aarsplan-engine.js';
+import { ANNUAL_COURSE_TYPES } from '../domain/aarsplan-types.js';
+import { formatDanishDate, formatIsoDate, getIsoWeekNumber } from '../domain/calendar-engine.js';
+import { flushAllPendingSaves } from './flush-queue.js';
+import { escapeHtml, fdStr, showToast } from './utils.js';
 
 const SY_MONTHS = ['Aug', 'Sep', 'Okt', 'Nov', 'Dec', 'Jan', 'Feb', 'Mar', 'Apr', 'Maj', 'Jun', 'Jul'];
 
-let apUiState = {
+const apUiState = {
   selectedYearId: '2026/2027',
   selectedProposalByYear: {}, // { [yearId]: proposalId | null }
   expandedCourseDetails: new Set(),
   showComparison: true
 };
 
-const FULL_MONTH_NAMES_DA = ['Januar', 'Februar', 'Marts', 'April', 'Maj', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'December'];
+const FULL_MONTH_NAMES_DA = [
+  'Januar',
+  'Februar',
+  'Marts',
+  'April',
+  'Maj',
+  'Juni',
+  'Juli',
+  'August',
+  'September',
+  'Oktober',
+  'November',
+  'December'
+];
 
 function renderAnnualPlan12MonthCalendarHtml(activeYear, courseReports, holidayMap) {
   const startYr = Number((activeYear.startDate || '2026-08-01').slice(0, 4));
   const startMo = Number((activeYear.startDate || '2026-08-01').slice(5, 7)) - 1;
-  const validCourses = (courseReports || []).filter(r => r.eval.validDates && r.course.startDate && r.course.endDate);
+  const validCourses = (courseReports || []).filter(
+    (r) => r.eval.validDates && r.course.startDate && r.course.endDate
+  );
 
   const months = [];
   for (let i = 0; i < 12; i++) {
@@ -35,74 +50,84 @@ function renderAnnualPlan12MonthCalendarHtml(activeYear, courseReports, holidayM
 
   return `
     <div class="hy-grid ap-12m-grid">
-      ${months.map(({ year, month }) => {
-        const firstDay = new Date(Date.UTC(year, month, 1));
-        const lastDay = new Date(Date.UTC(year, month + 1, 0));
-        const startDow = firstDay.getUTCDay() || 7;
-        const cursor = new Date(firstDay);
-        cursor.setUTCDate(firstDay.getUTCDate() - (startDow - 1));
+      ${months
+        .map(({ year, month }) => {
+          const firstDay = new Date(Date.UTC(year, month, 1));
+          const lastDay = new Date(Date.UTC(year, month + 1, 0));
+          const startDow = firstDay.getUTCDay() || 7;
+          const cursor = new Date(firstDay);
+          cursor.setUTCDate(firstDay.getUTCDate() - (startDow - 1));
 
-        const rows = [];
-        while (cursor <= lastDay || cursor.getUTCDay() !== 1) {
-          const wkNum = getIsoWeekNumber(formatIsoDate(cursor));
-          const rowDays = [];
-          for (let i = 0; i < 7; i++) {
-            const iso = formatIsoDate(cursor);
-            const inMonth = cursor.getUTCMonth() === month;
-            const hits = validCourses.filter(r => iso >= r.course.startDate && iso <= r.course.endDate);
-            rowDays.push({
-              iso,
-              day: cursor.getUTCDate(),
-              inMonth,
-              hol: holidayMap.get(iso) || '',
-              hits
-            });
-            cursor.setUTCDate(cursor.getUTCDate() + 1);
+          const rows = [];
+          while (cursor <= lastDay || cursor.getUTCDay() !== 1) {
+            const wkNum = getIsoWeekNumber(formatIsoDate(cursor));
+            const rowDays = [];
+            for (let i = 0; i < 7; i++) {
+              const iso = formatIsoDate(cursor);
+              const inMonth = cursor.getUTCMonth() === month;
+              const hits = validCourses.filter((r) => iso >= r.course.startDate && iso <= r.course.endDate);
+              rowDays.push({
+                iso,
+                day: cursor.getUTCDate(),
+                inMonth,
+                hol: holidayMap.get(iso) || '',
+                hits
+              });
+              cursor.setUTCDate(cursor.getUTCDate() + 1);
+            }
+            rows.push({ wkNum, days: rowDays });
+            if (cursor > lastDay && cursor.getUTCDay() === 1) break;
           }
-          rows.push({ wkNum, days: rowDays });
-          if (cursor > lastDay && cursor.getUTCDay() === 1) break;
-        }
 
-        return `
+          return `
           <div class="hy-month ap-cal-month">
             <div class="hy-month-title">${FULL_MONTH_NAMES_DA[month]} ${year}</div>
             <div class="hy-weekdays">
               <div>Uge</div><div>Ma</div><div>Ti</div><div>On</div><div>To</div><div>Fr</div><div>Lø</div><div>Sø</div>
             </div>
-            ${rows.map(r => {
-              // Find kurser der er aktive på dage i DENNE måned i ugen
-              const weekCourses = [];
-              const seenIds = new Set();
-              for (const d of r.days) {
-                if (!d.inMonth) continue;
-                for (const h of d.hits) {
-                  if (!seenIds.has(h.course.id)) {
-                    seenIds.add(h.course.id);
-                    weekCourses.push(h);
+            ${rows
+              .map((r) => {
+                // Find kurser der er aktive på dage i DENNE måned i ugen
+                const weekCourses = [];
+                const seenIds = new Set();
+                for (const d of r.days) {
+                  if (!d.inMonth) continue;
+                  for (const h of d.hits) {
+                    if (!seenIds.has(h.course.id)) {
+                      seenIds.add(h.course.id);
+                      weekCourses.push(h);
+                    }
                   }
                 }
-              }
-              // Vis etiketter under ugen for korte/mellemlange kurser, eller den uge et langt kursus starter/slutter!
-              const notableTags = weekCourses.filter(wc => {
-                if (wc.course.courseType !== 'long') return true;
-                return r.days.some(d => d.inMonth && (d.iso === wc.course.startDate || d.iso === wc.course.endDate));
-              });
+                // Vis etiketter under ugen for korte/mellemlange kurser, eller den uge et langt kursus starter/slutter!
+                const notableTags = weekCourses.filter((wc) => {
+                  if (wc.course.courseType !== 'long') return true;
+                  return r.days.some(
+                    (d) => d.inMonth && (d.iso === wc.course.startDate || d.iso === wc.course.endDate)
+                  );
+                });
 
-              return `
+                return `
                 <div class="hy-week-row ap-wk-row">
                   <div class="hy-wk-num">${r.wkNum}</div>
-                  ${r.days.map(d => {
-                    const topHit = d.hits[0] || null;
-                    const multiCnt = d.hits.length;
-                    const bgStyle = (d.inMonth && topHit)
-                      ? `background:${topHit.eval.typeMeta.bg};color:${topHit.eval.typeMeta.fg};font-weight:700;border:1px solid ${topHit.eval.typeMeta.color}44;`
-                      : '';
-                    const tipParts = [];
-                    if (d.hol) tipParts.push(`🎉 ${d.hol}`);
-                    d.hits.forEach(h => tipParts.push(`${h.course.title} (${fmtDec(h.eval.subsidyWeeks)}u)`));
-                    const isStartOrEnd = d.inMonth && d.hits.some(h => d.iso === h.course.startDate || d.iso === h.course.endDate);
+                  ${r.days
+                    .map((d) => {
+                      const topHit = d.hits[0] || null;
+                      const multiCnt = d.hits.length;
+                      const bgStyle =
+                        d.inMonth && topHit
+                          ? `background:${topHit.eval.typeMeta.bg};color:${topHit.eval.typeMeta.fg};font-weight:700;border:1px solid ${topHit.eval.typeMeta.color}44;`
+                          : '';
+                      const tipParts = [];
+                      if (d.hol) tipParts.push(`🎉 ${d.hol}`);
+                      d.hits.forEach((h) =>
+                        tipParts.push(`${h.course.title} (${fmtDec(h.eval.subsidyWeeks)}u)`)
+                      );
+                      const isStartOrEnd =
+                        d.inMonth &&
+                        d.hits.some((h) => d.iso === h.course.startDate || d.iso === h.course.endDate);
 
-                    return `
+                      return `
                       <div class="hy-day ap-cal-day ${d.inMonth ? '' : 'out-month'} ${d.hol ? 'is-holiday' : ''} ${isStartOrEnd ? 'is-edge-day' : ''}"
                            ${topHit && d.inMonth ? `data-ap-focus-cid="${escapeHtml(topHit.course.id)}"` : ''}
                            style="${bgStyle}"
@@ -110,25 +135,29 @@ function renderAnnualPlan12MonthCalendarHtml(activeYear, courseReports, holidayM
                         ${d.day}${multiCnt > 1 && d.inMonth ? `<sup class="ap-multi-sup">${multiCnt}</sup>` : ''}
                       </div>
                     `;
-                  }).join('')}
+                    })
+                    .join('')}
                 </div>
-                ${notableTags.map(wc => {
-                  const isStart = r.days.some(d => d.inMonth && d.iso === wc.course.startDate);
-                  const isEnd = r.days.some(d => d.inMonth && d.iso === wc.course.endDate);
-                  const prefix = wc.course.courseType === 'long'
-                    ? (isStart ? '▶ Start: ' : '⏹ Slut: ')
-                    : '';
-                  return `
+                ${notableTags
+                  .map((wc) => {
+                    const isStart = r.days.some((d) => d.inMonth && d.iso === wc.course.startDate);
+                    const isEnd = r.days.some((d) => d.inMonth && d.iso === wc.course.endDate);
+                    const prefix =
+                      wc.course.courseType === 'long' ? (isStart ? '▶ Start: ' : '⏹ Slut: ') : '';
+                    return `
                     <div class="hy-week-tag ap-course-tag" data-ap-focus-cid="${escapeHtml(wc.course.id)}" style="background:${wc.eval.typeMeta.bg};color:${wc.eval.typeMeta.fg};cursor:pointer;" title="Klik for at hoppe til kurset i listen herunder">
                       ${escapeHtml(prefix + wc.course.title)} (${fmtDec(wc.eval.subsidyWeeks)}u)
                     </div>
                   `;
-                }).join('')}
+                  })
+                  .join('')}
               `;
-            }).join('')}
+              })
+              .join('')}
           </div>
         `;
-      }).join('')}
+        })
+        .join('')}
     </div>
   `;
 }
@@ -138,7 +167,9 @@ export function selectAnnualPlanYear(yearId) {
 }
 
 function fmtDec(n, digits = 2) {
-  return Number(n || 0).toFixed(digits).replace('.', ',');
+  return Number(n || 0)
+    .toFixed(digits)
+    .replace('.', ',');
 }
 
 function computeTimelineBarStyle(courseStart, courseEnd, syStart, syEnd) {
@@ -153,20 +184,20 @@ function computeTimelineBarStyle(courseStart, courseEnd, syStart, syEnd) {
   return { left: `${leftPct.toFixed(2)}%`, width: `${widthPct.toFixed(2)}%` };
 }
 
-export function renderAnnualPlanSubView(container, store, { onJumpToSheetsRange } = {}) {
+export function renderAnnualPlanSubView(container, store, { onJumpToSheetsRange = null } = {}) {
   const years = store.getAnnualPlanYearsSorted();
   if (years.length === 0) {
     container.innerHTML = `<div class="card empty-box">Ingen årsplaner oprettet endnu.</div>`;
     return;
   }
 
-  if (!years.some(y => y.id === apUiState.selectedYearId)) {
+  if (!years.some((y) => y.id === apUiState.selectedYearId)) {
     apUiState.selectedYearId = years[0].id;
   }
-  const activeYear = years.find(y => y.id === apUiState.selectedYearId) || years[0];
+  const activeYear = years.find((y) => y.id === apUiState.selectedYearId) || years[0];
   const proposals = activeYear.proposals || [];
   let activePropId = apUiState.selectedProposalByYear[activeYear.id] || null;
-  if (activePropId && !proposals.some(p => p.id === activePropId)) {
+  if (activePropId && !proposals.some((p) => p.id === activePropId)) {
     activePropId = null;
     apUiState.selectedProposalByYear[activeYear.id] = null;
   }
@@ -177,12 +208,23 @@ export function renderAnnualPlanSubView(container, store, { onJumpToSheetsRange 
   const isReadOnly = store.isCalendarOnlyUser();
 
   // Evaluer også Gældende + alle Forslag hvis skoleåret har forslag (til hurtig sammenligning!)
-  const comparisonRows = proposals.length > 0
-    ? [
-        { id: '', label: '✓ Gældende årsplan', isLive: true, rep: evaluateSchoolYearPlan(activeYear, null, masterCal, store.state.semesters) },
-        ...proposals.map(p => ({ id: p.id, label: `💡 ${p.name}`, isLive: false, rep: evaluateSchoolYearPlan(activeYear, p.id, masterCal, store.state.semesters) }))
-      ]
-    : [];
+  const comparisonRows =
+    proposals.length > 0
+      ? [
+          {
+            id: '',
+            label: '✓ Gældende årsplan',
+            isLive: true,
+            rep: evaluateSchoolYearPlan(activeYear, null, masterCal, store.state.semesters)
+          },
+          ...proposals.map((p) => ({
+            id: p.id,
+            label: `💡 ${p.name}`,
+            isLive: false,
+            rep: evaluateSchoolYearPlan(activeYear, p.id, masterCal, store.state.semesters)
+          }))
+        ]
+      : [];
 
   container.innerHTML = `
     <div class="ap-wrap">
@@ -191,25 +233,31 @@ export function renderAnnualPlanSubView(container, store, { onJumpToSheetsRange 
         <div class="ap-top-row">
           <div class="ap-years-bar">
             <span class="small muted" style="font-weight:700;">Skoleår (1/8–31/7):</span>
-            ${years.map(y => {
-              const pCnt = (y.proposals || []).length;
-              return `
+            ${years
+              .map((y) => {
+                const pCnt = (y.proposals || []).length;
+                return `
                 <button type="button" class="prop-tab ${y.id === activeYear.id ? 'active is-live' : ''}" data-ap-year="${escapeHtml(y.id)}">
                   <span>📜 ${escapeHtml(y.id)}</span>
                   ${y.approvedDate ? `<span title="Bestyrelsesgodkendt ${escapeHtml(y.approvedDate)}">✓</span>` : ''}
                   ${pCnt > 0 ? `<span class="prop-init" title="${pCnt} forslag">💡${pCnt}</span>` : ''}
                 </button>
               `;
-            }).join('')}
+              })
+              .join('')}
             ${!isReadOnly ? `<button type="button" class="btn btn-sm btn-outline" id="btn-ap-new-year">+ Nyt skoleår</button>` : ''}
           </div>
 
           <div class="head-actions">
-            ${!isReadOnly ? `
+            ${
+              !isReadOnly
+                ? `
               <button type="button" class="btn btn-sm btn-outline" id="btn-ap-push-cal" title="Skriv kursusstart, afslutning og korte kurser direkte ind på datoerne i Årskalenderen">
                 ⤵ Skyd kurser i Årskalender
               </button>
-            ` : ''}
+            `
+                : ''
+            }
             <button type="button" class="btn btn-sm btn-outline" id="btn-ap-export-csv" title="Eksportér årsplanen som CSV til Excel / Sheets">
               📤 CSV
             </button>
@@ -225,46 +273,68 @@ export function renderAnnualPlanSubView(container, store, { onJumpToSheetsRange 
             <button type="button" class="prop-tab ${!activeProp ? 'active is-live' : ''}" data-ap-prop="">
               <span>✓ Gældende årsplan (${(activeYear.courses || []).length} kurser)</span>
             </button>
-            ${proposals.map(p => `
+            ${proposals
+              .map(
+                (p) => `
               <button type="button" class="prop-tab ${activeProp && activeProp.id === p.id ? 'active is-draft' : ''}" data-ap-prop="${escapeHtml(p.id)}">
                 <span>💡 ${escapeHtml(p.name)}</span>
                 ${p.authorInitials ? `<span class="prop-init">${escapeHtml(p.authorInitials)}</span>` : ''}
               </button>
-            `).join('')}
-            ${!isReadOnly ? `
+            `
+              )
+              .join('')}
+            ${
+              !isReadOnly
+                ? `
               <button type="button" class="btn btn-sm btn-outline" id="btn-ap-new-prop" title="Opret et nyt udkast/forslag baseret på den viste årsplan, så I frit kan teste andre start-/slutdatoer">
                 + Nyt forslag / scenarie
               </button>
-            ` : ''}
+            `
+                : ''
+            }
           </div>
 
-          ${proposals.length > 0 ? `
+          ${
+            proposals.length > 0
+              ? `
             <button type="button" class="btn-link-inline" id="btn-ap-toggle-comp">
               ${apUiState.showComparison ? 'Skjul forslags-sammenligning ▴' : `⚖️ Sammenlign forslag (${comparisonRows.length}) ▾`}
             </button>
-          ` : ''}
+          `
+              : ''
+          }
         </div>
 
-        ${activeProp ? `
+        ${
+          activeProp
+            ? `
           <div class="proposal-active-banner" style="margin-top:.55rem;">
             <div class="pab-left">
               <span class="badge badge-warn">💡 Scenarie / Forslag</span>
               <input type="text" id="ap-prop-name-inp" class="prop-name-inp" value="${escapeHtml(activeProp.name)}" ${isReadOnly ? 'disabled' : ''} />
               <input type="text" id="ap-prop-notes-inp" value="${escapeHtml(activeProp.notes || '')}" placeholder="Kort note om dette forslag..." style="flex:1;min-width:190px;font-size:.81rem;padding:.24rem .5rem;" ${isReadOnly ? 'disabled' : ''} />
             </div>
-            ${!isReadOnly ? `
+            ${
+              !isReadOnly
+                ? `
               <div class="pab-actions">
                 <button type="button" class="btn btn-sm btn-primary" id="btn-ap-activate-prop">✓ Gør til gældende årsplan</button>
                 <button type="button" class="btn btn-sm btn-outline" id="btn-ap-dup-prop">📋 Duplikér</button>
                 <button type="button" class="btn btn-sm btn-danger-outline" id="btn-ap-del-prop">🗑</button>
               </div>
-            ` : ''}
+            `
+                : ''
+            }
           </div>
-        ` : ''}
+        `
+            : ''
+        }
       </div>
 
       <!-- 2. SAMMENLIGNING AF FORSLAG (HVIS AKTIV) -->
-      ${proposals.length > 0 && apUiState.showComparison ? `
+      ${
+        proposals.length > 0 && apUiState.showComparison
+          ? `
         <div class="card" style="padding:.8rem 1rem;margin-bottom:.85rem;">
           <div style="font-weight:800;font-size:.86rem;margin-bottom:.45rem;color:#1e3a8a;">⚖️ Sammenligning af scenarier for ${escapeHtml(activeYear.label)}</div>
           <div class="table-wrap">
@@ -280,10 +350,11 @@ export function renderAnnualPlanSubView(container, store, { onJumpToSheetsRange 
                 </tr>
               </thead>
               <tbody>
-                ${comparisonRows.map(cr => {
-                  const r = cr.rep;
-                  const isCur = (activeProp ? activeProp.id : '') === cr.id;
-                  return `
+                ${comparisonRows
+                  .map((cr) => {
+                    const r = cr.rep;
+                    const isCur = (activeProp ? activeProp.id : '') === cr.id;
+                    return `
                     <tr class="${isCur ? 'ap-comp-active-row' : ''}" style="cursor:pointer;" data-jump-prop="${escapeHtml(cr.id)}">
                       <td><strong>${escapeHtml(cr.label)}</strong> ${isCur ? '<span class="badge badge-info">Vises nu</span>' : ''}</td>
                       <td><strong>${r.longWholeWeeks} hele</strong>${r.longShortWeeks ? ` + <strong>${r.longShortWeeks} afk.</strong>` : ''} (${fmtDec(r.longSubsidyWeeks)} u.)</td>
@@ -293,12 +364,15 @@ export function renderAnnualPlanSubView(container, store, { onJumpToSheetsRange 
                       <td><strong>${fmtDec(r.totalEstimatedYearStudents, 1)} årselever</strong></td>
                     </tr>
                   `;
-                }).join('')}
+                  })
+                  .join('')}
               </tbody>
             </table>
           </div>
         </div>
-      ` : ''}
+      `
+          : ''
+      }
 
       <!-- 3. 4 NØGLETALS-KORT (HELE & AFKORTEDE 0,65-UGER, SPILDDAGE, § 9 STK. 5 & ÅRSELEVER) -->
       <div class="kpi-grid" style="margin-bottom:.85rem;">
@@ -351,7 +425,7 @@ export function renderAnnualPlanSubView(container, store, { onJumpToSheetsRange 
             <span><i class="ap-leg-dot" style="background:#f3e8ff;border:1px solid #7e22ce;"></i>Uden for lov</span>
           </div>
         </div>
-        ${renderAnnualPlan12MonthCalendarHtml(activeYear, report.courseReports, new Map((masterCal.holidays || []).map(h => [h.date, h.name])))}
+        ${renderAnnualPlan12MonthCalendarHtml(activeYear, report.courseReports, new Map((masterCal.holidays || []).map((h) => [h.date, h.name])))}
       </div>
 
       <!-- 5. KURSUSTABEL MED LIVE TILSKUDSBEREGNING & DATO-TJEK -->
@@ -363,24 +437,32 @@ export function renderAnnualPlanSubView(container, store, { onJumpToSheetsRange 
               Ret start- eller slutdato direkte i rækken for at se effekten på hele uger (1,00), afkortede/korte uger (0,65), spilddage og estimerede årselever.
             </p>
           </div>
-          ${!isReadOnly ? `
+          ${
+            !isReadOnly
+              ? `
             <div class="head-actions">
               <button type="button" class="btn btn-sm btn-outline btn-ap-add-course" data-ctype="long">+ Langt kursus (≥12u)</button>
               <button type="button" class="btn btn-sm btn-outline btn-ap-add-course" data-ctype="short_1w">+ Kort ugekursus (7d · 1,00)</button>
               <button type="button" class="btn btn-sm btn-outline btn-ap-add-course" data-ctype="short_half">+ Kort 4–6 døgns (0,65)</button>
               <button type="button" class="btn btn-sm btn-outline btn-ap-add-course" data-ctype="commercial">+ Øvrigt / Udlejning</button>
             </div>
-          ` : ''}
+          `
+              : ''
+          }
         </div>
 
         <div class="ap-courses-stack">
-          ${report.courseReports.length === 0 ? `<div class="empty-box">Ingen kurser i denne årsplan endnu.</div>` : report.courseReports.map(r => {
-            const c = r.course;
-            const ev = r.eval;
-            const tm = ev.typeMeta;
-            const isExp = apUiState.expandedCourseDetails.has(c.id);
+          ${
+            report.courseReports.length === 0
+              ? `<div class="empty-box">Ingen kurser i denne årsplan endnu.</div>`
+              : report.courseReports
+                  .map((r) => {
+                    const c = r.course;
+                    const ev = r.eval;
+                    const tm = ev.typeMeta;
+                    const isExp = apUiState.expandedCourseDetails.has(c.id);
 
-            return `
+                    return `
               <div class="ap-course-card ${ev.status === 'error' ? 'is-error' : ev.status === 'warn' ? 'is-warn' : ''}" data-cid="${escapeHtml(c.id)}">
                 <div class="ap-cc-main">
                   <div class="ap-cc-title-col">
@@ -403,7 +485,12 @@ export function renderAnnualPlanSubView(container, store, { onJumpToSheetsRange 
                     </label>
                     <label class="ap-mini-field">Type
                       <select class="ap-inp-type" ${isReadOnly ? 'disabled' : ''}>
-                        ${Object.values(ANNUAL_COURSE_TYPES).map(t => `<option value="${t.id}" ${c.courseType === t.id ? 'selected' : ''}>${escapeHtml(t.short)}</option>`).join('')}
+                        ${Object.values(ANNUAL_COURSE_TYPES)
+                          .map(
+                            (t) =>
+                              `<option value="${t.id}" ${c.courseType === t.id ? 'selected' : ''}>${escapeHtml(t.short)}</option>`
+                          )
+                          .join('')}
                       </select>
                     </label>
                   </div>
@@ -428,46 +515,71 @@ export function renderAnnualPlanSubView(container, store, { onJumpToSheetsRange 
                     <button type="button" class="btn btn-sm btn-outline btn-ap-toggle-detail" data-cid="${escapeHtml(c.id)}" title="Afbrydelser, ugeskæring, kobling til Indholdsplan & noter">
                       ⚙️${isExp ? ' ▴' : ''}
                     </button>
-                    ${onJumpToSheetsRange ? `
+                    ${
+                      onJumpToSheetsRange
+                        ? `
                       <button type="button" class="btn btn-sm btn-outline btn-ap-see-in-cal" data-start="${escapeHtml(c.startDate)}" data-end="${escapeHtml(c.endDate)}" title="Se datoerne i Sheets-kalenderen (VIH · VIES · Kursus)">
                         🗓️
                       </button>
-                    ` : ''}
+                    `
+                        : ''
+                    }
                     ${!isReadOnly ? `<button type="button" class="btn-icon-subtle btn-ap-del-course" data-cid="${escapeHtml(c.id)}" title="Fjern kursus fra årsplanen">×</button>` : ''}
                   </div>
                 </div>
 
                 <!-- Advarsler, datohints, Indholdsplan-bro & VIES/Kursus-sammenfald -->
                 <div class="ap-cc-subbar">
-                  ${ev.warnings.map(w => `<div class="ap-warn-line">⚠️ ${escapeHtml(w)}</div>`).join('')}
-                  ${ev.tips.map(t => `<div class="ap-tip-line">💡 ${escapeHtml(t)}</div>`).join('')}
+                  ${ev.warnings.map((w) => `<div class="ap-warn-line">⚠️ ${escapeHtml(w)}</div>`).join('')}
+                  ${ev.tips.map((t) => `<div class="ap-tip-line">💡 ${escapeHtml(t)}</div>`).join('')}
                   ${ev.crossesSchoolYearNote ? `<div class="ap-tip-line">📅 ${escapeHtml(ev.crossesSchoolYearNote)}</div>` : ''}
                   ${ev.breakLabel ? `<div class="small muted">⏸️ Afbrydelse fratrukket: <strong>${escapeHtml(ev.breakLabel)}</strong></div>` : ''}
 
                   <div style="display:flex;align-items:center;gap:.45rem;flex-wrap:wrap;margin-top:2px;">
-                    ${!isReadOnly && ev.courseType === 'long' ? (
-                      r.semSyncStatus === 'matched' ? `
+                    ${
+                      !isReadOnly && (ev.courseType === 'short' || ev.courseType === 'medium') && !activeProp
+                        ? `
+                      <button type="button" class="chip chip-btn btn-ap-open-short-plan" style="margin:0;background:var(--color-ok-bg);border-color:var(--color-ok-text);color:var(--color-ok-text);" data-cid="${escapeHtml(c.id)}">
+                        ☀️ Åbn Indholdsplan i Korte kurser →
+                      </button>
+                    `
+                        : ''
+                    }
+                    ${
+                      !isReadOnly && ev.courseType === 'long'
+                        ? r.semSyncStatus === 'matched'
+                          ? `
                         <span class="badge badge-ok">🔗 Matcher Indholdsplan ${escapeHtml(r.linkedSem.id)}</span>
-                      ` : r.semSyncStatus === 'date_mismatch' ? `
+                      `
+                          : r.semSyncStatus === 'date_mismatch'
+                            ? `
                         <button type="button" class="chip chip-btn btn-ap-sync-sem" style="margin:0;background:#fffbeb;border-color:#f59e0b;color:#92400e;" data-cid="${escapeHtml(c.id)}">
                           ↻ Datoer afviger fra Indholdsplan ${escapeHtml(r.linkedSem.id)} (${escapeHtml(r.linkedSem.startDate)}–${escapeHtml(r.linkedSem.endDate)}) — klik for at opdatere
                         </button>
-                      ` : `
+                      `
+                            : `
                         <button type="button" class="chip chip-btn btn-ap-sync-sem" style="margin:0;background:#eff6ff;border-color:#93c5fd;color:#1d4ed8;" data-cid="${escapeHtml(c.id)}">
                           🌱 + Opret Indholdsplan-skal fra disse datoer
                         </button>
                       `
-                    ) : ''}
+                        : ''
+                    }
 
-                    ${r.campusOverlaps.map(ov => `
+                    ${r.campusOverlaps
+                      .map(
+                        (ov) => `
                       <span class="chip" style="margin:0;font-size:.71rem;background:${ov.track === 'vies' ? '#fff7ed' : '#faf5ff'};color:${ov.track === 'vies' ? '#c2410c' : '#6b21a8'};">
                         ${ov.track === 'vies' ? '🟠 VIES' : '🟣 Kursus'} (${escapeHtml(formatDanishDate(ov.date))}): ${escapeHtml(ov.label)}
                       </span>
-                    `).join('')}
+                    `
+                      )
+                      .join('')}
                   </div>
                 </div>
 
-                ${isExp ? `
+                ${
+                  isExp
+                    ? `
                   <div class="ap-cc-expanded">
                     <div class="form-grid-3">
                       <label>Eventuel afbrydelse — første dag
@@ -495,10 +607,14 @@ export function renderAnnualPlanSubView(container, store, { onJumpToSheetsRange 
                       </label>
                     </div>
                   </div>
-                ` : ''}
+                `
+                    : ''
+                }
               </div>
             `;
-          }).join('')}
+                  })
+                  .join('')
+          }
         </div>
       </div>
 
@@ -518,14 +634,18 @@ export function renderAnnualPlanSubView(container, store, { onJumpToSheetsRange 
                 </tr>
               </thead>
               <tbody>
-                ${report.slksLengthRows.map(lr => `
+                ${report.slksLengthRows
+                  .map(
+                    (lr) => `
                   <tr>
                     <td><strong>${lr.wholeWeeks} ${lr.wholeWeeks === 1 ? 'hel uge' : 'hele uger'}</strong></td>
                     <td>${lr.coursesCount}</td>
                     <td>${lr.participants}</td>
                     <td>${lr.wholeWeeks},00</td>
                   </tr>
-                `).join('')}
+                `
+                  )
+                  .join('')}
                 <tr>
                   <td><strong>Afkortede uger på lange kurser (4–6 døgn)</strong></td>
                   <td>${report.slksShortenedOnLongCount}</td>
@@ -585,11 +705,18 @@ export function renderAnnualPlanSubView(container, store, { onJumpToSheetsRange 
   bindAnnualPlanEvents(container, store, activeYear, activePropId, report, { onJumpToSheetsRange });
 }
 
-function bindAnnualPlanEvents(container, store, activeYear, activePropId, report, { onJumpToSheetsRange } = {}) {
+function bindAnnualPlanEvents(
+  container,
+  store,
+  activeYear,
+  activePropId,
+  report,
+  { onJumpToSheetsRange = null } = {}
+) {
   const rerender = () => renderAnnualPlanSubView(container, store, { onJumpToSheetsRange });
 
   // Skift skoleår
-  container.querySelectorAll('[data-ap-focus-cid]').forEach(el => {
+  container.querySelectorAll('[data-ap-focus-cid]').forEach((el) => {
     el.addEventListener('click', () => {
       const cid = el.dataset.apFocusCid;
       const card = container.querySelector(`.ap-course-card[data-cid="${cid}"]`);
@@ -601,7 +728,7 @@ function bindAnnualPlanEvents(container, store, activeYear, activePropId, report
     });
   });
 
-  container.querySelectorAll('[data-ap-year]').forEach(btn => {
+  container.querySelectorAll('[data-ap-year]').forEach((btn) => {
     btn.addEventListener('click', () => {
       flushAllPendingSaves();
       apUiState.selectedYearId = btn.dataset.apYear;
@@ -616,14 +743,17 @@ function bindAnnualPlanEvents(container, store, activeYear, activePropId, report
     const raw = prompt('Start-år for nyt skoleår (fx 2028 for skoleåret 2028/2029):', String(lastStartYr));
     if (!raw) return;
     const yr = Number(raw);
-    if (!yr || yr < 2024 || yr > 2040) { showToast('Angiv et årstal mellem 2024 og 2040.'); return; }
+    if (!yr || yr < 2024 || yr > 2040) {
+      showToast('Angiv et årstal mellem 2024 og 2040.');
+      return;
+    }
     const created = await store.createAnnualPlanYear(yr);
     apUiState.selectedYearId = created.id;
     showToast(`📜 Oprettede ${created.label}!`);
   });
 
   // Skift mellem Gældende årsplan og Forslag
-  container.querySelectorAll('[data-ap-prop], [data-jump-prop]').forEach(el => {
+  container.querySelectorAll('[data-ap-prop], [data-jump-prop]').forEach((el) => {
     el.addEventListener('click', () => {
       const pid = (el.dataset.apProp ?? el.dataset.jumpProp) || null;
       apUiState.selectedProposalByYear[activeYear.id] = pid;
@@ -672,7 +802,12 @@ function bindAnnualPlanEvents(container, store, activeYear, activePropId, report
   container.querySelector('#btn-ap-activate-prop')?.addEventListener('click', async () => {
     if (!activePropId) return;
     const pName = report.activeProposal?.name || 'dette forslag';
-    if (!confirm(`Vil du gøre "${pName}" til den gældende årsplan for ${activeYear.id}?\n\n(Den hidtidige årsplan gemmes automatisk som et tidligere forslag, så intet går tabt).`)) return;
+    if (
+      !confirm(
+        `Vil du gøre "${pName}" til den gældende årsplan for ${activeYear.id}?\n\n(Den hidtidige årsplan gemmes automatisk som et tidligere forslag, så intet går tabt).`
+      )
+    )
+      return;
     apUiState.selectedProposalByYear[activeYear.id] = null;
     await store.activateAnnualPlanProposal(activeYear.id, activePropId);
     showToast(`✓ "${pName}" er nu den gældende årsplan for ${activeYear.id}!`);
@@ -687,20 +822,48 @@ function bindAnnualPlanEvents(container, store, activeYear, activePropId, report
   });
 
   // Tilføj nyt kursus i årsplanen
-  container.querySelectorAll('.btn-ap-add-course').forEach(btn => {
+  container.querySelectorAll('.btn-ap-add-course').forEach((btn) => {
     btn.addEventListener('click', async () => {
       const kind = btn.dataset.ctype;
       const endYr = (activeYear.endDate || '2027-07-31').slice(0, 4);
       const startYr = (activeYear.startDate || '2026-08-01').slice(0, 4);
       let payload = { courseType: 'short' };
       if (kind === 'long') {
-        payload = { courseType: 'long', title: `Langt højskolekursus (${activeYear.id})`, startDate: `${startYr}-08-09`, endDate: `${startYr}-12-19`, expectedStudents: 105 };
+        payload = {
+          courseType: 'long',
+          title: `Langt højskolekursus (${activeYear.id})`,
+          startDate: `${startYr}-08-09`,
+          endDate: `${startYr}-12-19`,
+          expectedStudents: 105
+        };
       } else if (kind === 'short_1w') {
-        payload = { courseType: 'short', title: 'Sommerkursus (1 hel uge)', startDate: `${endYr}-07-17`, endDate: `${endYr}-07-23`, expectedStudents: 45 };
+        payload = {
+          courseType: 'short',
+          title: 'Sommerkursus (1 hel uge)',
+          startDate: `${endYr}-07-17`,
+          endDate: `${endYr}-07-23`,
+          expectedStudents: 45
+        };
       } else if (kind === 'short_half') {
-        payload = { courseType: 'short', title: 'Kort højskolekursus (5 døgn · 0,65 uge)', startDate: `${startYr}-12-28`, endDate: `${endYr}-01-01`, expectedStudents: 50, priceBoardWeekly: 4395, priceDayWeekly: 3395 };
+        payload = {
+          courseType: 'short',
+          title: 'Kort højskolekursus (5 døgn · 0,65 uge)',
+          startDate: `${startYr}-12-28`,
+          endDate: `${endYr}-01-01`,
+          expectedStudents: 50,
+          priceBoardWeekly: 4395,
+          priceDayWeekly: 3395
+        };
       } else if (kind === 'commercial') {
-        payload = { courseType: 'commercial', title: 'Kursuscenter-arrangement / Udlejning', startDate: `${endYr}-07-31`, endDate: `${endYr}-07-31`, expectedStudents: 0, priceBoardWeekly: 0, priceDayWeekly: 0 };
+        payload = {
+          courseType: 'commercial',
+          title: 'Kursuscenter-arrangement / Udlejning',
+          startDate: `${endYr}-07-31`,
+          endDate: `${endYr}-07-31`,
+          expectedStudents: 0,
+          priceBoardWeekly: 0,
+          priceDayWeekly: 0
+        };
       }
       await store.addAnnualPlanCourse(activeYear.id, activePropId, payload);
       showToast('+ Kursus tilføjet til årsplanen');
@@ -708,27 +871,58 @@ function bindAnnualPlanEvents(container, store, activeYear, activePropId, report
   });
 
   // Redigering på de enkelte kursusrækker
-  container.querySelectorAll('.ap-course-card').forEach(card => {
+  container.querySelectorAll('.ap-course-card').forEach((card) => {
     const cid = card.dataset.cid;
-    const saveField = (updates, silent = false) => store.updateAnnualPlanCourse(activeYear.id, activePropId, cid, updates, silent);
+    const saveField = (updates, silent = false) =>
+      store.updateAnnualPlanCourse(activeYear.id, activePropId, cid, updates, silent);
 
-    card.querySelector('.ap-inp-title')?.addEventListener('change', e => saveField({ title: e.target.value.trim() }, false));
-    card.querySelector('.ap-inp-start')?.addEventListener('change', e => saveField({ startDate: e.target.value }, false));
-    card.querySelector('.ap-inp-end')?.addEventListener('change', e => saveField({ endDate: e.target.value }, false));
-    card.querySelector('.ap-inp-type')?.addEventListener('change', e => saveField({ courseType: e.target.value }, false));
-    card.querySelector('.ap-inp-students')?.addEventListener('change', e => saveField({ expectedStudents: Number(e.target.value || 0) }, false));
-    card.querySelector('.ap-inp-pboard')?.addEventListener('change', e => saveField({ priceBoardWeekly: Number(e.target.value || 0) }, true));
-    card.querySelector('.ap-inp-pday')?.addEventListener('change', e => saveField({ priceDayWeekly: Number(e.target.value || 0) }, true));
+    card
+      .querySelector('.ap-inp-title')
+      ?.addEventListener('change', (e) => saveField({ title: e.target.value.trim() }, false));
+    card
+      .querySelector('.ap-inp-start')
+      ?.addEventListener('change', (e) => saveField({ startDate: e.target.value }, false));
+    card
+      .querySelector('.ap-inp-end')
+      ?.addEventListener('change', (e) => saveField({ endDate: e.target.value }, false));
+    card
+      .querySelector('.ap-inp-type')
+      ?.addEventListener('change', (e) => saveField({ courseType: e.target.value }, false));
+    card
+      .querySelector('.ap-inp-students')
+      ?.addEventListener('change', (e) =>
+        saveField({ expectedStudents: Number(e.target.value || 0) }, false)
+      );
+    card
+      .querySelector('.ap-inp-pboard')
+      ?.addEventListener('change', (e) => saveField({ priceBoardWeekly: Number(e.target.value || 0) }, true));
+    card
+      .querySelector('.ap-inp-pday')
+      ?.addEventListener('change', (e) => saveField({ priceDayWeekly: Number(e.target.value || 0) }, true));
 
-    card.querySelector('.ap-inp-bstart')?.addEventListener('change', e => saveField({ breakStart: e.target.value }, false));
-    card.querySelector('.ap-inp-bend')?.addEventListener('change', e => saveField({ breakEnd: e.target.value }, false));
-    card.querySelector('.ap-inp-bnote')?.addEventListener('change', e => saveField({ breakNote: e.target.value.trim() }, false));
-    card.querySelector('.ap-inp-splitmode')?.addEventListener('change', e => saveField({ weekSplitMode: e.target.value }, false));
-    card.querySelector('.ap-inp-semid')?.addEventListener('change', e => saveField({ linkedSemesterId: e.target.value.trim().toUpperCase() }, false));
-    card.querySelector('.ap-inp-notes')?.addEventListener('change', e => saveField({ notes: e.target.value.trim() }, true));
+    card
+      .querySelector('.ap-inp-bstart')
+      ?.addEventListener('change', (e) => saveField({ breakStart: e.target.value }, false));
+    card
+      .querySelector('.ap-inp-bend')
+      ?.addEventListener('change', (e) => saveField({ breakEnd: e.target.value }, false));
+    card
+      .querySelector('.ap-inp-bnote')
+      ?.addEventListener('change', (e) => saveField({ breakNote: e.target.value.trim() }, false));
+    card
+      .querySelector('.ap-inp-splitmode')
+      ?.addEventListener('change', (e) => saveField({ weekSplitMode: e.target.value }, false));
+    card
+      .querySelector('.ap-inp-semid')
+      ?.addEventListener('change', (e) =>
+        saveField({ linkedSemesterId: e.target.value.trim().toUpperCase() }, false)
+      );
+    card
+      .querySelector('.ap-inp-notes')
+      ?.addEventListener('change', (e) => saveField({ notes: e.target.value.trim() }, true));
   });
 
-  container.querySelectorAll('.btn-ap-toggle-detail').forEach(btn => {
+  container.querySelectorAll('.btn-ap-toggle-detail').forEach((btn) => {
     btn.addEventListener('click', () => {
       const cid = btn.dataset.cid;
       if (apUiState.expandedCourseDetails.has(cid)) apUiState.expandedCourseDetails.delete(cid);
@@ -737,7 +931,7 @@ function bindAnnualPlanEvents(container, store, activeYear, activePropId, report
     });
   });
 
-  container.querySelectorAll('.btn-ap-del-course').forEach(btn => {
+  container.querySelectorAll('.btn-ap-del-course').forEach((btn) => {
     btn.addEventListener('click', async () => {
       if (!confirm('Fjern dette kursus fra årsplanen?')) return;
       await store.deleteAnnualPlanCourse(activeYear.id, activePropId, btn.dataset.cid);
@@ -746,7 +940,7 @@ function bindAnnualPlanEvents(container, store, activeYear, activePropId, report
   });
 
   // Se i Sheets-kalenderen
-  container.querySelectorAll('.btn-ap-see-in-cal').forEach(btn => {
+  container.querySelectorAll('.btn-ap-see-in-cal').forEach((btn) => {
     btn.addEventListener('click', () => {
       if (typeof onJumpToSheetsRange === 'function') {
         onJumpToSheetsRange(activeYear.startDate, activeYear.endDate, btn.dataset.start);
@@ -755,9 +949,30 @@ function bindAnnualPlanEvents(container, store, activeYear, activePropId, report
   });
 
   // Opret eller synkronisér Indholdsplan-semester fra langt kursus
-  container.querySelectorAll('.btn-ap-sync-sem').forEach(btn => {
+  container.querySelectorAll('.btn-ap-open-short-plan').forEach((btn) => {
     btn.addEventListener('click', async () => {
-      const res = await store.syncOrCreateSemesterFromAnnualCourse(activeYear.id, activePropId, btn.dataset.cid);
+      flushAllPendingSaves();
+      await store.syncShortCoursesWithAnnualPlan(activeYear.id);
+      window.dispatchEvent(
+        new CustomEvent('vih:navigate', {
+          detail: {
+            view: 'shortcourses',
+            sub: 'courses',
+            yearId: activeYear.id,
+            openShortAnnualCourse: /** @type {HTMLElement} */ (btn).dataset.cid
+          }
+        })
+      );
+    });
+  });
+
+  container.querySelectorAll('.btn-ap-sync-sem').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const res = await store.syncOrCreateSemesterFromAnnualCourse(
+        activeYear.id,
+        activePropId,
+        btn.dataset.cid
+      );
       if (!res) return;
       if (res.action === 'updated') {
         showToast(`✓ Opdaterede start- og slutdato på Indholdsplanen ${res.semId}!`);
@@ -771,51 +986,85 @@ function bindAnnualPlanEvents(container, store, activeYear, activePropId, report
   const metaForm = container.querySelector('#ap-meta-form');
   metaForm?.addEventListener('change', () => {
     const fd = new FormData(metaForm);
-    store.updateAnnualPlanMeta(activeYear.id, {
-      schoolName: fd.get('schoolName').trim() || 'Vejle Idrætshøjskole',
-      schoolCode: fd.get('schoolCode').trim() || '361303',
-      approvedDate: fd.get('approvedDate') || '',
-      amendmentNumber: Number(fd.get('amendmentNumber') || 0),
-      amendmentDate: fd.get('amendmentDate') || '',
-      principalName: fd.get('principalName').trim(),
-      boardChair: fd.get('boardChair').trim(),
-      notes: fd.get('notes').trim()
-    }, false);
+    store.updateAnnualPlanMeta(
+      activeYear.id,
+      {
+        schoolName: fdStr(fd, 'schoolName').trim() || 'Vejle Idrætshøjskole',
+        schoolCode: fdStr(fd, 'schoolCode').trim() || '361303',
+        approvedDate: fd.get('approvedDate') || '',
+        amendmentNumber: Number(fd.get('amendmentNumber') || 0),
+        amendmentDate: fd.get('amendmentDate') || '',
+        principalName: fdStr(fd, 'principalName').trim(),
+        boardChair: fdStr(fd, 'boardChair').trim(),
+        notes: fdStr(fd, 'notes').trim()
+      },
+      false
+    );
   });
 
   // Skyd kurser i Årskalenderen
   container.querySelector('#btn-ap-push-cal')?.addEventListener('click', async () => {
-    const label = activePropId ? `forslaget "${report.activeProposal?.name}"` : `årsplanen for ${activeYear.id}`;
-    if (!confirm(`Vil du skrive start-/slutdatoer og korte kurser fra ${label} ind på datoerne i Årskalenderen?`)) return;
+    const label = activePropId
+      ? `forslaget "${report.activeProposal?.name}"`
+      : `årsplanen for ${activeYear.id}`;
+    if (
+      !confirm(
+        `Vil du skrive start-/slutdatoer og korte kurser fra ${label} ind på datoerne i Årskalenderen?`
+      )
+    )
+      return;
     const cnt = await store.syncAnnualPlanToMasterCalendar(activeYear.id, activePropId);
     showToast(`⤵ Skrev ${cnt} kalenderdage ind i Årskalenderen!`);
   });
 
   // CSV Eksport
   container.querySelector('#btn-ap-export-csv')?.addEventListener('click', () => {
-    const esc = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const lines = [
-      ['Skoleår', 'Kategori', 'Takst', 'Kursustitel', 'Startdato', 'Slutdato', 'Netto døgn', 'Hele uger', 'Afkortede/korte 0,65-uger', 'Tilskudsuger', 'SLKS beskrivelse', 'Kostpris kr/uge', 'Dagpris kr/uge', 'Forv. elever', 'Est. årselever'].map(esc).join(',')
+      [
+        'Skoleår',
+        'Kategori',
+        'Takst',
+        'Kursustitel',
+        'Startdato',
+        'Slutdato',
+        'Netto døgn',
+        'Hele uger',
+        'Afkortede/korte 0,65-uger',
+        'Tilskudsuger',
+        'SLKS beskrivelse',
+        'Kostpris kr/uge',
+        'Dagpris kr/uge',
+        'Forv. elever',
+        'Est. årselever'
+      ]
+        .map(esc)
+        .join(',')
     ];
     for (const r of report.courseReports) {
-      const c = r.course, ev = r.eval;
-      lines.push([
-        activeYear.id,
-        ev.typeMeta.label,
-        ev.typeMeta.takstLabel,
-        c.title,
-        c.startDate,
-        c.endDate,
-        ev.netDays,
-        ev.wholeWeeks,
-        ev.shortenedWeeks,
-        fmtDec(ev.subsidyWeeks),
-        ev.slksDurationText,
-        c.priceBoardWeekly,
-        c.priceDayWeekly,
-        ev.expectedStudents,
-        fmtDec(ev.estimatedYearStudents, 2)
-      ].map(esc).join(','));
+      const c = r.course,
+        ev = r.eval;
+      lines.push(
+        [
+          activeYear.id,
+          ev.typeMeta.label,
+          ev.typeMeta.takstLabel,
+          c.title,
+          c.startDate,
+          c.endDate,
+          ev.netDays,
+          ev.wholeWeeks,
+          ev.shortenedWeeks,
+          fmtDec(ev.subsidyWeeks),
+          ev.slksDurationText,
+          c.priceBoardWeekly,
+          c.priceDayWeekly,
+          ev.expectedStudents,
+          fmtDec(ev.estimatedYearStudents, 2)
+        ]
+          .map(esc)
+          .join(',')
+      );
     }
     const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
@@ -835,11 +1084,14 @@ function bindAnnualPlanEvents(container, store, activeYear, activePropId, report
 
 function openOfficialAnnualPlanPrintWindow(activeYear, report) {
   const w = window.open('', '_blank', 'width=1080,height=880');
-  if (!w) { showToast('Tillad pop-up vinduer i browseren for at udskrive årsplanen.'); return; }
+  if (!w) {
+    showToast('Tillad pop-up vinduer i browseren for at udskrive årsplanen.');
+    return;
+  }
 
-  const longRows = report.courseReports.filter(r => r.eval.courseType === 'long');
-  const medRows = report.courseReports.filter(r => r.eval.courseType === 'medium');
-  const shortRows = report.courseReports.filter(r => r.eval.courseType === 'short');
+  const longRows = report.courseReports.filter((r) => r.eval.courseType === 'long');
+  const medRows = report.courseReports.filter((r) => r.eval.courseType === 'medium');
+  const shortRows = report.courseReports.filter((r) => r.eval.courseType === 'short');
   const isAmendment = Number(activeYear.amendmentNumber || 0) > 0;
   const draftBanner = report.activeProposal
     ? `<div style="background:#fef3c7;border:1px solid #f59e0b;padding:6px 10px;border-radius:6px;margin-bottom:10px;font-weight:700;color:#92400e;">UDKAST / SCENARIE: ${escapeHtml(report.activeProposal.name)}</div>`
@@ -847,7 +1099,10 @@ function openOfficialAnnualPlanPrintWindow(activeYear, report) {
 
   const renderSectionTable = (rows, sectionTitle) => `
     <h3>${escapeHtml(sectionTitle)}</h3>
-    ${rows.length === 0 ? `<p class="muted">Ingen planlagte kurser i denne kategori i skoleåret ${escapeHtml(activeYear.id)}.</p>` : `
+    ${
+      rows.length === 0
+        ? `<p class="muted">Ingen planlagte kurser i denne kategori i skoleåret ${escapeHtml(activeYear.id)}.</p>`
+        : `
       <table>
         <thead>
           <tr>
@@ -859,9 +1114,11 @@ function openOfficialAnnualPlanPrintWindow(activeYear, report) {
           </tr>
         </thead>
         <tbody>
-          ${rows.map(r => {
-            const c = r.course, ev = r.eval;
-            return `
+          ${rows
+            .map((r) => {
+              const c = r.course,
+                ev = r.eval;
+              return `
               <tr>
                 <td><strong>${escapeHtml(c.title)}</strong></td>
                 <td>Start: ${escapeHtml(c.startDate)}<br/>Slut: ${escapeHtml(c.endDate)}</td>
@@ -870,10 +1127,12 @@ function openOfficialAnnualPlanPrintWindow(activeYear, report) {
                 <td>Kost: ${Number(c.priceBoardWeekly || 0).toLocaleString('da-DK')} kr.<br/>Dag: ${Number(c.priceDayWeekly || 0).toLocaleString('da-DK')} kr.</td>
               </tr>
             `;
-          }).join('')}
+            })
+            .join('')}
         </tbody>
       </table>
-    `}
+    `
+    }
   `;
 
   w.document.write(`<!doctype html><html lang="da"><head><meta charset="UTF-8" />
@@ -916,10 +1175,14 @@ function openOfficialAnnualPlanPrintWindow(activeYear, report) {
       <div class="meta-grid">
         <div><strong>Skolens vedtægtsgodkendte navn:</strong> ${escapeHtml(activeYear.schoolName || 'Vejle Idrætshøjskole')}</div>
         <div><strong>Godkendt af bestyrelsen den:</strong> ${activeYear.approvedDate ? escapeHtml(activeYear.approvedDate) : '________________'}</div>
-        ${isAmendment ? `
+        ${
+          isAmendment
+            ? `
           <div><strong>Dette skoleårs ændringsskema nummer:</strong> ${activeYear.amendmentNumber}</div>
           <div><strong>Dato for ændring:</strong> ${escapeHtml(activeYear.amendmentDate || '')}</div>
-        ` : ''}
+        `
+            : ''
+        }
         <div><strong>§ 9 stk. 5 kursusaktivitet (≥ 4 uger):</strong> ${fmtDec(report.qualifyingActivityWeeks)} aktive uger (Krav: min. 20 uger)</div>
         <div><strong>Samlede tilskudsuger (lange kurser):</strong> ${report.longWholeWeeks} hele + ${report.longShortWeeks} afkortet (${fmtDec(report.longSubsidyWeeks)} u.)</div>
       </div>

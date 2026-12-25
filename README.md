@@ -1,4 +1,4 @@
-# VIH Indholdsplan, Ugeskema, Årskalender & SLKS Årsplan (v32)
+# VIH Indholdsplan, Ugeskema, Årskalender & SLKS Årsplan (v4.25)
 
 Samlet planlægnings- og dokumentationsplatform for **Vejle Idrætshøjskole** (samt tværgående kalenderspor for **VIES** og **Kursuscentret**).
 

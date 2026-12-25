@@ -7,21 +7,43 @@
  */
 
 import {
-  generateLessonsForOffering,
   analyzeOfferingSchedule,
-  isLessonEffectivelyCancelled,
-  formatDanishDate
-} from '../services/calendar-engine.js';
+  formatDanishDate,
+  generateLessonsForOffering,
+  isLessonEffectivelyCancelled
+} from '../domain/calendar-engine.js';
 import { escapeHtml, showToast } from './utils.js';
 
 const DANISH_MONTHS = {
-  jan: 1, januar: 1, feb: 2, februar: 2, mar: 3, marts: 3, apr: 4, april: 4,
-  maj: 5, jun: 6, juni: 6, jul: 7, juli: 7, aug: 8, august: 8,
-  sep: 9, september: 9, okt: 10, oktober: 10, nov: 11, november: 11, dec: 12, december: 12
+  jan: 1,
+  januar: 1,
+  feb: 2,
+  februar: 2,
+  mar: 3,
+  marts: 3,
+  apr: 4,
+  april: 4,
+  maj: 5,
+  jun: 6,
+  juni: 6,
+  jul: 7,
+  juli: 7,
+  aug: 8,
+  august: 8,
+  sep: 9,
+  september: 9,
+  okt: 10,
+  oktober: 10,
+  nov: 11,
+  november: 11,
+  dec: 12,
+  december: 12
 };
 
 function quoteCell(val, sep = '\t') {
-  const s = String(val ?? '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  const s = String(val ?? '')
+    .replace(/\r\n/g, '\n')
+    .replace(/\r/g, '\n');
   if (s.includes(sep) || s.includes('\n') || s.includes('"')) {
     return `"${s.replace(/"/g, '""')}"`;
   }
@@ -36,12 +58,19 @@ function statusToLabel(les, isAutoCancelled = false) {
 }
 
 function parseStatusCell(raw) {
-  const low = String(raw || '').toLowerCase().trim();
+  const low = String(raw || '')
+    .toLowerCase()
+    .trim();
   if (!low) return { status: 'ide', cancelled: false };
   if (low.includes('aflys') || low === 'cancelled' || low.startsWith('🚫')) {
     return { status: 'ide', cancelled: true };
   }
-  if (low.includes('bekræft') || low.includes('bekraeft') || low.includes('godkend') || low.startsWith('✅')) {
+  if (
+    low.includes('bekræft') ||
+    low.includes('bekraeft') ||
+    low.includes('godkend') ||
+    low.startsWith('✅')
+  ) {
     return { status: 'bekraeftet', cancelled: false };
   }
   if (low.includes('forespurg') || low.includes('afvent') || low.startsWith('📩')) {
@@ -53,8 +82,10 @@ function parseStatusCell(raw) {
 /**
  * RFC-4180 kompatibel tabel-splitter der bevarer linjeskift inde i "..."-citerede Excel/Sheets-celler!
  */
-export function splitDelimitedTable(rawText, delimiter) {
-  const text = String(rawText || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+function splitDelimitedTable(rawText, delimiter) {
+  const text = String(rawText || '')
+    .replace(/\r\n/g, '\n')
+    .replace(/\r/g, '\n');
   const rows = [];
   let row = [];
   let field = '';
@@ -81,7 +112,7 @@ export function splitDelimitedTable(rawText, delimiter) {
         field = '';
       } else if (ch === '\n') {
         row.push(field.trim());
-        if (row.some(c => c !== '')) rows.push(row);
+        if (row.some((c) => c !== '')) rows.push(row);
         row = [];
         field = '';
       } else {
@@ -90,7 +121,7 @@ export function splitDelimitedTable(rawText, delimiter) {
     }
   }
   row.push(field.trim());
-  if (row.some(c => c !== '')) rows.push(row);
+  if (row.some((c) => c !== '')) rows.push(row);
   return rows;
 }
 
@@ -99,15 +130,15 @@ function detectAndSplitRows(rawText) {
   if (!trimmed) return [];
 
   // 1) Markdown-tabel (| Dato | Emne | ...)
-  const lines = trimmed.split(/\r?\n/).filter(l => l.trim());
-  const pipeLines = lines.filter(l => l.includes('|'));
+  const lines = trimmed.split(/\r?\n/).filter((l) => l.trim());
+  const pipeLines = lines.filter((l) => l.includes('|'));
   if (pipeLines.length >= Math.max(1, Math.floor(lines.length * 0.7)) && !trimmed.includes('\t')) {
     const mdRows = [];
     for (const ln of lines) {
       const clean = ln.trim().replace(/^\|/, '').replace(/\|$/, '');
-      const cells = clean.split('|').map(c => c.trim());
+      const cells = clean.split('|').map((c) => c.trim());
       // Spring markdown-separatorrække over (--- | ---)
-      if (cells.every(c => /^:?-{2,}:?$/.test(c) || c === '')) continue;
+      if (cells.every((c) => /^:?-{2,}:?$/.test(c) || c === '')) continue;
       if (cells.some(Boolean)) mdRows.push(cells);
     }
     return mdRows;
@@ -137,7 +168,7 @@ function detectAndSplitRows(rawText) {
 /**
  * Parser danske og ISO datoformater til YYYY-MM-DD (eller 'BENCH' hvis Bænk).
  */
-export function parseFlexibleDateCell(raw, defaultYear = 2027) {
+function parseFlexibleDateCell(raw, defaultYear = 2027) {
   const s = String(raw || '').trim();
   if (!s) return null;
   const low = s.toLowerCase();
@@ -179,25 +210,25 @@ export function parseFlexibleDateCell(raw, defaultYear = 2027) {
   return null;
 }
 
-export function buildLessonsDelimitedString(sem, offering, allTeachers, {
-  delimiter = '\t',
-  includeBench = true,
-  includeCancelled = true,
-  showSongs = false
-} = {}) {
-  const tMap = new Map((allTeachers || []).map(t => [t.id, t]));
+function buildLessonsDelimitedString(
+  sem,
+  offering,
+  allTeachers,
+  { delimiter = '\t', includeBench = true, includeCancelled = true, showSongs = false } = {}
+) {
+  const tMap = new Map((allTeachers || []).map((t) => [t.id, t]));
   const activeLessons = (offering.lessons || [])
-    .filter(l => !l.archived && !l.benched)
+    .filter((l) => !l.archived && !l.benched)
     .sort((a, b) => (a.date || '').localeCompare(b.date || '') || (a.time || '').localeCompare(b.time || ''));
-  const benchedLessons = (offering.lessons || []).filter(l => !l.archived && l.benched);
+  const benchedLessons = (offering.lessons || []).filter((l) => !l.archived && l.benched);
 
-  const periodObj = (sem.periods || []).find(p => p.id === offering.periodId);
+  const periodObj = (sem.periods || []).find((p) => p.id === offering.periodId);
   const { lessonAlerts } = analyzeOfferingSchedule(sem, offering, activeLessons, periodObj);
 
   const headers = ['Dato', 'Tid', 'Lærere', 'Emne', 'Beskrivelse', 'UBAK %', 'Status'];
   if (showSongs) headers.push('Sange');
 
-  const lines = [headers.map(h => quoteCell(h, delimiter)).join(delimiter)];
+  const lines = [headers.map((h) => quoteCell(h, delimiter)).join(delimiter)];
 
   for (const l of activeLessons) {
     const al = lessonAlerts.get(l.id);
@@ -205,8 +236,11 @@ export function buildLessonsDelimitedString(sem, offering, allTeachers, {
     const isCanc = Boolean(l.cancelled || isAutoCanc);
     if (isCanc && !includeCancelled) continue;
 
-    const tArr = Array.isArray(l.teachers) ? l.teachers : (l.teacher ? [l.teacher] : []);
-    const inits = tArr.map(v => tMap.get(v)?.initials || v).filter(Boolean).join('+');
+    const tArr = Array.isArray(l.teachers) ? l.teachers : l.teacher ? [l.teacher] : [];
+    const inits = tArr
+      .map((v) => tMap.get(v)?.initials || v)
+      .filter(Boolean)
+      .join('+');
 
     const row = [
       l.date || '',
@@ -218,7 +252,7 @@ export function buildLessonsDelimitedString(sem, offering, allTeachers, {
       statusToLabel(l, isAutoCanc)
     ];
     if (showSongs) row.push(l.songs || '');
-    lines.push(row.map(c => quoteCell(c, delimiter)).join(delimiter));
+    lines.push(row.map((c) => quoteCell(c, delimiter)).join(delimiter));
   }
 
   if (includeBench) {
@@ -233,7 +267,7 @@ export function buildLessonsDelimitedString(sem, offering, allTeachers, {
         statusToLabel(bl, false)
       ];
       if (showSongs) row.push(bl.songs || '');
-      lines.push(row.map(c => quoteCell(c, delimiter)).join(delimiter));
+      lines.push(row.map((c) => quoteCell(c, delimiter)).join(delimiter));
     }
   }
 
@@ -243,9 +277,12 @@ export function buildLessonsDelimitedString(sem, offering, allTeachers, {
 function resolveTeacherCell(rawInits, allTeachers, fallbackTeachers = []) {
   const s = String(rawInits || '').trim();
   if (!s) return fallbackTeachers.length ? [fallbackTeachers[0]] : [];
-  const byInit = new Map((allTeachers || []).map(t => [(t.initials || '').toUpperCase(), t.id]));
-  const byEmail = new Map((allTeachers || []).map(t => [t.id.toLowerCase(), t.id]));
-  const tokens = s.split(/[+,/&;\s]+/).map(x => x.trim()).filter(Boolean);
+  const byInit = new Map((allTeachers || []).map((t) => [(t.initials || '').toUpperCase(), t.id]));
+  const byEmail = new Map((allTeachers || []).map((t) => [t.id.toLowerCase(), t.id]));
+  const tokens = s
+    .split(/[+,/&;\s]+/)
+    .map((x) => x.trim())
+    .filter(Boolean);
   const out = [];
   for (const tok of tokens) {
     if (byEmail.has(tok.toLowerCase())) out.push(byEmail.get(tok.toLowerCase()));
@@ -258,29 +295,70 @@ function resolveTeacherCell(rawInits, allTeachers, fallbackTeachers = []) {
 /**
  * Parser indsat tabel-tekst til strukturerede lektionsrækker og vurderer om tabellen er dato-baseret eller rækkefølge-baseret.
  */
-export function parsePastedLessonsTable(rawText, sem, offering, allTeachers) {
+function parsePastedLessonsTable(rawText, sem, offering, allTeachers) {
   const rows = detectAndSplitRows(rawText);
   if (rows.length === 0) {
     return { rows: [], hasDates: false, summary: 'Indsæt en tabel herover for at se forhåndsvisning.' };
   }
 
   const defaultYear = Number(String(sem.startDate || '2027-01-06').slice(0, 4)) || 2027;
-  const firstRow = rows[0].map(c => c.toLowerCase().trim());
+  const firstRow = rows[0].map((c) => c.toLowerCase().trim());
 
   // Tjek om række 0 er en kolonneoverskrift
-  const headerKeywords = ['dato', 'date', 'tid', 'time', 'kl.', 'lærer', 'underviser', 'initial', 'emne', 'titel', 'tema', 'beskrivelse', 'indhold', 'noter', 'ubak', 'status', 'sang'];
+  const headerKeywords = [
+    'dato',
+    'date',
+    'tid',
+    'time',
+    'kl.',
+    'lærer',
+    'underviser',
+    'initial',
+    'emne',
+    'titel',
+    'tema',
+    'beskrivelse',
+    'indhold',
+    'noter',
+    'ubak',
+    'status',
+    'sang'
+  ];
   const firstRowDate = parseFlexibleDateCell(rows[0][0], defaultYear);
-  const hasHeader = !firstRowDate && firstRow.some(cell => headerKeywords.some(kw => cell === kw || cell.startsWith(kw)));
+  const hasHeader =
+    !firstRowDate && firstRow.some((cell) => headerKeywords.some((kw) => cell === kw || cell.startsWith(kw)));
 
-  let colMap = { date: -1, time: -1, teachers: -1, title: -1, content: -1, ubak: -1, status: -1, songs: -1 };
+  const colMap = {
+    date: -1,
+    time: -1,
+    teachers: -1,
+    title: -1,
+    content: -1,
+    ubak: -1,
+    status: -1,
+    songs: -1
+  };
 
   if (hasHeader) {
     firstRow.forEach((h, idx) => {
       if (colMap.date === -1 && (h.includes('dato') || h === 'date' || h === 'dag')) colMap.date = idx;
-      else if (colMap.time === -1 && (h.includes('tid') || h === 'time' || h.startsWith('kl'))) colMap.time = idx;
-      else if (colMap.teachers === -1 && (h.includes('lærer') || h.includes('underviser') || h.includes('init'))) colMap.teachers = idx;
-      else if (colMap.title === -1 && (h.includes('emne') || h.includes('titel') || h.includes('tema') || h === 'overskrift')) colMap.title = idx;
-      else if (colMap.content === -1 && (h.includes('beskriv') || h.includes('indhold') || h.includes('note') || h.includes('øvels'))) colMap.content = idx;
+      else if (colMap.time === -1 && (h.includes('tid') || h === 'time' || h.startsWith('kl')))
+        colMap.time = idx;
+      else if (
+        colMap.teachers === -1 &&
+        (h.includes('lærer') || h.includes('underviser') || h.includes('init'))
+      )
+        colMap.teachers = idx;
+      else if (
+        colMap.title === -1 &&
+        (h.includes('emne') || h.includes('titel') || h.includes('tema') || h === 'overskrift')
+      )
+        colMap.title = idx;
+      else if (
+        colMap.content === -1 &&
+        (h.includes('beskriv') || h.includes('indhold') || h.includes('note') || h.includes('øvels'))
+      )
+        colMap.content = idx;
       else if (colMap.ubak === -1 && h.includes('ubak')) colMap.ubak = idx;
       else if (colMap.status === -1 && h.includes('status')) colMap.status = idx;
       else if (colMap.songs === -1 && (h.includes('sang') || h.includes('hsb'))) colMap.songs = idx;
@@ -339,15 +417,19 @@ export function parsePastedLessonsTable(rawText, sem, offering, allTeachers) {
 
     // Hvis titel-cellen har flere linjer og beskrivelse er tom, brug linje 1 som emne og resten som beskrivelse
     if (title.includes('\n') && !content) {
-      const parts = title.split('\n').map(x => x.trim()).filter(Boolean);
+      const parts = title
+        .split('\n')
+        .map((x) => x.trim())
+        .filter(Boolean);
       title = parts[0] || '';
       content = parts.slice(1).join('\n');
     }
 
     const rawUbak = getC(colMap.ubak).replace('%', '').replace(',', '.').trim();
-    const ubakNum = rawUbak !== '' && !Number.isNaN(Number(rawUbak))
-      ? Math.max(0, Math.min(100, Math.round(Number(rawUbak))))
-      : (offering.ubakPct ?? 20);
+    const ubakNum =
+      rawUbak !== '' && !Number.isNaN(Number(rawUbak))
+        ? Math.max(0, Math.min(100, Math.round(Number(rawUbak))))
+        : (offering.ubakPct ?? 20);
 
     const stInfo = parseStatusCell(getC(colMap.status));
     const songs = getC(colMap.songs);
@@ -383,18 +465,22 @@ export function parsePastedLessonsTable(rawText, sem, offering, allTeachers) {
  * Bygger den nye lessons-liste ud fra de parsede rækker + valgt import-tilstand ('merge' | 'empty_only' | 'replace'),
  * og returnerer både `nextLessons` og en forhåndsvisnings-rapport til UI'et!
  */
-export function simulateTableImport(parsedResult, sem, offering, mode = 'merge') {
+function simulateTableImport(parsedResult, sem, offering, mode = 'merge') {
   const { rows, hasDates } = parsedResult;
   if (!rows || rows.length === 0) {
-    return { nextLessons: offering.lessons || [], previewRows: [], stats: { updated: 0, created: 0, benched: 0, skipped: 0 } };
+    return {
+      nextLessons: offering.lessons || [],
+      previewRows: [],
+      stats: { updated: 0, created: 0, benched: 0, skipped: 0 }
+    };
   }
 
-  let baseLessons = JSON.parse(JSON.stringify(offering.lessons || []));
-  const archived = baseLessons.filter(l => l.archived);
+  const baseLessons = JSON.parse(JSON.stringify(offering.lessons || []));
+  const archived = baseLessons.filter((l) => l.archived);
   let active = baseLessons
-    .filter(l => !l.archived && !l.benched)
+    .filter((l) => !l.archived && !l.benched)
     .sort((a, b) => (a.date || '').localeCompare(b.date || '') || (a.time || '').localeCompare(b.time || ''));
-  let benched = baseLessons.filter(l => !l.archived && l.benched);
+  const benched = baseLessons.filter((l) => !l.archived && l.benched);
 
   // Auto-generér skemadatoer hvis faget endnu har 0 datoer og vi fletter ind
   if (active.length === 0 && (mode !== 'replace' || !hasDates)) {
@@ -402,9 +488,9 @@ export function simulateTableImport(parsedResult, sem, offering, mode = 'merge')
     active = gen;
   }
 
-  const periodObj = (sem.periods || []).find(p => p.id === offering.periodId);
+  const periodObj = (sem.periods || []).find((p) => p.id === offering.periodId);
   const { lessonAlerts } = analyzeOfferingSchedule(sem, offering, active, periodObj);
-  const isSlotEmpty = (l) => !((l.title || '').trim()) && !((l.content || '').trim());
+  const isSlotEmpty = (l) => !(l.title || '').trim() && !(l.content || '').trim();
 
   const stats = { updated: 0, created: 0, benched: 0, skipped: 0 };
   const previewRows = [];
@@ -416,9 +502,17 @@ export function simulateTableImport(parsedResult, sem, offering, mode = 'merge')
       if (r.parsedDate === 'BENCH' || !r.parsedDate) {
         replacedBench.push({
           id: `bench-imp-${Date.now()}-${i}`,
-          date: '', time: '', teacher: '', teachers: [],
-          title: r.title || 'Uden titel', content: r.content || '', songs: r.songs || '',
-          ubakPct: r.ubakPct, status: r.status, benched: true, archived: false
+          date: '',
+          time: '',
+          teacher: '',
+          teachers: [],
+          title: r.title || 'Uden titel',
+          content: r.content || '',
+          songs: r.songs || '',
+          ubakPct: r.ubakPct,
+          status: r.status,
+          benched: true,
+          archived: false
         });
         stats.benched++;
         previewRows.push({ when: '🪑 Bænk', title: r.title, action: 'Ny på Bænken', badge: 'badge-info' });
@@ -440,7 +534,12 @@ export function simulateTableImport(parsedResult, sem, offering, mode = 'merge')
           archived: false
         });
         stats.created++;
-        previewRows.push({ when: `${formatDanishDate(r.parsedDate)} ${r.time || ''}`.trim(), title: r.title || '(Tom dato)', action: 'Sættes i ny plan', badge: 'badge-ok' });
+        previewRows.push({
+          when: `${formatDanishDate(r.parsedDate)} ${r.time || ''}`.trim(),
+          title: r.title || '(Tom dato)',
+          action: 'Sættes i ny plan',
+          badge: 'badge-ok'
+        });
       }
     });
     return {
@@ -459,7 +558,9 @@ export function simulateTableImport(parsedResult, sem, offering, mode = 'merge')
       if (r.parsedDate === 'BENCH' || !r.parsedDate) {
         if (!r.title && !r.content) return;
         // Undgå duplikat på bænken hvis samme titel allerede ligger der
-        const dupIdx = newBenched.findIndex(b => (b.title || '').toLowerCase().trim() === (r.title || '').toLowerCase().trim());
+        const dupIdx = newBenched.findIndex(
+          (b) => (b.title || '').toLowerCase().trim() === (r.title || '').toLowerCase().trim()
+        );
         if (dupIdx !== -1) {
           if (mode !== 'empty_only') {
             newBenched[dupIdx] = {
@@ -469,34 +570,59 @@ export function simulateTableImport(parsedResult, sem, offering, mode = 'merge')
               ...(r.hasExplicitSongs ? { songs: r.songs } : {})
             };
             stats.updated++;
-            previewRows.push({ when: '🪑 Bænk', title: r.title, action: 'Opdaterer bænk-emne', badge: 'badge-info' });
+            previewRows.push({
+              when: '🪑 Bænk',
+              title: r.title,
+              action: 'Opdaterer bænk-emne',
+              badge: 'badge-info'
+            });
           } else {
             stats.skipped++;
           }
         } else {
           newBenched.push({
             id: `bench-imp-${Date.now()}-${i}`,
-            date: '', time: '', teacher: '', teachers: [],
-            title: r.title, content: r.content, songs: r.songs || '',
-            ubakPct: r.ubakPct, status: r.status, benched: true, archived: false
+            date: '',
+            time: '',
+            teacher: '',
+            teachers: [],
+            title: r.title,
+            content: r.content,
+            songs: r.songs || '',
+            ubakPct: r.ubakPct,
+            status: r.status,
+            benched: true,
+            archived: false
           });
           stats.benched++;
-          previewRows.push({ when: '🪑 Bænk', title: r.title, action: 'Tilføjes på Bænken', badge: 'badge-info' });
+          previewRows.push({
+            when: '🪑 Bænk',
+            title: r.title,
+            action: 'Tilføjes på Bænken',
+            badge: 'badge-info'
+          });
         }
         return;
       }
 
       // Find eksisterende dato-slot
-      let match = active.find(l => !usedIds.has(l.id) && l.date === r.parsedDate && (!r.time || l.time === r.time));
+      let match = active.find(
+        (l) => !usedIds.has(l.id) && l.date === r.parsedDate && (!r.time || l.time === r.time)
+      );
       if (!match) {
-        match = active.find(l => !usedIds.has(l.id) && l.date === r.parsedDate);
+        match = active.find((l) => !usedIds.has(l.id) && l.date === r.parsedDate);
       }
 
       if (match) {
         usedIds.add(match.id);
         if (mode === 'empty_only' && !isSlotEmpty(match)) {
           stats.skipped++;
-          previewRows.push({ when: formatDanishDate(match.date), title: r.title, action: `Springer over (har "${match.title}")`, badge: 'badge-neutral' });
+          previewRows.push({
+            when: formatDanishDate(match.date),
+            title: r.title,
+            action: `Springer over (har "${match.title}")`,
+            badge: 'badge-neutral'
+          });
           return;
         }
         match.title = r.title;
@@ -513,7 +639,12 @@ export function simulateTableImport(parsedResult, sem, offering, mode = 'merge')
         }
         if (r.hasExplicitSongs) match.songs = r.songs;
         stats.updated++;
-        previewRows.push({ when: `${formatDanishDate(match.date)} (${match.time})`, title: r.title || '(Rydder emne)', action: 'Opdaterer dato', badge: 'badge-ok' });
+        previewRows.push({
+          when: `${formatDanishDate(match.date)} (${match.time})`,
+          title: r.title || '(Rydder emne)',
+          action: 'Opdaterer dato',
+          badge: 'badge-ok'
+        });
       } else {
         const defT = r.teachers;
         active.push({
@@ -532,11 +663,18 @@ export function simulateTableImport(parsedResult, sem, offering, mode = 'merge')
           archived: false
         });
         stats.created++;
-        previewRows.push({ when: `${formatDanishDate(r.parsedDate)} (${r.time || '10:20-11:50'})`, title: r.title, action: 'Opretter ny dato', badge: 'badge-warn' });
+        previewRows.push({
+          when: `${formatDanishDate(r.parsedDate)} (${r.time || '10:20-11:50'})`,
+          title: r.title,
+          action: 'Opretter ny dato',
+          badge: 'badge-warn'
+        });
       }
     });
 
-    active.sort((a, b) => (a.date || '').localeCompare(b.date || '') || (a.time || '').localeCompare(b.time || ''));
+    active.sort(
+      (a, b) => (a.date || '').localeCompare(b.date || '') || (a.time || '').localeCompare(b.time || '')
+    );
     return {
       nextLessons: [...active, ...newBenched, ...archived],
       previewRows,
@@ -545,7 +683,7 @@ export function simulateTableImport(parsedResult, sem, offering, mode = 'merge')
   }
 
   // Rækkefølge-baseret import (tabellen havde ingen datoer — kun Emne | Beskrivelse | UBAK)
-  const nonCancelled = active.filter(l => !isLessonEffectivelyCancelled(l, lessonAlerts.get(l.id)));
+  const nonCancelled = active.filter((l) => !isLessonEffectivelyCancelled(l, lessonAlerts.get(l.id)));
   const targetPool = mode === 'empty_only' ? nonCancelled.filter(isSlotEmpty) : nonCancelled;
   const newBenched = [...benched];
 
@@ -557,16 +695,34 @@ export function simulateTableImport(parsedResult, sem, offering, mode = 'merge')
       if (r.hasExplicitUbak) slot.ubakPct = r.ubakPct;
       if (r.hasExplicitSongs) slot.songs = r.songs;
       stats.updated++;
-      previewRows.push({ when: `#${idx + 1} · ${formatDanishDate(slot.date)}`, title: r.title, action: 'Sættes på aktiv dato', badge: 'badge-ok' });
+      previewRows.push({
+        when: `#${idx + 1} · ${formatDanishDate(slot.date)}`,
+        title: r.title,
+        action: 'Sættes på aktiv dato',
+        badge: 'badge-ok'
+      });
     } else {
       newBenched.push({
         id: `bench-imp-${Date.now()}-${idx}`,
-        date: '', time: '', teacher: '', teachers: [],
-        title: r.title, content: r.content, songs: r.songs || '',
-        ubakPct: r.ubakPct, status: 'ide', benched: true, archived: false
+        date: '',
+        time: '',
+        teacher: '',
+        teachers: [],
+        title: r.title,
+        content: r.content,
+        songs: r.songs || '',
+        ubakPct: r.ubakPct,
+        status: 'ide',
+        benched: true,
+        archived: false
       });
       stats.benched++;
-      previewRows.push({ when: '🪑 Bænk (overskud)', title: r.title, action: 'Lægges på Bænken', badge: 'badge-info' });
+      previewRows.push({
+        when: '🪑 Bænk (overskud)',
+        title: r.title,
+        action: 'Lægges på Bænken',
+        badge: 'badge-info'
+      });
     }
   });
 
@@ -680,13 +836,18 @@ export function bindTableIoModal(container, store, sem, getFreshOffering, showSo
         </div>
       </div>
       <div class="tio-preview-list">
-        ${sim.previewRows.slice(0, 18).map(pr => `
+        ${sim.previewRows
+          .slice(0, 18)
+          .map(
+            (pr) => `
           <div class="tio-prev-row">
             <span class="tio-prev-when">${escapeHtml(pr.when)}</span>
             <strong class="tio-prev-title">${escapeHtml(pr.title || '(Tom)')}</strong>
             <span class="badge ${pr.badge}">${escapeHtml(pr.action)}</span>
           </div>
-        `).join('')}
+        `
+          )
+          .join('')}
         ${sim.previewRows.length > 18 ? `<div class="small muted" style="padding:.25rem .4rem;">... og ${sim.previewRows.length - 18} rækker mere</div>` : ''}
       </div>
     `;
@@ -728,12 +889,14 @@ export function bindTableIoModal(container, store, sem, getFreshOffering, showSo
   modal.querySelector('#btn-tio-download-csv')?.addEventListener('click', () => {
     flushAllPendingSaves();
     const off = getFreshOffering();
-    const csv = '\uFEFF' + buildLessonsDelimitedString(sem, off, store.state.teachers, {
-      delimiter: ';',
-      includeBench: incBenchChk.checked,
-      includeCancelled: incCancChk.checked,
-      showSongs
-    });
+    const csv =
+      '\uFEFF' +
+      buildLessonsDelimitedString(sem, off, store.state.teachers, {
+        delimiter: ';',
+        includeBench: incBenchChk.checked,
+        includeCancelled: incCancChk.checked,
+        showSongs
+      });
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');

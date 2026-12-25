@@ -1,7 +1,9 @@
-import { songbookService } from '../services/songbook-service.js';
+import { songbookService } from '../data/songbook-service.js';
+import { syncEngine } from '../data/sync-engine.js';
+import { auditGoLiveReadiness } from '../domain/semester-integrity.js';
 import { bindPaletteEditorLogic } from './palette-editor.js';
-import { sanitizeSvgMarkup } from '../services/sanitizer.js';
-import { escapeHtml, showToast } from './utils.js';
+import { sanitizeSvgMarkup } from './sanitizer.js';
+import { escapeHtml, fdStr, showToast } from './utils.js';
 
 let songSearchQuery = '';
 
@@ -11,14 +13,23 @@ export function renderSettingsView(container, store) {
   const activeBook = songbookService.getActiveBook();
   const hsbSongs = activeBook.songs || [];
   const customSongs = s.customSongs || [];
+  const activeSem = store.getSemester();
+  const syncSt = syncEngine.getStatus();
+  const goLiveAudit = auditGoLiveReadiness(activeSem, store.state.teachers, {
+    isCloudMode: store.mode === 'firebase',
+    pendingOfflineOps: syncSt.pendingCount
+  });
 
   const q = songSearchQuery.trim().toLowerCase();
   const filteredHsb = q
-    ? hsbSongs.filter(x =>
-        String(x.nr).toLowerCase().includes(q) ||
-        x.title.toLowerCase().includes(q) ||
-        (x.category || '').toLowerCase().includes(q)
-      ).slice(0, 80)
+    ? hsbSongs
+        .filter(
+          (x) =>
+            String(x.nr).toLowerCase().includes(q) ||
+            x.title.toLowerCase().includes(q) ||
+            (x.category || '').toLowerCase().includes(q)
+        )
+        .slice(0, 80)
     : hsbSongs.slice(0, 40);
 
   container.innerHTML = `
@@ -69,12 +80,18 @@ export function renderSettingsView(container, store) {
           <button type="submit" class="btn btn-primary btn-sm">+ Tilføj</button>
         </form>
         <div class="chip-wrap">
-          ${customSongs.map((cs, idx) => `
+          ${
+            customSongs
+              .map(
+                (cs, idx) => `
             <span class="chip" style="background:#fef9c3;color:#854d0e;display:inline-flex;align-items:center;gap:6px;">
               <strong>#${escapeHtml(cs.nr)}</strong> ${escapeHtml(cs.title)}
               <button type="button" class="btn-del-custom-song" data-idx="${idx}" style="border:none;background:none;cursor:pointer;color:#991b1b;font-weight:800;padding:0;">×</button>
             </span>
-          `).join('') || '<span class="small muted">Ingen egne sange endnu.</span>'}
+          `
+              )
+              .join('') || '<span class="small muted">Ingen egne sange endnu.</span>'
+          }
         </div>
       </section>
 
@@ -94,7 +111,7 @@ export function renderSettingsView(container, store) {
         <div class="form-grid" style="margin-bottom:.75rem;">
           <label style="margin:0;">Aktiv udgave
             <select id="sel-songbook-edition">
-              ${editions.map(ed => `<option value="${escapeHtml(ed.id)}" ${ed.id === songbookService.activeBookId ? 'selected' : ''}>${escapeHtml(ed.name)} (${ed.songCount} sange)</option>`).join('')}
+              ${editions.map((ed) => `<option value="${escapeHtml(ed.id)}" ${ed.id === songbookService.activeBookId ? 'selected' : ''}>${escapeHtml(ed.name)} (${ed.songCount} sange)</option>`).join('')}
             </select>
           </label>
           <label style="margin:0;">Søg i alle ${hsbSongs.length} sange (nr., titel eller kategori)
@@ -106,13 +123,17 @@ export function renderSettingsView(container, store) {
           <table>
             <thead><tr><th style="width:65px;">Nr.</th><th>Titel</th><th style="width:155px;">Kategori</th></tr></thead>
             <tbody>
-              ${filteredHsb.map(song => `
+              ${filteredHsb
+                .map(
+                  (song) => `
                 <tr>
                   <td><strong>#${escapeHtml(song.nr)}</strong></td>
                   <td>${escapeHtml(song.title)}</td>
                   <td><span class="badge badge-neutral">${escapeHtml(song.category || '')}</span></td>
                 </tr>
-              `).join('')}
+              `
+                )
+                .join('')}
             </tbody>
           </table>
         </div>
@@ -138,6 +159,58 @@ export function renderSettingsView(container, store) {
       </div>
       <div id="pal-ed-host"></div>
     </section>
+
+    <section class="card golive-audit-card" style="margin-top:1.15rem;">
+      <div class="section-head">
+        <div>
+          <h2 style="margin:0;">🚦 Go-Live &amp; Systemtjek (${escapeHtml(activeSem?.id || '')})</h2>
+          <p class="muted small" style="margin:.2rem 0 0;">
+            Hurtig status før lancering til hele lærergruppen — <strong>${goLiveAudit.okCount}</strong> OK${goLiveAudit.warnCount ? ` · <strong>${goLiveAudit.warnCount}</strong> obs` : ''}${goLiveAudit.badCount ? ` · <strong>${goLiveAudit.badCount}</strong> kritisk` : ''}.
+          </p>
+        </div>
+        <div class="head-actions">
+          <span class="badge ${goLiveAudit.readyForLaunch ? 'badge-ok' : 'badge-bad'}">
+            ${goLiveAudit.readyForLaunch ? '✓ Teknisk klar til Go-Live' : '⚠ Ret kritiske punkter først'}
+          </span>
+          <button type="button" class="btn btn-sm btn-outline" id="btn-run-integrity-check">🩺 Kør data-tjek</button>
+        </div>
+      </div>
+
+      <div class="golive-check-grid">
+        ${goLiveAudit.checks
+          .map((chk) => {
+            const badgeCls =
+              chk.status === 'ok'
+                ? 'badge-ok'
+                : chk.status === 'bad'
+                  ? 'badge-bad'
+                  : chk.status === 'warn'
+                    ? 'badge-warn'
+                    : 'badge-info';
+            const badgeTxt =
+              chk.status === 'ok'
+                ? '✓ OK'
+                : chk.status === 'bad'
+                  ? '✕ Kritisk'
+                  : chk.status === 'warn'
+                    ? '⚠ Obs'
+                    : 'ℹ Info';
+            return `
+            <div class="golive-check-row is-${escapeHtml(chk.status)}">
+              <div class="gcr-top">
+                <strong>${escapeHtml(chk.label)}</strong>
+                <div style="display:inline-flex;align-items:center;gap:.35rem;">
+                  <span class="badge ${badgeCls}">${badgeTxt}</span>
+                  ${chk.targetView ? `<button type="button" class="link-btn btn-golive-jump" data-view="${escapeHtml(chk.targetView)}">Åbn →</button>` : ''}
+                </div>
+              </div>
+              <div class="small muted">${escapeHtml(chk.detail)}</div>
+            </div>
+          `;
+          })
+          .join('')}
+      </div>
+    </section>
   `;
 
   container.querySelector('#inp-logo-svg')?.addEventListener('change', async (e) => {
@@ -145,7 +218,10 @@ export function renderSettingsView(container, store) {
     if (!file) return;
     const txt = await file.text();
     const cleanSvg = sanitizeSvgMarkup(txt);
-    if (!cleanSvg) { showToast('Ikke en gyldig eller sikker SVG-fil.'); return; }
+    if (!cleanSvg) {
+      showToast('Ikke en gyldig eller sikker SVG-fil.');
+      return;
+    }
     await store.updateSettings({ logoSvg: cleanSvg });
     showToast('SVG-logo uploadet!');
   });
@@ -159,9 +235,9 @@ export function renderSettingsView(container, store) {
   bForm?.addEventListener('change', () => {
     const fd = new FormData(bForm);
     store.updateSettings({
-      schoolName: fd.get('schoolName').trim(),
-      shortCode: fd.get('shortCode').trim() || 'VIH',
-      footerText: fd.get('footerText').trim()
+      schoolName: fdStr(fd, 'schoolName').trim(),
+      shortCode: fdStr(fd, 'shortCode').trim() || 'VIH',
+      footerText: fdStr(fd, 'footerText').trim()
     });
   });
 
@@ -178,7 +254,10 @@ export function renderSettingsView(container, store) {
     try {
       const data = JSON.parse(await file.text());
       const newId = songbookService.registerUploadedBook(data);
-      if (!newId) { showToast('JSON-filen skal indeholde et "songs"-array.'); return; }
+      if (!newId) {
+        showToast('JSON-filen skal indeholde et "songs"-array.');
+        return;
+      }
       await store.updateSettings({ activeSongbookId: newId });
       showToast(`Indlæste "${data.name || newId}" (${data.songs.length} sange)`);
     } catch {
@@ -190,18 +269,24 @@ export function renderSettingsView(container, store) {
     songSearchQuery = e.target.value;
     renderSettingsView(container, store);
     const inp = container.querySelector('#inp-search-hsb');
-    if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+    if (inp) {
+      inp.focus();
+      inp.setSelectionRange(inp.value.length, inp.value.length);
+    }
   });
 
   container.querySelector('#add-custom-song-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const fd = new FormData(e.target);
-    const next = [...customSongs, { nr: fd.get('nr').trim().toUpperCase(), title: fd.get('title').trim() }];
+    const next = [
+      ...customSongs,
+      { nr: fdStr(fd, 'nr').trim().toUpperCase(), title: fdStr(fd, 'title').trim() }
+    ];
     await store.updateSettings({ customSongs: next });
     showToast('Egen sang tilføjet');
   });
 
-  container.querySelectorAll('.btn-del-custom-song').forEach(btn => {
+  container.querySelectorAll('.btn-del-custom-song').forEach((btn) => {
     btn.addEventListener('click', async () => {
       const next = customSongs.filter((_, i) => i !== Number(btn.dataset.idx));
       await store.updateSettings({ customSongs: next });
@@ -216,4 +301,22 @@ export function renderSettingsView(container, store) {
       onReset: () => store.resetDisruptionPalette()
     });
   }
+
+  container.querySelector('#btn-run-integrity-check')?.addEventListener('click', () => {
+    const fixed = store.runSemesterIntegrityCheck();
+    showToast(
+      fixed > 0
+        ? `🩺 Data-tjek færdig: reparerede ${fixed} mindre datastruktur-afvigelse(r) automatisk!`
+        : '✓ Data-tjek færdig: Alle arrays, fag, lektioner og specialuger er 100% sunde.'
+    );
+  });
+
+  container.querySelectorAll('.btn-golive-jump').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const targetView = /** @type {HTMLElement} */ (btn).dataset.view;
+      if (targetView) {
+        window.dispatchEvent(new CustomEvent('vih:navigate', { detail: { view: targetView } }));
+      }
+    });
+  });
 }

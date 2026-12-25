@@ -11,94 +11,47 @@
  * @typedef {'temauge' | 'rejseuge' | 'hjemmespor' | 'saerlig_dag'} SpecialWeekCategory
  * @typedef {'undervisning' | 'samvaer' | 'pause'} ScheduleBlockType
  * @typedef {'ide' | 'forespurgt' | 'bekraeftet'} LessonStatus
- * @typedef {'confirmed' | 'tentative' | 'proposal'} CalendarEventStatus
+ * @typedef {'proposal' | 'planned' | 'confirmed' | 'tentative'} CalendarEventStatus
  */
 
 /**
  * Firestore: `/teachers/{email}`
  * @typedef {Object} TeacherDoc
- * @property {string} id - Lærerens e-mailadresse (altid lowercase, fx `karsten@vih.dk`)
- * @property {string} name - Fulde navn
- * @property {string} initials - 2–4 bogstavers initialer (fx `KL`)
- * @property {EmploymentType} employment - Fastansat eller timelærer (til 25%-lovkrav)
- * @property {UserRole} [role] - Brugerens rettighedsniveau
- * @property {boolean} [archived] - Soft-delete markering
- * @property {string} [updatedAt] - ISO-8601 tidsstempel
+ * @property {string} id
+ * @property {string} name
+ * @property {string} initials
+ * @property {EmploymentType} employment
+ * @property {UserRole} [role]
+ * @property {boolean} [archived]
+ * @property {string} [updatedAt]
  */
 
 /**
  * Eksternt link tilknyttet en lektion eller et temauge-modul.
  * @typedef {Object} ExternalLink
- * @property {string} url - Fuldt kvalificeret URL (`https://...` eller `mailto:...`)
- * @property {string} label - Kort visningstekst
+ * @property {string} url
+ * @property {string} label
  */
 
 /**
- * Punkt på dagsordenen (fx Fællesmøde / Teammøde).
- * @typedef {Object} LessonAgendaItem
- * @property {string} id
- * @property {string} title
- * @property {string} [owner]
- */
-
-/**
- * Enkelt lektion på et faghold (indlejret i `OfferingDoc.lessons`).
+ * Enkelt lektion på et faghold.
  * @typedef {Object} LessonItem
  * @property {string} id
- * @property {string} date - ISO-dato (`YYYY-MM-DD`) eller tom streng hvis på Bænken
- * @property {string} time - Tidsinterval (`HH:MM-HH:MM`)
- * @property {string} [teacher] - Primær undervisers e-mail
- * @property {string[]} [teachers] - Tildelte undervisere/initialer på lektionen
+ * @property {string} date
+ * @property {string} time
+ * @property {string} [teacher]
+ * @property {string[]} [teachers]
  * @property {LessonStatus} status
- * @property {string} title - Emne / overskrift for lektionen
- * @property {string} content - Pædagogisk indhold og UBAK-vinkel
- * @property {string} [songs] - Semikolon-/kommasepareret sangliste
+ * @property {string} title
+ * @property {string} content
+ * @property {string} [songs]
  * @property {ExternalLink[]} [links]
- * @property {LessonAgendaItem[]} [agendaItems]
- * @property {number} ubakPct - UBAK-procent (0–100)
+ * @property {number} ubakPct
  * @property {boolean} [cancelled]
  * @property {string} [cancelReason]
  * @property {boolean} [ignoreAutoCancel]
- * @property {boolean} [benched] - Ligger på Bænken uden fast dato
+ * @property {boolean} [benched]
  * @property {boolean} [archived]
- * @property {string|null} [checklistItemId]
- */
-
-/**
- * Selvstændig praksisfortælling med forfatter og dato på et fag.
- * @typedef {Object} PracticeStoryItem
- * @property {string} id
- * @property {string} title
- * @property {string} content - Renset HTML
- * @property {string} [authorId] - Lærer-email
- * @property {string} [authorName]
- * @property {string} [authorInitials]
- * @property {string} [date] - ISO-dato (`YYYY-MM-DD`)
- * @property {string} [updatedAt] - ISO-8601 tidsstempel
- */
-
-/**
- * Fagets lette praktiske huskeliste-punkt (`OfferingDoc.todos`).
- * @typedef {Object} CourseTodoItem
- * @property {string} id
- * @property {string} [date] - Valgfri ISO-dato
- * @property {string} title
- * @property {string} [owner] - Ansvarlig lærers e-mail
- * @property {boolean} done
- */
-
-/**
- * Firestore: `/semesters/{semesterId}/offerings/{offeringId}/revisions/{revId}`
- * @typedef {Object} OfferingRevisionDoc
- * @property {string} id
- * @property {'checkpoint' | 'daily' | 'auto'} [kind]
- * @property {boolean} [pinned] - Låst version som aldrig ryddes af auto-gem
- * @property {string} timestamp - ISO-8601 tidsstempel
- * @property {string} user - E-mail på brugeren
- * @property {string} [userName]
- * @property {string} [userInitials]
- * @property {string} note - Beskrivelse af ændringen
- * @property {Object} snapshot - Frosset kopi af fagets stamdata, tekster og lektioner
  */
 
 /**
@@ -107,217 +60,396 @@
  * @property {string} id
  * @property {string} title
  * @property {SubjectGroupKey} group
- * @property {string} periodId - Fx `P1`, `P2`, `P3`, `K1`, `K2`, `HELE`
- * @property {string} [scheduleBlockTitle] - Eksakt kobling til skemabrik for fællesfag
- * @property {string[]} teachers - Liste af lærer-emails
- * @property {string} language - `Dansk` | `Engelsk` | `Dansk / Engelsk`
+ * @property {string} periodId
+ * @property {string[]} teachers
+ * @property {string} language
  * @property {number} plannedHours
- * @property {number} ubakPct - Standard UBAK-procent (0–100)
- * @property {boolean} [useLessonAvgUbak]
- * @property {boolean} [enableSongLog]
- * @property {string} purpose - Renset HTML (Formål med faget)
- * @property {string} [description] - Renset HTML (Kort fagbeskrivelse)
- * @property {string} ubakExamples - Renset HTML (Overvejelser om faget & UBAK)
- * @property {string} [practiceStory] - Legacy samlet HTML-felt til bagudkompatibilitet
- * @property {PracticeStoryItem[]} [practiceStories] - Strukturerede praksisfortællinger
- * @property {string} [internalNotes] - Interne arbejdsnoter (udelades fra officiel PDF)
- * @property {CourseTodoItem[]} [todos]
- * @property {LessonItem[]} lessons
- * @property {OfferingRevisionDoc[]} [revisions] - Indlæses on-demand fra subcollection
- * @property {boolean} archived
- * @property {string} [lastReviewedAt]
- * @property {string} updatedAt - ISO-8601 tidsstempel
- * @property {string} updatedBy - Lærer-email
- */
-
-/**
- * Visuel tidsbrik i grundskema, uge-override eller specialuge.
- * @typedef {Object} ScheduleBlock
- * @property {string} id
- * @property {string} day - Ugedagsnøgle (`man`..`son`) eller ISO-dato (`YYYY-MM-DD`) på særforløb
- * @property {string} title
- * @property {string} start - `HH:MM`
- * @property {string} end - `HH:MM`
- * @property {string} color - Hex-farve
- * @property {string} textColor - Hex-farve
- * @property {ScheduleBlockType} type
  * @property {number} ubakPct
- * @property {string} [note]
- * @property {string} [content] - Modul-indholdsplan på temauger/rejser
- * @property {string[]} [teachers] - Specifikke lærere på et temauge-modul
- * @property {ExternalLink[]} [links]
- * @property {string} [songs]
- * @property {boolean} [isDisruption]
- * @property {boolean} [keepOnOffDay]
- * @property {string} [checklistId]
- */
-
-/**
- * Alternativt skemaforslag på en kursusuge eller specialuge.
- * @typedef {Object} ScheduleProposal
- * @property {string} id
- * @property {string} name
- * @property {string} [basis]
- * @property {string} createdAt
+ * @property {string} purpose
+ * @property {string} [description]
+ * @property {string} ubakExamples
+ * @property {string} [practiceStory]
+ * @property {string} [internalNotes]
+ * @property {LessonItem[]} lessons
+ * @property {boolean} archived
  * @property {string} updatedAt
- * @property {string} [authorEmail]
- * @property {string} [authorName]
- * @property {string} [authorInitials]
- * @property {string} [notes]
- * @property {ScheduleBlock[]} schedule
+ * @property {string} updatedBy
  */
 
 /**
- * Firestore: `/semesters/{semesterId}/specialWeeks/{swId}`
+ * Firestore: `/semesters/{semesterId}`
+ * @typedef {Object} SemesterDoc
+ * @property {string} id
+ * @property {string} title
+ * @property {string} startDate
+ * @property {string} endDate
+ * @property {number} totalWeeks
+ * @property {OfferingDoc[]} [offerings]
+ * @property {Object} schoolDocs
+ */
+
+/**
+ * En rejseuge, temauge, hjemmespor eller særlig dag.
  * @typedef {Object} SpecialWeekDoc
  * @property {string} id
- * @property {number} week - ISO-ugenummer
- * @property {string} [startDate] - `YYYY-MM-DD`
- * @property {string} [endDate] - `YYYY-MM-DD`
- * @property {string} [startTime] - `HH:MM`
- * @property {string} [endTime] - `HH:MM`
+ * @property {number} week
+ * @property {string} [startDate]
+ * @property {string} [endDate]
+ * @property {string} [startTime]
+ * @property {string} [endTime]
  * @property {SpecialWeekCategory} category
- * @property {'replace_daytime' | 'replace_all' | 'separate'} [weekIntegration]
- * @property {string} icon
  * @property {string} title
  * @property {string} [subtitle]
- * @property {number} dayCount
- * @property {string[]} leaders - Ansvarlige lærer-emails
- * @property {number} overnightNights
- * @property {string} purpose - Renset HTML
- * @property {string} [scheduleNotes] - Renset HTML (kort formateret note lige under skemaet)
- * @property {string} [internalNotes] - Interne noter/beredskabsplan (udelades fra officiel PDF)
- * @property {ExternalLink[]} [links]
- * @property {ScheduleBlock[]} schedule
- * @property {ScheduleProposal[]} [proposals]
- * @property {string} [updatedAt]
+ * @property {number} [dayCount]
+ * @property {number} [overnightNights]
+ * @property {string[]} [leaders]
+ * @property {SpecialWeekSubTrack[]} [subTracks]
  */
 
 /**
- * Firestore: `/semesters/{semesterId}/checklist/{itemId}`
- * @typedef {Object} ChecklistItemDoc
- * @property {string} id
- * @property {number} week - Startuge
- * @property {number} [weekEnd] - Slutuge i ugespænd
- * @property {string} category
- * @property {string} title
- * @property {'general' | 'special' | 'calendar'} [sourceType]
- * @property {string} [sourceId]
- * @property {string} [targetOfferingId] - Hvis målrettet ét bestemt fællesfag/fag
- * @property {string} [owner] - Ansvarlig lærer-email
- * @property {boolean} done
- * @property {boolean} archived
- * @property {string} [updatedAt]
- */
-
-/**
- * Enkelt ugekonfiguration i `SemesterDoc.weeks`.
- * @typedef {Object} CourseWeekConfig
- * @property {number} week - ISO-ugenummer
- * @property {string} title
- * @property {WeekKind} kind
- * @property {string} [scheduleTemplateId]
- * @property {number} teachingDays
- * @property {number} teachingHours
+ * Varigheds-vægtet UBAK-opgørelse på en lektionsplan.
+ * @typedef {Object} WeightedUbakSummary
+ * @property {number} activeCount
+ * @property {number} totalHours
  * @property {number} ubakHours
- * @property {number} overnightNights
- * @property {boolean} flyttedag
- * @property {string} notes - Kort 1-linjes ugebemærkning under ugeoverskriften
- * @property {string} [scheduleNotes] - Formateret HTML-note under ugeskemaet
- * @property {Record<string, {mode?: 'off_day'|'alt_program', label?: string, _cleared?: boolean}>} [offDays]
- * @property {Record<string, boolean>} [activeHolidayDays]
- * @property {ScheduleBlock[]|null} [overrideSchedule]
- * @property {ScheduleProposal[]} [proposals]
+ * @property {number} weightedUbakPct
+ * @property {number} filledCount
+ * @property {number} filledTotalHours
+ * @property {number} filledUbakHours
+ * @property {number} filledWeightedUbakPct
  */
 
 /**
- * Skolens overordnede lovpligtige rammetekster på et semester.
- * @typedef {Object} SchoolDocs
- * @property {string} purposeAndValues - Renset HTML
- * @property {string} pedagogicalCommunity - Renset HTML
- * @property {string} guidanceAndMentors - Renset HTML
- * @property {string} teachingLanguage - Renset HTML
- * @property {string} teachersStatement - Renset HTML
- * @property {string} [internalNotes]
+ * Enkelt punkt i lærerens daglige opslags-agenda (faglektion eller temauge-modul).
+ * @typedef {Object} DailyAgendaItem
+ * @property {string} id
+ * @property {'lesson' | 'special_module'} kind
+ * @property {string} date
+ * @property {string} time
+ * @property {string} courseTitle
+ * @property {string} color
+ * @property {string} title
+ * @property {string} content
+ * @property {boolean} isCancelled
+ * @property {string} [cancelReason]
+ * @property {string} [offeringId]
+ * @property {string} [group]
+ * @property {string} [lessonId]
+ * @property {string} [specialWeekId]
+ * @property {string} [status]
+ * @property {number} [ubakPct]
+ * @property {string} [songs]
+ * @property {ExternalLink[]} [links]
+ * @property {Array<any>} [agendaItems]
  */
 
 /**
- * Firestore: `/semesters/{semesterId}/snapshots/{snapshotId}` (frosset godkendt udgave; rå JSON gemmes i `/chunks/{idx}`).
- * @typedef {Object} ApprovedSnapshotHeaderDoc
+ * Én dags grupperede program i dagligt opslag.
+ * @typedef {Object} DailyAgendaGroup
+ * @property {string} date
+ * @property {boolean} isToday
+ * @property {boolean} isPast
+ * @property {boolean} isNextUpcoming
+ * @property {number} activeCount
+ * @property {number} cancelledCount
+ * @property {DailyAgendaItem[]} items
+ */
+
+/**
+ * Resultat af dato-først tjek af om en kalenderdato/tidsrum er dækket af rejse, temauge eller særlig dag.
+ * @typedef {Object} SpecialDateCoverage
+ * @property {SpecialWeekDoc | null} sw
+ * @property {'rejseuge' | 'temauge' | 'saerlig_dag'} kind
+ * @property {'specialuge' | 'rejse_afrejse' | 'rejse_hjemkomst' | 'saerlig_dag'} source
+ * @property {boolean} isDateBased
+ * @property {string} text
+ */
+
+/**
+ * Evalueret punkt på den lovpligtige FFD-tjekliste.
+ * @typedef {Object} LawChecklistEvaluation
+ * @property {string} id
+ * @property {number} section
+ * @property {string} label
+ * @property {boolean} checked
+ * @property {string} note
+ * @property {string} targetView
+ * @property {string} pdfRef
+ * @property {boolean} ok
+ * @property {string} evidenceText
+ */
+
+/**
+ * Samlet evaluering af den lovpligtige FFD-tjekliste.
+ * @typedef {Object} LawChecklistReport
+ * @property {LawChecklistEvaluation[]} items
+ * @property {LawChecklistEvaluation[]} section1
+ * @property {LawChecklistEvaluation[]} section2
+ * @property {number} totalCount
+ * @property {number} okCount
+ * @property {number} checkedCount
+ * @property {number} missingCount
+ */
+
+/**
+ * Side-om-side kolonneplacering for en skemabrik på en dag.
+ * @typedef {Object} ScheduleBlockLayout
+ * @property {number} colIndex
+ * @property {number} colSpan
+ * @property {number} totalCols
+ * @property {number} leftPct
+ * @property {number} widthPct
+ * @property {boolean} isSideBySide
+ */
+
+/**
+ * Enkelt punkt i Go-Live parathedsrapporten.
+ * @typedef {Object} GoLiveCheckItem
  * @property {string} id
  * @property {string} label
- * @property {string} createdAt
- * @property {string} approvedBy
- * @property {number} [chunkCount]
- * @property {number} [totalChars]
- * @property {{avgUbakPct: number, worstCaseUbakPct: number, totalOvernights: number, hourlyTeacherPct: number}} stats
+ * @property {'ok' | 'warn' | 'bad' | 'info'} status
+ * @property {string} detail
+ * @property {string} [targetView]
  */
 
 /**
- * Firestore: `/semesters/{semesterId}` (hoveddokument; i runtime samles `offerings`, `specialWeeks` og `checklist` herpå).
- * @typedef {Object} SemesterDoc
- * @property {string} id - Fx `F2026`, `F2027`
- * @property {string} title - Fx `Forårskursus 2027`
- * @property {string} startDate - `YYYY-MM-DD`
- * @property {string} endDate - `YYYY-MM-DD`
- * @property {number} totalWeeks
- * @property {number} bivuakMaxNights
- * @property {string} authors
- * @property {string} approver
- * @property {string} approvalDates
- * @property {string} valuesSummary
- * @property {ScheduleBlock[]} baseSchedule
- * @property {Array<{id: string, name: string, notes?: string, schedule: ScheduleBlock[]}>} [scheduleTemplates]
- * @property {Array<{date: string, name: string}>} holidays
- * @property {Array<{id: string, fromWeek: number, toWeek: number, note?: string}>} flyttedage
- * @property {Array<{id: string, name: string, startWeek: number, endWeek: number, groups: SubjectGroupKey[]}>} periods
- * @property {CourseWeekConfig[]} weeks
- * @property {Record<string, {sig: string, syncedAt: string, by?: string}>} [viggoSyncedDates]
- * @property {OfferingDoc[]} [offerings] - Lagres i subcollection `/offerings/{id}` i Firestore
- * @property {SpecialWeekDoc[]} [specialWeeks] - Lagres i subcollection `/specialWeeks/{id}` i Firestore
- * @property {ChecklistItemDoc[]} [checklist] - Lagres i subcollection `/checklist/{id}` i Firestore
- * @property {Array<{id: string, label: string, checked: boolean, note?: string}>} lawChecklist
- * @property {Record<string, {title: string, minUbakPct: number, description: string}>} groupMeta
- * @property {SchoolDocs} schoolDocs
- * @property {ApprovedSnapshotHeaderDoc[]} [snapshots]
+ * Samlet Go-Live sundheds- og parathedsrapport.
+ * @typedef {Object} GoLiveAuditReport
+ * @property {GoLiveCheckItem[]} checks
+ * @property {number} okCount
+ * @property {number} warnCount
+ * @property {number} badCount
+ * @property {boolean} readyForLaunch
  */
 
 /**
- * Enkelt spor-post på en dato i den tværgående Årskalender (`vih`, `vies` eller `kursus`).
- * @typedef {Object} MasterCalendarTrackItem
- * @property {string} title
- * @property {string} [category]
- * @property {string} [weekendType]
- * @property {CalendarEventStatus} [status]
- * @property {'all' | 'staff'} [audience]
- * @property {string} [time]
- * @property {string} [notes]
- * @property {{synced: boolean, sig?: string, by?: string, at?: string}} [viggo]
- * @property {boolean} [_cleared]
- * @property {string} [updatedAt]
+ * Optælling af de 3 planlægningsstadier i et kalenderinterval.
+ * @typedef {Object} CalendarRangeStatusSummary
+ * @property {number} proposalDays
+ * @property {number} plannedDays
+ * @property {number} confirmedDays
+ * @property {number} proposalEvents
+ * @property {number} plannedEvents
+ * @property {number} confirmedEvents
+ * @property {number} unplacedDrawerCount
+ * @property {number} overlapDays
  */
 
 /**
- * Firestore: `/masterCalendar/year_{YYYY}` + `/masterCalendar/meta`
- * @typedef {Object} MasterCalendarDayEntry
- * @property {MasterCalendarTrackItem} [vih]
- * @property {MasterCalendarTrackItem} [vies]
- * @property {MasterCalendarTrackItem} [kursus]
- * @property {string} [coordNote]
- * @property {string} [updatedAt]
- */
-
-/**
- * Firestore: `/masterCalendar/annualPlans` — SLKS Årsplan pr. skoleår (`2026/2027` osv.).
- * @typedef {Object} AnnualPlanYearDoc
- * @property {string} id - Skoleår, fx `2026/2027`
+ * Live-kobling mellem en kalenderdato og semestrets særforløb, dagstyper eller ugeskemabrikker.
+ * @typedef {Object} IsoPlanConnection
+ * @property {string | null} semesterId
+ * @property {number} weekNum
+ * @property {boolean} hasPlanLink
+ * @property {'special_week' | 'day_mode' | 'schedule_block' | null} kind
+ * @property {string} badgeIcon
  * @property {string} label
- * @property {string} startDate - `YYYY-08-01`
- * @property {string} endDate - `YYYY-07-31`
- * @property {string} [approvedDate]
- * @property {string} [approvedBy]
- * @property {Array<{id: string, title: string, courseType: 'long'|'medium'|'short_1w'|'short_half'|'commercial', startDate: string, endDate: string, expectedStudents: number, nonCourseDays?: number, notes?: string}>} courses
- * @property {Array<{id: string, name: string, notes?: string, authorInitials?: string, courses: Array<Object>}>} [proposals]
+ * @property {string} categoryId
+ * @property {string | null} specialWeekId
+ * @property {Array<{ semId: string, sw: SpecialWeekDoc }>} specialWeeks
+ * @property {{ mode: 'alt_program' | 'off_day', label: string } | null} dayMode
+ * @property {string | null} scheduleBlockId
+ * @property {boolean} needsPlanLinkHint
+ */
+
+/**
+ * Synkroniserings- og hus-koordineringsrapport for en Rejseuge, Temauge eller Særlig dag.
+ * @typedef {Object} SpecialWeekCalendarSyncReport
+ * @property {boolean} hasDates
+ * @property {number} dateCount
+ * @property {number} vihSyncedCount
+ * @property {boolean} allSynced
+ * @property {'proposal' | 'planned' | 'confirmed' | null} dominantStatus
+ * @property {Array<{ date: string, label: string }>} viesOverlaps
+ * @property {Array<{ date: string, label: string }>} kursusOverlaps
+ * @property {Array<{ date: string, label: string }>} holidays
+ * @property {Array<{ date: string, label: string }>} coordNotes
+ */
+
+/**
+ * Et spor under en Rejseuge, Temauge eller Særlig dag, som nedarver fra Fællesskemaet (`sw.schedule`).
+ * @typedef {Object} SpecialWeekSubTrack
+ * @property {string} id
+ * @property {string} name
+ * @property {string} icon
+ * @property {string} color
+ * @property {string[]} leaders
+ * @property {Array<any>} schedule
+ * @property {string[]} excludedCommonIds
+ * @property {string} [updatedAt]
+ */
+
+/**
+ * Opsummering af timer og UBAK på tværs af Fællesskema + under-spor på en rejse/temauge.
+ * @typedef {Object} SubTracksUbakSummary
+ * @property {boolean} hasTracks
+ * @property {{ hours: number, ubakHours: number, samvaerHours: number, ubakPct: number, daysCount: number }} commonStats
+ * @property {Array<{ track: SpecialWeekSubTrack, ownModuleCount: number, excludedCount: number, stats: { hours: number, ubakHours: number, samvaerHours: number, ubakPct: number, daysCount: number } }>} trackSummaries
+ * @property {number} avgHours
+ * @property {number} avgUbakHours
+ * @property {number} worstUbakHours
+ * @property {number} worstUbakPct
+ * @property {number} maxDays
+ */
+
+/**
+ * Multi-toggle filtertilstand for Semester- & Årskalenderen.
+ * @typedef {Object} CalendarMultiFilterState
+ * @property {Array<'proposal' | 'planned' | 'confirmed'>} enabledStages
+ * @property {string[]} enabledCategories
+ * @property {boolean} onlyOverlaps
+ * @property {boolean} onlyUnlinked
+ * @property {boolean} onlyViggoPending
+ * @property {boolean} onlyActiveDays
+ */
+
+/**
+ * En gendannelig post i Papirkurven (`sem.trashBin` eller `masterCalendar.trashBin`).
+ * @typedef {Object} TrashEntry
+ * @property {string} id
+ * @property {string} kind
+ * @property {string} kindLabel
+ * @property {string} title
+ * @property {string} [subtitle]
+ * @property {string} deletedAt
+ * @property {string} deletedBy
+ * @property {string} deletedByName
+ * @property {string} deletedByInitials
+ * @property {any} payload
+ */
+
+/**
+ * Aktiv kollega-session til live tilstedeværelse (Google Docs-stil).
+ * @typedef {Object} PresenceSession
+ * @property {string} sessionId
+ * @property {string} userId
+ * @property {string} userName
+ * @property {string} initials
+ * @property {string} semId
+ * @property {string} view
+ * @property {string} entityId
+ * @property {string} fieldKey
+ * @property {string} fieldLabel
+ * @property {number} updatedAt
+ * @property {string} [clientVersion]
+ */
+
+/**
+ * Lærerens visningsindstillinger for elev-deling af en Temauge / Rejseuge / Særlig dag.
+ * @typedef {Object} SpecialWeekShareConfig
+ * @property {boolean} enabled
+ * @property {string} shareId
+ * @property {'list' | 'grid'} defaultLayout
+ * @property {boolean} allowLayoutSwitch
+ * @property {string} trackMode
+ * @property {boolean} showDescriptions
+ * @property {boolean} showTeachers
+ * @property {boolean} showWeekLinks
+ * @property {boolean} showScheduleNotes
+ * @property {boolean} showPauses
+ * @property {boolean} showPurpose
+ * @property {string} studentMessage
+ * @property {string} [updatedAt]
+ */
+
+/**
+ * Lærerens visningsindstillinger for elev-deling af et fags Lektionsplan.
+ * @typedef {Object} CourseShareConfig
+ * @property {boolean} enabled
+ * @property {string} shareId
+ * @property {'upcoming' | 'all'} defaultFilter
+ * @property {boolean} showContent
+ * @property {boolean} showLinks
+ * @property {boolean} showTeachers
+ * @property {boolean} showCancelledAndSpecial
+ * @property {boolean} showSongs
+ * @property {boolean} showPurposeAndDesc
+ * @property {string} studentMessage
+ * @property {string} [updatedAt]
+ */
+
+/**
+ * Saniteret, skrivebeskyttet elev-dokument i `/publicShares/{shareId}`.
+ * @typedef {Object} PublicShareDoc
+ * @property {string} shareId
+ * @property {'special_week' | 'course_plan' | 'short_course'} kind
+ * @property {string} schoolName
+ * @property {string} shortCode
+ * @property {string} semesterTitle
+ * @property {string} title
+ * @property {string} [subtitle]
+ * @property {string} [icon]
+ * @property {string} updatedAt
+ * @property {Record<string, any>} config
+ * @property {Record<string, any>} data
+ */
+
+/**
+ * Ét enkelt kort højskolekursus (fx Sommerkursus eller Nytårskursus) med skema, spor, krydsskema og UBAK.
+ * @typedef {Object} ShortCourseDoc
+ * @property {string} id
+ * @property {string} annualCourseId
+ * @property {string} department
+ * @property {string} title
+ * @property {string} subtitle
+ * @property {string} icon
+ * @property {string} startDate
+ * @property {string} endDate
+ * @property {string} startTime
+ * @property {string} endTime
+ * @property {boolean} isFamilyCourse
+ * @property {number} expectedStudents
+ * @property {string[]} leaders
+ * @property {string} overviewHtml
+ * @property {string} scheduleNotes
+ * @property {string} internalNotes
+ * @property {Record<string, string>} docOverrides
+ * @property {boolean} inheritSharedWeekFrame
+ * @property {string[]} excludedSharedWeekIds
+ * @property {Array<{ url: string, label: string }>} links
+ * @property {Array<any>} schedule
+ * @property {SpecialWeekSubTrack[]} subTracks
+ * @property {Array<any>} proposals
+ * @property {string} approvedBy
+ * @property {string} approvedDate
+ * @property {Record<string, any>} shares
+ * @property {string} updatedAt
+ */
+
+/**
+ * Skoleårets samlede korte-kursus-pakke: Standard-indholdsplan (`yearDocs`), fælles ugerammer (`sharedWeekFrames`) og kurser (`courses`).
+ * @typedef {Object} ShortCourseYearDoc
+ * @property {string} id
+ * @property {string} label
+ * @property {string[]} departments
+ * @property {Record<string, string>} yearDocs
+ * @property {string} defaultApprover
+ * @property {string} boardDelegationDate
+ * @property {Record<string, { week: number, title: string, schedule: Array<any>, updatedAt?: string }>} sharedWeekFrames
+ * @property {ShortCourseDoc[]} courses
+ * @property {Record<string, string>} [deletedIds]
+ * @property {string} updatedAt
+ */
+
+/**
+ * Et importeret spor fra Smart Skema-tekst (`[Spor: ...]`).
+ * @typedef {Object} SmartScheduleParsedTrack
+ * @property {string} name
+ * @property {string} icon
+ * @property {string} color
+ * @property {Array<any>} schedule
+ */
+
+/**
+ * Resultat af parsing af Smart Skema-tekst (`parseSmartScheduleText`).
+ * @typedef {Object} SmartScheduleParseResult
+ * @property {Array<any>} commonBlocks
+ * @property {SmartScheduleParsedTrack[]} tracks
+ * @property {Array<any>} flatBlocks
+ * @property {Array<{ lineNum: number, lineText: string, message: string }>} warnings
+ * @property {number} totalModulesCount
+ * @property {string[]} coveredDayKeys
+ * @property {boolean} hasTracks
  */
 
 export {};

@@ -1,12 +1,26 @@
-import { getIsoWeekNumber, formatIsoDate } from '../services/calendar-engine.js';
+import { formatIsoDate, getIsoWeekNumber } from '../domain/calendar-engine.js';
+import { getSpecialWeekCoverageForDate } from '../domain/special-week-coverage.js';
 import { jumpToMasterCalendarRange } from './master-calendar.js';
 import { escapeHtml } from './utils.js';
 
-const MONTH_NAMES = ['Januar', 'Februar', 'Marts', 'April', 'Maj', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'December'];
+const MONTH_NAMES = [
+  'Januar',
+  'Februar',
+  'Marts',
+  'April',
+  'Maj',
+  'Juni',
+  'Juli',
+  'August',
+  'September',
+  'Oktober',
+  'November',
+  'December'
+];
 
 function buildFagskiftMap(periods) {
   const map = {};
-  for (const p of (periods || [])) {
+  for (const p of periods || []) {
     if (!p.startWeek) continue;
     const wk = Number(p.startWeek);
     if (!map[wk]) map[wk] = [];
@@ -23,8 +37,8 @@ export function renderHalfYearCalendar(container, store, onSelectWeek) {
   const sem = store.getSemester();
   const startYear = Number((sem.startDate || '2027-01-06').slice(0, 4));
   const startMonth = Number((sem.startDate || '2027-01-06').slice(5, 7)) - 1; // 0-indexed
-  const weeksMap = new Map((sem.weeks || []).map(w => [w.week, w]));
-  const holidayMap = new Map((sem.holidays || []).map(h => [h.date, h.name]));
+  const weeksMap = new Map((sem.weeks || []).map((w) => [w.week, w]));
+  const holidayMap = new Map((sem.holidays || []).map((h) => [h.date, h.name]));
 
   // Vis 6 måneder fra kursusstart (fx Jan–Jun for forår, Aug–Dec for efterår)
   const months = [];
@@ -45,8 +59,9 @@ export function renderHalfYearCalendar(container, store, onSelectWeek) {
         </div>
       </div>
       <div class="hy-legend" style="margin-bottom:.75rem;">
-          <span class="hy-leg"><i class="hy-swatch sw-rejse"></i>Rejseuge</span>
-          <span class="hy-leg"><i class="hy-swatch sw-tema"></i>Temauge</span>
+          <span class="hy-leg"><i class="hy-swatch sw-rejse"></i>Rejsedage (datoer)</span>
+          <span class="hy-leg"><i class="hy-swatch sw-tema"></i>Temadage (datoer)</span>
+          <span class="hy-leg"><i class="hy-swatch sw-saerlig"></i>Særlig dag</span>
           <span class="hy-leg"><i class="hy-swatch sw-shift"></i>Fagskift</span>
           <span class="hy-leg"><i class="hy-swatch sw-override"></i>Forstyrrelse</span>
           <span class="hy-leg"><i class="hy-swatch sw-holiday"></i>Helligdag</span>
@@ -54,7 +69,7 @@ export function renderHalfYearCalendar(container, store, onSelectWeek) {
       </div>
 
       <div class="hy-grid">
-        ${months.map(m => renderMonthCard(m.year, m.month, sem, weeksMap, holidayMap)).join('')}
+        ${months.map((m) => renderMonthCard(m.year, m.month, sem, weeksMap, holidayMap)).join('')}
       </div>
     </div>
   `;
@@ -69,7 +84,7 @@ export function renderHalfYearCalendar(container, store, onSelectWeek) {
     window.dispatchEvent(new CustomEvent('vih:navigate', { detail: { view: 'calendar' } }));
   });
 
-  container.querySelectorAll('.hy-week-row[data-wk]').forEach(row => {
+  container.querySelectorAll('.hy-week-row[data-wk]').forEach((row) => {
     row.addEventListener('click', () => {
       const wk = Number(row.dataset.wk);
       if (wk && onSelectWeek) onSelectWeek(wk);
@@ -87,17 +102,20 @@ function renderMonthCard(year, month, sem, weeksMap, holidayMap) {
   cursor.setUTCDate(firstDay.getUTCDate() - (startDow - 1));
 
   const rows = [];
-  while (cursor <= lastDay || (cursor.getUTCDay() !== 1)) {
+  while (cursor <= lastDay || cursor.getUTCDay() !== 1) {
     const rowDays = [];
     const wkNum = getIsoWeekNumber(formatIsoDate(cursor));
+    const rowWeekObj = weeksMap.get(wkNum) || null;
     for (let i = 0; i < 7; i++) {
       const iso = formatIsoDate(cursor);
+      const cov = getSpecialWeekCoverageForDate(sem.specialWeeks || [], iso, null, rowWeekObj);
       rowDays.push({
         iso,
         day: cursor.getUTCDate(),
         inMonth: cursor.getUTCMonth() === month,
         inCourse: iso >= sem.startDate && iso <= sem.endDate,
-        holiday: holidayMap.get(iso) || null
+        holiday: holidayMap.get(iso) || null,
+        specialCov: cov
       });
       cursor.setUTCDate(cursor.getUTCDate() + 1);
     }
@@ -111,31 +129,73 @@ function renderMonthCard(year, month, sem, weeksMap, holidayMap) {
       <div class="hy-weekdays">
         <div>Uge</div><div>Ma</div><div>Ti</div><div>On</div><div>To</div><div>Fr</div><div>Lø</div><div>Sø</div>
       </div>
-      ${rows.map(r => {
-        const wObj = weeksMap.get(r.wkNum);
-        const isRejse = wObj && wObj.kind === 'rejseuge';
-        const isTema = wObj && (wObj.kind === 'temauge' || wObj.kind === 'special');
-        const hasOverride = wObj && Array.isArray(wObj.overrideSchedule) && wObj.overrideSchedule.length > 0;
-        const shiftLabel = buildFagskiftMap(sem.periods)[r.wkNum] || '';
-        const rowClass = isRejse ? 'is-rejse' : isTema ? 'is-tema' : shiftLabel ? 'is-shift' : hasOverride ? 'is-override' : '';
-        const tooltip = wObj ? `Uge ${r.wkNum}: ${wObj.title}${shiftLabel ? ' · ' + shiftLabel : ''}` : `Uge ${r.wkNum}`;
+      ${rows
+        .map((r) => {
+          const wObj = weeksMap.get(r.wkNum);
+          const hasOverride =
+            wObj && Array.isArray(wObj.overrideSchedule) && wObj.overrideSchedule.length > 0;
+          const shiftLabel = buildFagskiftMap(sem.periods)[r.wkNum] || '';
+          const weekdayDays = r.days.slice(0, 5);
+          const allWeekdaysRejse = weekdayDays.every((d) => d.specialCov?.kind === 'rejseuge');
+          const allWeekdaysTema = weekdayDays.every((d) => d.specialCov?.kind === 'temauge');
+          const anyDayRejse = r.days.some((d) => d.inMonth && d.specialCov?.kind === 'rejseuge');
+          const anyDayTema = r.days.some((d) => d.inMonth && d.specialCov?.kind === 'temauge');
+          const rowClass = allWeekdaysRejse
+            ? 'is-rejse'
+            : allWeekdaysTema
+              ? 'is-tema'
+              : shiftLabel
+                ? 'is-shift'
+                : hasOverride
+                  ? 'is-override'
+                  : '';
+          const tooltip = wObj
+            ? `Uge ${r.wkNum}: ${wObj.title}${shiftLabel ? ' · ' + shiftLabel : ''}`
+            : `Uge ${r.wkNum}`;
+          const tagCov =
+            r.days.find(
+              (d) =>
+                d.inMonth &&
+                d.specialCov &&
+                (d.specialCov.kind === 'rejseuge' || d.specialCov.kind === 'temauge')
+            )?.specialCov || null;
+          const tagTitle = tagCov?.sw?.title || wObj?.title || '';
 
-        return `
+          return `
           <div class="hy-week-row ${rowClass} ${wObj ? 'clickable' : ''}" ${wObj ? `data-wk="${r.wkNum}"` : ''} title="${escapeHtml(tooltip)}">
             <div class="hy-wk-num">${r.wkNum}</div>
-            ${r.days.map(d => `
-              <div class="hy-day ${d.inMonth ? '' : 'out-month'} ${d.inCourse ? 'in-course' : ''} ${d.holiday ? 'is-holiday' : ''}" title="${d.holiday ? escapeHtml(d.holiday) : escapeHtml(d.iso)}">
-                ${d.day}
-              </div>
-            `).join('')}
+            ${r.days
+              .map((d) => {
+                const daySpecCls = d.holiday
+                  ? 'is-holiday'
+                  : d.specialCov?.kind === 'rejseuge'
+                    ? 'is-day-rejse'
+                    : d.specialCov?.kind === 'temauge'
+                      ? 'is-day-tema'
+                      : d.specialCov?.kind === 'saerlig_dag'
+                        ? 'is-day-saerlig'
+                        : '';
+                const dayTip = [d.iso, d.holiday, d.specialCov?.text].filter(Boolean).join(' · ');
+                return `
+                <div class="hy-day ${d.inMonth ? '' : 'out-month'} ${d.inCourse ? 'in-course' : ''} ${daySpecCls}" title="${escapeHtml(dayTip)}">
+                  ${d.day}
+                </div>
+              `;
+              })
+              .join('')}
           </div>
-          ${(isRejse || isTema || shiftLabel) && r.days.some(d => d.inMonth && d.inCourse) ? `
-            <div class="hy-week-tag ${isRejse ? 'tag-rejse' : isTema ? 'tag-tema' : 'tag-shift'}">
-              ${isRejse ? `✈️ ${escapeHtml(wObj.title)}` : isTema ? `🎭 ${escapeHtml(wObj.title)}` : `🔀 ${escapeHtml(shiftLabel)}`}
+          ${
+            (anyDayRejse || anyDayTema || shiftLabel) && r.days.some((d) => d.inMonth && d.inCourse)
+              ? `
+            <div class="hy-week-tag ${anyDayRejse ? 'tag-rejse' : anyDayTema ? 'tag-tema' : 'tag-shift'}">
+              ${anyDayRejse ? `✈️ ${escapeHtml(tagTitle)}` : anyDayTema ? `🎭 ${escapeHtml(tagTitle)}` : `🔀 ${escapeHtml(shiftLabel)}`}
             </div>
-          ` : ''}
+          `
+              : ''
+          }
         `;
-      }).join('')}
+        })
+        .join('')}
     </div>
   `;
 }

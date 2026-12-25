@@ -1,2 +1,4 @@
 node_modules/*
 *:Zone.Identifier
+*Zone.Identifier
+dist/*

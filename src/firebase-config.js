@@ -1,15 +1,11 @@
-/**
- * Firebase-konfiguration for VIH Indholdsplan.
- * Standard: `USE_FIREBASE = false` (kører direkte lokalt i browseren med F2027-data).
- * Skift til `true` og indsæt dine Firebase-nøgler for live Google Workspace (@vih.dk) + Firestore.
- */
-export const USE_FIREBASE = false;
+// src/firebase-config.js
+export const USE_FIREBASE = import.meta.env.VITE_USE_FIREBASE === 'true';
 
 export const firebaseConfig = {
-  apiKey: "INDSÆT_API_KEY",
-  authDomain: "INDSÆT_PROJEKT.firebaseapp.com",
-  projectId: "INDSÆT_PROJEKT_ID",
-  storageBucket: "INDSÆT_PROJEKT.appspot.com",
-  messagingSenderId: "INDSÆT_SENDER_ID",
-  appId: "INDSÆT_APP_ID"
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || '',
+  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || '',
+  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || '',
+  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || '',
+  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || '',
+  appId: import.meta.env.VITE_FIREBASE_APP_ID || ''
 };

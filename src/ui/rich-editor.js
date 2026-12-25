@@ -1,11 +1,17 @@
-import { registerPendingFlush } from '../services/flush-queue.js';
-import { sanitizeRichHtml } from '../services/sanitizer.js';
+import { registerPendingFlush } from './flush-queue.js';
+import { sanitizeRichHtml } from './sanitizer.js';
 
 export function sanitizeHtmlBasic(html) {
   return sanitizeRichHtml(html);
 }
 
-export function createRichEditorHtml(id, label, hint, initialContent, placeholder = 'Klik her for at skrive...') {
+export function createRichEditorHtml(
+  id,
+  label,
+  hint,
+  initialContent,
+  placeholder = 'Klik her for at skrive...'
+) {
   const safeHtml = sanitizeRichHtml(initialContent || '');
   return `
     <div class="rte-wrapper" data-rte-id="${id}">
@@ -63,7 +69,7 @@ export function createCompactNoteEditorHtml(
 }
 
 export function bindRichEditors(container, onAutoSave) {
-  container.querySelectorAll('.rte-wrapper').forEach(wrapper => {
+  container.querySelectorAll('.rte-wrapper').forEach((wrapper) => {
     const editable = wrapper.querySelector('.rte-editable');
     const id = wrapper.dataset.rteId;
     let debounceTimer = null;
@@ -79,7 +85,7 @@ export function bindRichEditors(container, onAutoSave) {
       }
     };
 
-    registerPendingFlush(flushNow);
+    registerPendingFlush(flushNow, `rte::${id}`);
 
     editable.addEventListener('focus', () => wrapper.classList.add('is-editing'));
 
@@ -112,7 +118,7 @@ export function bindRichEditors(container, onAutoSave) {
       debounceTimer = setTimeout(flushNow, 600);
     });
 
-    wrapper.querySelectorAll('.rte-btn').forEach(btn => {
+    wrapper.querySelectorAll('.rte-btn').forEach((btn) => {
       btn.addEventListener('mousedown', (e) => {
         e.preventDefault();
         editable.focus();
@@ -123,9 +129,4 @@ export function bindRichEditors(container, onAutoSave) {
       });
     });
   });
-}
-
-export function getRichEditorValue(container, id) {
-  const el = container.querySelector(`#${id}`);
-  return el ? sanitizeRichHtml(el.innerHTML) : '';
 }

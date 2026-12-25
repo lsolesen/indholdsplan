@@ -3,13 +3,15 @@
  * (fx 🏆 Teamdyst, 🤝 Fællesskab, 🤔 Fagcafé m.fl.).
  */
 
-import { BLOCK_COLOR_SWATCHES } from '../data/schedule-palette.js';
+import { BLOCK_COLOR_SWATCHES } from '../domain/schedule-palette.js';
 import { escapeHtml } from './utils.js';
 
-export function renderPaletteEditorRowsHtml(paletteItems = []) {
+function renderPaletteEditorRowsHtml(paletteItems = []) {
   return `
     <div class="pal-ed-list" id="pal-ed-list">
-      ${paletteItems.map((p, idx) => `
+      ${paletteItems
+        .map(
+          (p, idx) => `
         <div class="pal-ed-row" data-idx="${idx}" data-id="${escapeHtml(p.id || '')}">
           <input type="color" class="pal-ed-color" value="${escapeHtml(p.color || '#0d9488')}" title="Vælg farve til brikken" />
           <input type="text" class="pal-ed-title" value="${escapeHtml(p.title || '')}" placeholder="Titel (fx 🏆 Teamdyst)" required />
@@ -28,14 +30,20 @@ export function renderPaletteEditorRowsHtml(paletteItems = []) {
           </label>
           <button type="button" class="btn-icon-subtle pal-ed-del" title="Fjern brik">×</button>
         </div>
-      `).join('')}
+      `
+        )
+        .join('')}
     </div>
 
     <div class="pal-ed-swatches-hint small muted" style="margin-top:.55rem;display:flex;align-items:center;gap:.35rem;flex-wrap:wrap;">
       <span>Hurtigfarver (klik på en række først, derefter en farve):</span>
-      ${BLOCK_COLOR_SWATCHES.slice(0, 12).map(sw => `
+      ${BLOCK_COLOR_SWATCHES.slice(0, 12)
+        .map(
+          (sw) => `
         <button type="button" class="pal-mini-swatch" data-hex="${sw.color}" style="background:${sw.color};" title="${escapeHtml(sw.label)}"></button>
-      `).join('')}
+      `
+        )
+        .join('')}
     </div>
   `;
 }
@@ -63,13 +71,15 @@ export function bindPaletteEditorLogic(rootEl, { initialItems = [], onSave, onRe
   const rerenderRows = () => {
     listHost.innerHTML = renderPaletteEditorRowsHtml(working);
     listHost.querySelectorAll('.pal-ed-row').forEach((row, idx) => {
-      row.addEventListener('focusin', () => { focusedRowIdx = idx; });
+      row.addEventListener('focusin', () => {
+        focusedRowIdx = idx;
+      });
       row.querySelector('.pal-ed-del')?.addEventListener('click', () => {
         working = readRowsFromDom().filter((_, i) => i !== idx);
         rerenderRows();
       });
     });
-    listHost.querySelectorAll('.pal-mini-swatch').forEach(sw => {
+    listHost.querySelectorAll('.pal-mini-swatch').forEach((sw) => {
       sw.addEventListener('click', () => {
         working = readRowsFromDom();
         if (working[focusedRowIdx]) {
@@ -100,8 +110,8 @@ export function bindPaletteEditorLogic(rootEl, { initialItems = [], onSave, onRe
 
   rootEl.querySelector('#btn-pal-save')?.addEventListener('click', () => {
     const cleaned = readRowsFromDom()
-      .filter(x => x.title)
-      .map(x => ({ ...x, textColor: '#ffffff' }));
+      .filter((x) => x.title)
+      .map((x) => ({ ...x, textColor: '#ffffff' }));
     if (onSave) onSave(cleaned);
   });
 

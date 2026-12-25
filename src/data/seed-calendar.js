@@ -3,7 +3,7 @@ import {
   WEEKEND_SUBTYPES,
   CALENDAR_TRACKS,
   autoInferVihMetaFromTitle
-} from './calendar-meta.js';
+} from '../domain/calendar-meta.js';
 
 export {
   CALENDAR_CATEGORIES,

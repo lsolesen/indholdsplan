@@ -1,107 +1,50 @@
-import { calculateCompliance } from '../services/ubak-engine.js';
+import { evaluateLawChecklistReport } from '../domain/law-checklist.js';
+import { calculateCompliance } from '../domain/ubak-engine.js';
+import { renderPrintView } from './print-view.js';
 import { escapeHtml, showToast } from './utils.js';
 
-/**
- * Beregner automatisk dokumentation/begrundelse for hvert punkt i FFD-tjeklisten
- * ud fra appens faktiske data, så tjeklisten ikke bare er tomme afkrydsningsfelter.
- */
-function getLawEvidence(itemId, sem, c) {
-  const activeOfferings = (sem.offerings || []).filter(o => !o.archived);
-  const docs = sem.schoolDocs || {};
-  const hasText = (html) => Boolean(html && html.replace(/<[^>]*>/g, '').trim().length > 20);
-  const swList = sem.specialWeeks || [];
-  const swWithSched = swList.filter(s => (s.schedule || []).length > 0).length;
+let complianceSubTab = 'checklist'; // 'checklist' | 'pdf'
 
-  switch (itemId) {
-    case 'law-1':
-      return { ok: true, text: `Indholdsplan oprettet for ${sem.title} (${sem.id}) med ${activeOfferings.length} aktive fag.` };
-    case 'law-2': {
-      const snaps = (sem.snapshots || []).length;
-      return {
-        ok: snaps > 0 && Boolean(sem.approver),
-        text: `${sem.approver || 'Godkender mangler'} · ${snaps} låst(e) snapshot(s) gemt.`
-      };
-    }
-    case 'law-3':
-      return { ok: Boolean(sem.startDate && sem.endDate), text: `${sem.startDate} til ${sem.endDate} (${sem.totalWeeks} uger / ${c.totalCourseDays} dage).` };
-    case 'law-4':
-      return {
-        ok: c.weeklyOk,
-        text: c.weeklyOk
-          ? `Alle ${c.weekReports.length} uger opfylder kravet (5 dage / 21 t., inkl. ${c.flyttedageCount}/4 flyttedage).`
-          : `${c.failingWeeks.length} uge(r) har advarsler — se Ministerietjek-tabellen ovenfor.`
-      };
-    case 'law-5':
-      return { ok: (sem.weeks || []).length >= 1, text: `${(sem.weeks || []).length} uger og ${(sem.periods || []).length} fagperioder beskrevet i forløbsoversigten.` };
-    case 'law-6':
-      return {
-        ok: (sem.baseSchedule || []).length > 0,
-        text: `Grundskema har ${(sem.baseSchedule || []).length} moduler · ${swWithSched}/${swList.length} rejser/temauger har udfyldt skema.`
-      };
-    case 'law-7':
-      return {
-        ok: activeOfferings.length > 0 && c.missingLessons.length === 0,
-        text: `${activeOfferings.length} aktive fag i 5 faggrupper (${activeOfferings.length - c.missingLessons.length} har lektionsplan).`
-      };
-    case 'law-8':
-      return {
-        ok: hasText(docs.guidanceAndMentors),
-        text: `${hasText(docs.guidanceAndMentors) ? 'Vejledning beskrevet' : 'Mangler beskrivelse'} · ${(sem.crossThemes || []).length} tværgående temaer registreret.`
-      };
-    case 'law-9':
-      return {
-        ok: c.overnightsOk,
-        text: `${c.totalOvernights} / ${c.maxAllowedOvernights} tilladte overnatninger ude (§17 stk. 1, maks. ${c.maxConsecutiveNights}/16 i træk).`
-      };
-    case 'law-10':
-      return {
-        ok: hasText(docs.pedagogicalCommunity),
-        text: hasText(docs.pedagogicalCommunity) ? 'Pædagogisk tilrettelagt samvær er beskrevet under Om indholdsplanen.' : 'Mangler beskrivelse under Om indholdsplanen.'
-      };
-    case 'law-11':
-      return {
-        ok: hasText(docs.purposeAndValues),
-        text: hasText(docs.purposeAndValues) ? 'Skolens formål og værdigrundlag er udfyldt.' : 'Mangler værdigrundlag.'
-      };
-    case 'law-12':
-      return {
-        ok: c.ubakOk,
-        text: `Worst-case elev-UBAK: ${c.worstCaseUbakPct}% (Snit: ${c.avgUbakPct}%) — lovkrav ≥ 50%.`
-      };
-    case 'law-13':
-      return {
-        ok: hasText(docs.guidanceAndMentors),
-        text: hasText(docs.guidanceAndMentors) ? 'Mentorordning beskrevet under Vejledning & Teamsamtaler.' : 'Mangler beskrivelse af mentorelever.'
-      };
-    case 'law-14':
-      return {
-        ok: c.missingLanguage.length === 0,
-        text: c.missingLanguage.length === 0
-          ? `Undervisningssprog er angivet på alle ${activeOfferings.length} fag.`
-          : `${c.missingLanguage.length} fag mangler angivelse af undervisningssprog.`
-      };
-    case 'law-15':
-      return {
-        ok: c.hourlyTeacherOk && c.missingTeachers.length === 0,
-        text: `Timelærerandel: ${c.hourlyTeacherPct}% (krav ≤ 25%) · ${c.missingTeachers.length} fag uden lærer.`
-      };
-    default:
-      return { ok: true, text: '' };
-  }
+export function setComplianceSubTab(tab) {
+  complianceSubTab = tab === 'pdf' ? 'pdf' : 'checklist';
 }
 
-export function renderDashboard(container, store, navigateToCourse) {
+export function renderDashboard(container, store, _navigateToCourse) {
   const sem = store.getSemester();
+  const isAdmin = store.isAdmin();
+
+  if (complianceSubTab === 'pdf') {
+    container.innerHTML = `
+      <div class="subtabs no-print" role="tablist" aria-label="Lovkrav og Samlet PDF">
+        <button type="button" class="subtab-btn comp-mode-tab" data-cmode="checklist">⚖️ Lovkrav, UBAK &amp; Tjekliste</button>
+        <button type="button" class="subtab-btn comp-mode-tab active" data-cmode="pdf">🖨 Samlet PDF-indholdsplan (${escapeHtml(sem.id)})</button>
+      </div>
+      <div id="comp-pdf-host"></div>
+    `;
+    container.querySelectorAll('.comp-mode-tab').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        complianceSubTab = /** @type {HTMLElement} */ (btn).dataset.cmode === 'pdf' ? 'pdf' : 'checklist';
+        renderDashboard(container, store, _navigateToCourse);
+      });
+    });
+    renderPrintView(container.querySelector('#comp-pdf-host'), store);
+    return;
+  }
   const c = calculateCompliance(sem, store.state.teachers);
   const flyttedage = sem.flyttedage || [];
-  const sec1 = (sem.lawChecklist || []).filter(x => x.section === 1);
-  const sec2 = (sem.lawChecklist || []).filter(x => x.section !== 1);
+  const lawReport = evaluateLawChecklistReport(sem, c);
+  const sec1 = lawReport.section1;
+  const sec2 = lawReport.section2;
 
   container.innerHTML = `
+    <div class="subtabs" role="tablist" aria-label="Lovkrav og Samlet PDF">
+      <button type="button" class="subtab-btn comp-mode-tab active" data-cmode="checklist">⚖️ Lovkrav, UBAK &amp; Tjekliste</button>
+      ${isAdmin ? `<button type="button" class="subtab-btn comp-mode-tab" data-cmode="pdf">🖨 Samlet PDF-indholdsplan (${escapeHtml(sem.id)})</button>` : ''}
+    </div>
     <div class="page-head">
       <div>
-        <h1>📊 Ministerietjek, UBAK & Flyttedage — ${escapeHtml(sem.title)}</h1>
-        <p class="subtitle">Samlet tilsynsoverblik over højskolelovens krav (§ 1, § 14, § 15 og Tilskudsbekendtgørelsen § 12 stk. 4 & § 17).</p>
+        <h1>⚖️ Lovkrav, UBAK & Tilsyn — ${escapeHtml(sem.title)}</h1>
+        <p class="subtitle">Kernen i indholdsplanen over for tilsynet — tjeklisten herunder indsættes automatisk som Sektion 1 forrest i den samlede PDF-indholdsplan.</p>
       </div>
       <div class="head-actions">
         <button class="btn btn-outline" id="btn-goto-aarsplan">📜 Skolens Årsplan (Lange & Korte kurser) →</button>
@@ -136,22 +79,89 @@ export function renderDashboard(container, store, navigateToCourse) {
       </div>
     </div>
 
+    <!-- FULD FFD TJEKLISTE (alle 15 punkter — vises også forrest i Samlet PDF) -->
+    <section class="card" style="margin-bottom:1.15rem;">
+      <div class="section-head">
+        <div>
+          <h2 style="margin:0;">✅ Lovpligtig Tjekliste (FFD Vejledning om Indholdsplaner)</h2>
+          <p class="muted small" style="margin:.2rem 0 0;">
+            <strong>${lawReport.okCount} af ${lawReport.totalCount}</strong> punkter er dokumenteret opfyldt i appens data (${lawReport.checkedCount}/${lawReport.totalCount} manuelt afkrydset). Indgår automatisk som <strong>Sektion 1</strong> forrest i Samlet PDF.
+          </p>
+        </div>
+        <span class="badge ${lawReport.missingCount === 0 ? 'badge-ok' : 'badge-warn'}">
+          ${lawReport.missingCount === 0 ? '✓ Klar til tilsyn' : `⚠ ${lawReport.missingCount} mangler opmærksomhed`}
+        </span>
+      </div>
+
+      <h3 style="margin-top:.75rem;">1. Udarbejdelse og godkendelse af indholdsplanerne</h3>
+      <div class="law-ev-list">
+        ${sec1
+          .map(
+            (item) => `
+          <div class="law-ev-item ${item.ok ? 'ev-ok' : 'ev-warn'}">
+            <div class="law-ev-top">
+              <label class="law-ev-label">
+                <input type="checkbox" class="law-chk" data-id="${escapeHtml(item.id)}" ${item.checked ? 'checked' : ''} />
+                <strong>${escapeHtml(item.label)}</strong>
+              </label>
+              <div class="law-ev-actions">
+                <span class="badge ${item.ok ? 'badge-ok' : 'badge-warn'}">${item.ok ? '✓ Opfyldt i data' : '⚠ Mangler'}</span>
+                ${item.targetView ? `<button type="button" class="link-btn law-jump" data-view="${escapeHtml(item.targetView)}">Se her →</button>` : ''}
+              </div>
+            </div>
+            <div class="law-ev-auto">${escapeHtml(item.evidenceText)}</div>
+            <input type="text" class="law-note-inp" data-id="${escapeHtml(item.id)}" value="${escapeHtml(item.note || '')}" placeholder="Tilføj evt. egen begrundelse / protokol-reference (medtages i Samlet PDF)..." />
+          </div>
+        `
+          )
+          .join('')}
+      </div>
+
+      <h3 style="margin-top:1.15rem;">2. Indhold i indholdsplanerne</h3>
+      <div class="law-ev-list">
+        ${sec2
+          .map(
+            (item) => `
+          <div class="law-ev-item ${item.ok ? 'ev-ok' : 'ev-warn'}">
+            <div class="law-ev-top">
+              <label class="law-ev-label">
+                <input type="checkbox" class="law-chk" data-id="${escapeHtml(item.id)}" ${item.checked ? 'checked' : ''} />
+                <strong>${escapeHtml(item.label)}</strong>
+              </label>
+              <div class="law-ev-actions">
+                <span class="badge ${item.ok ? 'badge-ok' : 'badge-warn'}">${item.ok ? '✓ Opfyldt i data' : '⚠ Tjek'}</span>
+                ${item.targetView ? `<button type="button" class="link-btn law-jump" data-view="${escapeHtml(item.targetView)}">Se her →</button>` : ''}
+              </div>
+            </div>
+            <div class="law-ev-auto">${escapeHtml(item.evidenceText)}</div>
+            <input type="text" class="law-note-inp" data-id="${escapeHtml(item.id)}" value="${escapeHtml(item.note || '')}" placeholder="Tilføj evt. egen begrundelse / bemærkning til tilsyn (medtages i Samlet PDF)..." />
+          </div>
+        `
+          )
+          .join('')}
+      </div>
+    </section>
+
     <!-- FLYTTE-DAGE STYRING (Sammenfoldelig) -->
     <details class="card collapsible-card" style="margin-bottom:1.15rem;">
       <summary class="collapsible-summary">
         <div class="summary-left">
           <span class="summary-title">🔁 Flyttedage (${c.flyttedageCount} / 4 brugt)</span>
           <span class="badge ${c.flyttedageOk ? 'badge-ok' : 'badge-bad'}">${c.flyttedageOk ? '✓ Inden for kvoten' : '⚠ Over 4 flyttedage!'}</span>
-          ${flyttedage.map(fd => `<span class="chip">U${fd.fromWeek} → U${fd.toWeek}</span>`).join('')}
+          ${flyttedage.map((fd) => `<span class="chip">U${fd.fromWeek} → U${fd.toWeek}</span>`).join('')}
         </div>
-        <span class="summary-toggle-label">Administrér flyttedage ▾</span>
+        <span class="summary-chevron" aria-hidden="true"><svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="5 7.5 10 12.5 15 7.5"></polyline></svg></span>
       </summary>
       <div class="collapsible-body">
         <p class="muted small" style="margin-top:0;">Højst <strong>4 flyttedage pr. skoleår</strong> (kurser ≥ 12 uger). Parrer én <strong>reduceret uge (4 dage / 17 t.)</strong> med én <strong>forøget uge (6 dage / 25 t.)</strong>.</p>
 
-      ${flyttedage.length > 0 ? `
+      ${
+        flyttedage.length > 0
+          ? `
         <div class="rev-list" style="margin-bottom:.75rem;">
-          ${flyttedage.map(fd => `
+          ${flyttedage
+            .map(
+              (fd) => `
             <div class="rev-row">
               <div>
                 <strong>Uge ${fd.fromWeek} (4 dage / 17 t.) → Uge ${fd.toWeek} (6 dage / 25 t.)</strong>
@@ -159,19 +169,23 @@ export function renderDashboard(container, store, navigateToCourse) {
               </div>
               <button type="button" class="btn btn-sm btn-danger-outline btn-del-flyt" data-id="${escapeHtml(fd.id)}">Fjern</button>
             </div>
-          `).join('')}
+          `
+            )
+            .join('')}
         </div>
-      ` : '<p class="small muted">Ingen flyttedage registreret endnu.</p>'}
+      `
+          : '<p class="small muted">Ingen flyttedage registreret endnu.</p>'
+      }
 
       <form id="add-flyt-form" class="inline-form" style="padding-top:.6rem;border-top:1px solid var(--border);">
         <select name="fromWeek" required>
           <option value="">Fra uge (4d / 17t)...</option>
-          ${(sem.weeks || []).map(w => `<option value="${w.week}">Uge ${w.week}: ${escapeHtml(w.title.slice(0, 28))}</option>`).join('')}
+          ${(sem.weeks || []).map((w) => `<option value="${w.week}">Uge ${w.week}: ${escapeHtml(w.title.slice(0, 28))}</option>`).join('')}
         </select>
         <span>→</span>
         <select name="toWeek" required>
           <option value="">Til uge (6d / 25t)...</option>
-          ${(sem.weeks || []).map(w => `<option value="${w.week}">Uge ${w.week}: ${escapeHtml(w.title.slice(0, 28))}</option>`).join('')}
+          ${(sem.weeks || []).map((w) => `<option value="${w.week}">Uge ${w.week}: ${escapeHtml(w.title.slice(0, 28))}</option>`).join('')}
         </select>
         <input type="text" name="note" placeholder="Begrundelse (fx Restitutionsfredag → La Santa)" style="flex:1;min-width:200px;" />
         <button type="submit" class="btn btn-primary btn-sm">+ Registrér flyttedag</button>
@@ -211,7 +225,9 @@ export function renderDashboard(container, store, navigateToCourse) {
             </tr>
           </thead>
           <tbody>
-            ${c.weekReports.map(r => `
+            ${c.weekReports
+              .map(
+                (r) => `
               <tr class="${r.ok ? '' : 'row-bad'}">
                 <td style="white-space:nowrap;">
                   <strong>Uge ${r.week}</strong>
@@ -235,7 +251,9 @@ export function renderDashboard(container, store, navigateToCourse) {
                 <td class="small muted">${escapeHtml(r.flytLabel || 'Ordinær kursusuge (≥ 5d / 21t)')}${r.warnings.length ? `<div style="color:#b91c1c;font-weight:600;">⚠ ${escapeHtml(r.warnings.join(' · '))}</div>` : ''}</td>
                 <td><span class="badge ${r.ok ? 'badge-ok' : 'badge-bad'}">${r.ok ? '✓ Opfyldt' : '⚠ Tjek'}</span></td>
               </tr>
-            `).join('')}
+            `
+              )
+              .join('')}
           </tbody>
           <tfoot>
             <tr style="background:#f8fafc;font-weight:700;">
@@ -260,62 +278,14 @@ export function renderDashboard(container, store, navigateToCourse) {
       </div>
     </section>
 
-    <!-- FULD FFD TJEKLISTE (alle 15 punkter fra indholdsplanen med klikbare genveje) -->
-    <section class="card">
-      <h2>✅ Lovpligtig Tjekliste (FFD Vejledning om Indholdsplaner)</h2>
-      <p class="muted small">Klik på <strong>Se her →</strong> for at hoppe direkte til det tilhørende afsnit i appen.</p>
-
-      <h3 style="margin-top:.75rem;">1. Udarbejdelse og godkendelse af indholdsplanerne</h3>
-      <div class="law-ev-list">
-        ${sec1.map(item => {
-          const ev = getLawEvidence(item.id, sem, c);
-          return `
-            <div class="law-ev-item ${ev.ok ? 'ev-ok' : 'ev-warn'}">
-              <div class="law-ev-top">
-                <label class="law-ev-label">
-                  <input type="checkbox" class="law-chk" data-id="${escapeHtml(item.id)}" ${item.checked ? 'checked' : ''} />
-                  <strong>${escapeHtml(item.label)}</strong>
-                </label>
-                <div class="law-ev-actions">
-                  <span class="badge ${ev.ok ? 'badge-ok' : 'badge-warn'}">${ev.ok ? '✓ Opfyldt i data' : '⚠ Mangler'}</span>
-                  ${item.targetView ? `<button type="button" class="link-btn law-jump" data-view="${escapeHtml(item.targetView)}">Se her →</button>` : ''}
-                </div>
-              </div>
-              <div class="law-ev-auto">${escapeHtml(ev.text)}</div>
-              <input type="text" class="law-note-inp" data-id="${escapeHtml(item.id)}" value="${escapeHtml(item.note || '')}" placeholder="Tilføj evt. egen begrundelse / protokol-reference..." />
-            </div>
-          `;
-        }).join('')}
-      </div>
-
-      <h3 style="margin-top:1.15rem;">2. Indhold i indholdsplanerne</h3>
-      <div class="law-ev-list">
-        ${sec2.map(item => {
-          const ev = getLawEvidence(item.id, sem, c);
-          return `
-            <div class="law-ev-item ${ev.ok ? 'ev-ok' : 'ev-warn'}">
-              <div class="law-ev-top">
-                <label class="law-ev-label">
-                  <input type="checkbox" class="law-chk" data-id="${escapeHtml(item.id)}" ${item.checked ? 'checked' : ''} />
-                  <strong>${escapeHtml(item.label)}</strong>
-                </label>
-                <div class="law-ev-actions">
-                  <span class="badge ${ev.ok ? 'badge-ok' : 'badge-warn'}">${ev.ok ? '✓ Opfyldt i data' : '⚠ Tjek'}</span>
-                  ${item.targetView ? `<button type="button" class="link-btn law-jump" data-view="${escapeHtml(item.targetView)}">Se her →</button>` : ''}
-                </div>
-              </div>
-              <div class="law-ev-auto">${escapeHtml(ev.text)}</div>
-              <input type="text" class="law-note-inp" data-id="${escapeHtml(item.id)}" value="${escapeHtml(item.note || '')}" placeholder="Tilføj evt. egen begrundelse / bemærkning til tilsyn..." />
-            </div>
-          `;
-        }).join('')}
-      </div>
-    </section>
   `;
 
   container.querySelector('#btn-print-ubak-weeks')?.addEventListener('click', () => {
     const w = window.open('', '_blank', 'width=1050,height=840');
-    if (!w) { showToast('Tillad pop-up vinduer i browseren for at udskrive.'); return; }
+    if (!w) {
+      showToast('Tillad pop-up vinduer i browseren for at udskrive.');
+      return;
+    }
     w.document.write(`<!doctype html><html lang="da"><head><meta charset="UTF-8" />
       <title>Uge- & UBAK-dokumentation — ${escapeHtml(sem.title)}</title>
       <style>
@@ -351,7 +321,9 @@ export function renderDashboard(container, store, navigateToCourse) {
             </tr>
           </thead>
           <tbody>
-            ${c.weekReports.map(r => `
+            ${c.weekReports
+              .map(
+                (r) => `
               <tr>
                 <td><strong>U${r.week}</strong></td>
                 <td style="white-space:nowrap;">${escapeHtml(r.dateSpanLabel)}</td>
@@ -363,7 +335,9 @@ export function renderDashboard(container, store, navigateToCourse) {
                 <td>${r.worstUbakPct}%</td>
                 <td>${escapeHtml(r.flytLabel || 'Ordinær uge')}</td>
               </tr>
-            `).join('')}
+            `
+              )
+              .join('')}
           </tbody>
           <tfoot>
             <tr>
@@ -392,11 +366,18 @@ export function renderDashboard(container, store, navigateToCourse) {
     window.dispatchEvent(new CustomEvent('vih:navigate', { detail: { view: 'calendar', sub: 'aarsplan' } }));
   });
 
+  container.querySelectorAll('.comp-mode-tab').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      complianceSubTab = /** @type {HTMLElement} */ (btn).dataset.cmode === 'pdf' ? 'pdf' : 'checklist';
+      renderDashboard(container, store, _navigateToCourse);
+    });
+  });
   container.querySelector('#btn-goto-print')?.addEventListener('click', () => {
-    window.dispatchEvent(new CustomEvent('vih:navigate', { detail: { view: 'print' } }));
+    complianceSubTab = 'pdf';
+    renderDashboard(container, store, _navigateToCourse);
   });
 
-  container.querySelectorAll('.law-note-inp').forEach(inp => {
+  container.querySelectorAll('.law-note-inp').forEach((inp) => {
     let t = null;
     inp.addEventListener('input', (e) => {
       clearTimeout(t);
@@ -405,11 +386,11 @@ export function renderDashboard(container, store, navigateToCourse) {
     inp.addEventListener('change', (e) => store.updateLawChecklistNote(e.target.dataset.id, e.target.value));
   });
 
-  container.querySelectorAll('.law-chk').forEach(chk => {
+  container.querySelectorAll('.law-chk').forEach((chk) => {
     chk.addEventListener('change', (e) => store.toggleLawChecklist(e.target.dataset.id));
   });
 
-  container.querySelectorAll('.law-jump').forEach(btn => {
+  container.querySelectorAll('.law-jump').forEach((btn) => {
     btn.addEventListener('click', (e) => {
       e.preventDefault();
       window.dispatchEvent(new CustomEvent('vih:navigate', { detail: { view: btn.dataset.view } }));
@@ -421,12 +402,15 @@ export function renderDashboard(container, store, navigateToCourse) {
     const fd = new FormData(e.target);
     const fromW = Number(fd.get('fromWeek'));
     const toW = Number(fd.get('toWeek'));
-    if (fromW === toW) { showToast('En flyttedag skal gå mellem to forskellige kursusuger.'); return; }
+    if (fromW === toW) {
+      showToast('En flyttedag skal gå mellem to forskellige kursusuger.');
+      return;
+    }
     await store.addFlyttedag(fromW, toW, fd.get('note'));
     showToast(`Flyttedag registreret: Uge ${fromW} → Uge ${toW}`);
   });
 
-  container.querySelectorAll('.btn-del-flyt').forEach(btn => {
+  container.querySelectorAll('.btn-del-flyt').forEach((btn) => {
     btn.addEventListener('click', () => store.deleteFlyttedag(btn.dataset.id));
   });
 }

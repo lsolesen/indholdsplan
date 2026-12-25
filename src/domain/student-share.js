@@ -1,0 +1,621 @@
+/**
+ * Ren domænemotor til sikker, login-fri elev-deling via QR-kode & direkte link (`src/domain/student-share.js`).
+ *
+ * Sikkerhedsprincip:
+ * - Bygger et strengt saniteret elev-dokument (`PublicShareDoc`) ud fra lærerens valgte visningsindstillinger.
+ * - Fjerner altid interne lærernoter (`internalNotes`), `ubakPct`, bænken, arkiverede rækker,
+ *   kladde-forslag (`proposals`), `todos`, `revisions`, `deletedIds`, lærer-e-mails og øvrige semesterdata.
+ */
+
+import {
+  analyzeOfferingSchedule,
+  buildDateRangeColumns,
+  formatSpecialDateTimeSpan,
+  getIsoWeekNumber,
+  getWeekDatesMap,
+  isLessonEffectivelyCancelled,
+  normalizeScheduleForColumns
+} from './calendar-engine.js';
+import { getSplitPurposeAndDescription } from './course-prose-helpers.js';
+import { FAGGRUPPER } from './faggrupper.js';
+import { sanitizeRichHtmlPure } from './html-whitelist.js';
+import { DAYS_5, DAYS_7 } from './schedule-palette.js';
+import {
+  buildCourseCommonWithSharedWeekFrame,
+  evaluateShortCourseCompliance
+} from './short-courses-engine.js';
+import { buildCombinedAllTracksSchedule, normalizeSpecialWeekSubTracks } from './special-week-tracks.js';
+
+/**
+ * Genererer et uforudsigeligt delings-ID (`sh_...`, >70 bits entropi).
+ * @returns {string}
+ */
+export function generateRandomShareId() {
+  const alphabet = 'abcdefghjkmnpqrstuvwxyz23456789';
+  let token = 'sh_';
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    const arr = new Uint8Array(15);
+    crypto.getRandomValues(arr);
+    for (let i = 0; i < arr.length; i++) {
+      token += alphabet[arr[i] % alphabet.length];
+    }
+    return token;
+  }
+  for (let i = 0; i < 15; i++) {
+    token += alphabet[Math.floor(Math.random() * alphabet.length)];
+  }
+  return token;
+}
+
+/**
+ * Tjekker om en URL-hash er en isoleret elev-visningsrute (`#/elev/<shareId>` eller `#/share/<shareId>`).
+ * @param {string | undefined | null} hashStr
+ * @returns {{ shareId: string } | null}
+ */
+export function parseStudentShareHash(hashStr) {
+  const raw = String(hashStr || '')
+    .replace(/^#\/?/, '')
+    .trim();
+  if (!raw) return null;
+  const [route, rawId] = raw.split(/[/?&]/);
+  if ((route === 'elev' || route === 'share') && rawId && /^sh_[a-zA-Z0-9_-]{6,48}$/.test(rawId)) {
+    return { shareId: rawId };
+  }
+  return null;
+}
+
+/**
+ * Bygger det fulde delingslink ud fra aktuel origin + pathname og `shareId`.
+ * @param {string} baseOriginAndPath
+ * @param {string} shareId
+ * @returns {string}
+ */
+export function buildStudentShareUrl(baseOriginAndPath, shareId) {
+  const cleanBase = String(baseOriginAndPath || '')
+    .split('#')[0]
+    .split('?')[0];
+  return `${cleanBase}#/elev/${encodeURIComponent(shareId)}`;
+}
+
+function sanitizeSafeLinks(rawLinks) {
+  if (!Array.isArray(rawLinks)) return [];
+  const out = [];
+  for (const item of rawLinks) {
+    if (!item || typeof item !== 'object') continue;
+    const url = String(item.url || '').trim();
+    const low = url.toLowerCase();
+    if (!low.startsWith('https://') && !low.startsWith('http://') && !low.startsWith('mailto:')) {
+      continue;
+    }
+    out.push({
+      url,
+      label: String(item.label || url).trim() || 'Link'
+    });
+  }
+  return out;
+}
+
+function resolveDisplayTeacherNames(idsOrInits, teachersList, mode = 'short') {
+  if (!Array.isArray(idsOrInits) || idsOrInits.length === 0) return [];
+  const byId = new Map();
+  const byInit = new Map();
+  for (const t of teachersList || []) {
+    if (!t || !t.id) continue;
+    byId.set(String(t.id).toLowerCase(), t);
+    if (t.initials) byInit.set(String(t.initials).toUpperCase(), t);
+  }
+
+  return idsOrInits
+    .map((raw) => {
+      const s = String(raw || '').trim();
+      if (!s) return '';
+      const found = byId.get(s.toLowerCase()) || byInit.get(s.toUpperCase());
+      if (!found) {
+        return s.includes('@') ? s.split('@')[0] : s;
+      }
+      if (mode === 'initials') return found.initials || found.name;
+      const firstName = String(found.name || '').split(' ')[0] || found.name;
+      return found.initials ? `${firstName} (${found.initials})` : firstName;
+    })
+    .filter(Boolean);
+}
+
+/**
+ * Normaliserer visningsindstillingerne for en Temauge / Rejseuge / Særlig dag.
+ * @param {any} [raw]
+ * @returns {import('../types.js').SpecialWeekShareConfig}
+ */
+export function normalizeSpecialWeekShareConfig(raw = {}) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  return {
+    enabled: Boolean(src.enabled),
+    shareId: String(src.shareId || '').trim(),
+    defaultLayout: src.defaultLayout === 'grid' ? 'grid' : 'list',
+    allowLayoutSwitch: src.allowLayoutSwitch !== false,
+    trackMode: String(src.trackMode || 'student_choice').trim() || 'student_choice',
+    showDescriptions: src.showDescriptions !== false,
+    showTeachers: src.showTeachers !== false,
+    showWeekLinks: src.showWeekLinks !== false,
+    showScheduleNotes: src.showScheduleNotes !== false,
+    showPauses: src.showPauses !== false,
+    showPurpose: Boolean(src.showPurpose),
+    studentMessage: String(src.studentMessage || '').trim(),
+    updatedAt: src.updatedAt || ''
+  };
+}
+
+/**
+ * Normaliserer visningsindstillingerne for et fags Lektionsplan.
+ * @param {any} [raw]
+ * @returns {import('../types.js').CourseShareConfig}
+ */
+export function normalizeCourseShareConfig(raw = {}) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  return {
+    enabled: Boolean(src.enabled),
+    shareId: String(src.shareId || '').trim(),
+    defaultFilter: src.defaultFilter === 'all' ? 'all' : 'upcoming',
+    showContent: src.showContent !== false,
+    showLinks: src.showLinks !== false,
+    showTeachers: src.showTeachers !== false,
+    showCancelledAndSpecial: src.showCancelledAndSpecial !== false,
+    showSongs: src.showSongs !== false,
+    showPurposeAndDesc: Boolean(src.showPurposeAndDesc),
+    studentMessage: String(src.studentMessage || '').trim(),
+    updatedAt: src.updatedAt || ''
+  };
+}
+
+function sanitizeStudentScheduleBlock(blk, cfg, teachersList) {
+  if (!blk || typeof blk !== 'object') return null;
+  if (!cfg.showPauses && blk.type === 'pause') return null;
+  return {
+    id: String(blk.id || ''),
+    day: String(blk.day || 'man'),
+    start: String(blk.start || '08:00'),
+    end: String(blk.end || '09:30'),
+    title: String(blk.title || 'Modul'),
+    type: blk.type === 'pause' ? 'pause' : blk.type === 'samvaer' ? 'samvaer' : 'undervisning',
+    color: String(blk.color || '#2563eb'),
+    textColor: String(blk.textColor || '#ffffff'),
+    note: String(blk.note || '').trim(),
+    content: cfg.showDescriptions ? String(blk.content || '').trim() : '',
+    links: cfg.showDescriptions ? sanitizeSafeLinks(blk.links) : [],
+    songs: cfg.showDescriptions ? String(blk.songs || '').trim() : '',
+    teacherLabels: cfg.showTeachers ? resolveDisplayTeacherNames(blk.teachers, teachersList, 'short') : []
+  };
+}
+
+/**
+ * Bygger det offentlige, saniterede elev-dokument for en Temauge / Rejseuge / Særlig dag.
+ * @param {any} semester
+ * @param {any} sw
+ * @param {Array<any>} [teachersList]
+ * @param {any} [schoolSettings]
+ * @returns {import('../types.js').PublicShareDoc | null}
+ */
+export function buildPublicSpecialWeekShareDoc(semester, sw, teachersList = [], schoolSettings = {}) {
+  if (!semester || !sw) return null;
+  const cfg = normalizeSpecialWeekShareConfig(sw.studentShare);
+  if (!cfg.shareId) return null;
+
+  const customDays = buildDateRangeColumns(sw.startDate, sw.endDate);
+  const weekDates = semester && sw.week ? getWeekDatesMap(semester, sw.week) : {};
+  const stdCols = (sw.dayCount === 7 ? DAYS_7 : DAYS_5).map((d) => ({
+    key: d.key,
+    label: d.label,
+    isoDate: weekDates?.[d.key] || ''
+  }));
+  const dayColumns = customDays || stdCols;
+
+  const rawCommon = customDays
+    ? normalizeScheduleForColumns(
+        (sw.schedule || []).map((b) => ({ ...b })),
+        customDays
+      )
+    : (sw.schedule || []).map((b) => ({ ...b }));
+  const commonSchedule = rawCommon
+    .map((b) => sanitizeStudentScheduleBlock(b, cfg, teachersList))
+    .filter(Boolean);
+
+  const allSubTracks = normalizeSpecialWeekSubTracks(sw.subTracks);
+  const filteredTracks =
+    cfg.trackMode === 'common_only'
+      ? []
+      : cfg.trackMode !== 'student_choice' && allSubTracks.some((t) => t.id === cfg.trackMode)
+        ? allSubTracks.filter((t) => t.id === cfg.trackMode)
+        : allSubTracks;
+
+  const subTracks = filteredTracks.map((tr) => {
+    const normTrSched = customDays
+      ? normalizeScheduleForColumns(
+          tr.schedule.map((b) => ({ ...b })),
+          customDays
+        )
+      : tr.schedule.map((b) => ({ ...b }));
+    return {
+      id: tr.id,
+      name: tr.name,
+      icon: tr.icon,
+      color: tr.color,
+      leaderLabels: cfg.showTeachers ? resolveDisplayTeacherNames(tr.leaders, teachersList, 'short') : [],
+      excludedCommonIds: [...tr.excludedCommonIds],
+      schedule: normTrSched.map((b) => sanitizeStudentScheduleBlock(b, cfg, teachersList)).filter(Boolean)
+    };
+  });
+
+  const cleanTitle =
+    String(sw.title || '')
+      .replace(/^Uge\s*\d+\s*[—–-]\s*/i, '')
+      .trim() || sw.title;
+
+  return {
+    shareId: cfg.shareId,
+    kind: 'special_week',
+    schoolName: String(schoolSettings?.schoolName || 'Vejle Idrætshøjskole'),
+    shortCode: String(schoolSettings?.shortCode || 'VIH'),
+    semesterTitle: String(semester.title || semester.id || ''),
+    title: cleanTitle,
+    subtitle: sw.subtitle || formatSpecialDateTimeSpan(sw),
+    icon: String(sw.icon || (sw.category === 'rejseuge' ? '✈️' : '🎭')),
+    updatedAt: new Date().toISOString(),
+    config: cfg,
+    data: {
+      week: Number(sw.week || 1),
+      category: String(sw.category || 'temauge'),
+      dateSpanLabel: formatSpecialDateTimeSpan(sw),
+      leaderLabels: cfg.showTeachers ? resolveDisplayTeacherNames(sw.leaders, teachersList, 'short') : [],
+      travelMeta: cfg.showScheduleNotes
+        ? {
+            startDate: sw.startDate || '',
+            startTime: sw.startTime || '',
+            endDate: sw.endDate || '',
+            endTime: sw.endTime || ''
+          }
+        : null,
+      weekLinks: cfg.showWeekLinks ? sanitizeSafeLinks(sw.links) : [],
+      scheduleNotesHtml: cfg.showScheduleNotes ? sanitizeRichHtmlPure(sw.scheduleNotes || '') : '',
+      purposeHtml: cfg.showPurpose ? sanitizeRichHtmlPure(sw.purpose || '') : '',
+      dayColumns,
+      commonSchedule,
+      subTracks,
+      lockedSingleTrack:
+        cfg.trackMode !== 'student_choice' && cfg.trackMode !== 'common_only' && subTracks.length === 1
+          ? subTracks[0].id
+          : ''
+    }
+  };
+}
+
+/**
+ * Bygger det offentlige, saniterede elev-dokument for et fags Lektionsplan.
+ * @param {any} semester
+ * @param {any} offering
+ * @param {Array<any>} [teachersList]
+ * @param {any} [schoolSettings]
+ * @returns {import('../types.js').PublicShareDoc | null}
+ */
+export function buildPublicCourseShareDoc(semester, offering, teachersList = [], schoolSettings = {}) {
+  if (!semester || !offering) return null;
+  const cfg = normalizeCourseShareConfig(offering.studentShare);
+  if (!cfg.shareId) return null;
+
+  const grp = FAGGRUPPER[offering.group] || { label: offering.group || 'Fag', color: '#2563eb' };
+  const periodObj = (semester.periods || []).find((p) => p.id === offering.periodId) || null;
+  const activeRaw = (offering.lessons || [])
+    .filter((l) => l && !l.archived && !l.benched)
+    .sort(
+      (a, b) =>
+        (a.date || '9999').localeCompare(b.date || '9999') || (a.time || '').localeCompare(b.time || '')
+    );
+
+  const { lessonAlerts } = analyzeOfferingSchedule(semester, offering, activeRaw, periodObj);
+
+  let runningNum = 0;
+  const lessons = [];
+  for (const les of activeRaw) {
+    const alert = lessonAlerts.get(les.id);
+    const isCanc = isLessonEffectivelyCancelled(les, alert);
+    if (isCanc && !cfg.showCancelledAndSpecial) continue;
+
+    if (!isCanc) runningNum += 1;
+    const cancelReason = les.cancelled
+      ? String(les.cancelReason || 'Aflyst')
+      : isCanc
+        ? String(alert?.text || 'Undervisningsfri / Særprogram')
+        : '';
+
+    const lesTeacherIds =
+      Array.isArray(les.teachers) && les.teachers.length > 0
+        ? les.teachers
+        : les.teacher
+          ? [les.teacher]
+          : [];
+
+    lessons.push({
+      id: String(les.id),
+      num: isCanc ? null : runningNum,
+      week: getIsoWeekNumber(les.date) || 0,
+      date: String(les.date || ''),
+      time: String(les.time || ''),
+      title: String(les.title || '').trim(),
+      content: cfg.showContent ? String(les.content || '').trim() : '',
+      links: cfg.showLinks ? sanitizeSafeLinks(les.links) : [],
+      songs: cfg.showSongs && offering.enableSongLog ? String(les.songs || '').trim() : '',
+      agendaTitles: Array.isArray(les.agendaItems)
+        ? les.agendaItems.map((a) => String(a?.title || '').trim()).filter(Boolean)
+        : [],
+      teacherLabels: cfg.showTeachers
+        ? resolveDisplayTeacherNames(lesTeacherIds, teachersList, 'initials')
+        : [],
+      isCancelled: isCanc,
+      cancelReason
+    });
+  }
+
+  const specialBanners = [];
+  if (cfg.showCancelledAndSpecial && periodObj) {
+    const pStart = Number(periodObj.startWeek || 1);
+    const pEnd = Number(periodObj.endWeek || 53);
+    for (const w of semester.weeks || []) {
+      if (w.week < pStart || w.week > pEnd) continue;
+      if (w.kind === 'rejseuge' || w.kind === 'temauge' || w.kind === 'special') {
+        specialBanners.push({
+          week: Number(w.week),
+          kind: String(w.kind),
+          title: String(w.title || `Uge ${w.week}`)
+        });
+      }
+    }
+  }
+
+  const splitProse = cfg.showPurposeAndDesc
+    ? getSplitPurposeAndDescription(offering)
+    : { purpose: '', description: '' };
+
+  return {
+    shareId: cfg.shareId,
+    kind: 'course_plan',
+    schoolName: String(schoolSettings?.schoolName || 'Vejle Idrætshøjskole'),
+    shortCode: String(schoolSettings?.shortCode || 'VIH'),
+    semesterTitle: String(semester.title || semester.id || ''),
+    title: String(offering.title || 'Fag'),
+    subtitle: periodObj
+      ? `${periodObj.name} (Uge ${periodObj.startWeek}–${periodObj.endWeek})`
+      : String(offering.periodId || ''),
+    icon: '📚',
+    updatedAt: new Date().toISOString(),
+    config: cfg,
+    data: {
+      groupLabel: grp.label,
+      groupColor: grp.color,
+      periodLabel: periodObj
+        ? `${periodObj.name} (U${periodObj.startWeek}–${periodObj.endWeek})`
+        : String(offering.periodId || ''),
+      language: String(offering.language || ''),
+      teacherLabels: cfg.showTeachers
+        ? resolveDisplayTeacherNames(offering.teachers, teachersList, 'short')
+        : [],
+      purposeHtml: cfg.showPurposeAndDesc ? sanitizeRichHtmlPure(splitProse.purpose) : '',
+      descriptionHtml: cfg.showPurposeAndDesc ? sanitizeRichHtmlPure(splitProse.description) : '',
+      lessons,
+      specialBanners
+    }
+  };
+}
+
+/**
+ * Normaliserer de 3 delingsprofiler på et kort kursus (`schedule`, `lessons`, `ministry`).
+ * @param {any} [rawShares]
+ */
+export function normalizeShortCourseSharesMap(rawShares = {}) {
+  const src = rawShares && typeof rawShares === 'object' ? rawShares : {};
+  const ls = src.lessons && typeof src.lessons === 'object' ? src.lessons : {};
+  const mn = src.ministry && typeof src.ministry === 'object' ? src.ministry : {};
+  return {
+    schedule: normalizeSpecialWeekShareConfig(src.schedule),
+    lessons: {
+      enabled: Boolean(ls.enabled),
+      shareId: String(ls.shareId || '').trim(),
+      showTeachers: ls.showTeachers !== false,
+      showLinks: ls.showLinks !== false,
+      studentMessage: String(ls.studentMessage || '').trim(),
+      updatedAt: ls.updatedAt || ''
+    },
+    ministry: {
+      enabled: Boolean(mn.enabled),
+      shareId: String(mn.shareId || '').trim(),
+      includeChecklist: mn.includeChecklist !== false,
+      includeFrameworkDocs: mn.includeFrameworkDocs !== false,
+      includeKrydsskema: mn.includeKrydsskema !== false,
+      updatedAt: mn.updatedAt || ''
+    }
+  };
+}
+
+/**
+ * Bygger offentligt delingsdokument for en af de 3 profiler på et kort højskolekursus:
+ * - `'schedule'`: Mobil-skarpt kursist-skema (inkl. Fælles ugeramme + Kursets fællesskema + evt. Voksen-/Børnespor)
+ * - `'lessons'`: Modul- og lektionsoversigt dag for dag med beskrivelser og links
+ * - `'ministry'`: Komplet officiel Indholdsplan til Slots- og Kulturstyrelsen / vih.dk (inkl. Ministerie-tjekliste, årsrammer, Krydsskema & UBAK)
+ *
+ * @param {import('../types.js').ShortCourseYearDoc} yearDoc
+ * @param {import('../types.js').ShortCourseDoc} course
+ * @param {'schedule' | 'lessons' | 'ministry'} profileKey
+ * @param {Array<any>} [teachersList]
+ * @param {any} [schoolSettings]
+ * @returns {any | null}
+ */
+export function buildPublicShortCourseShareDoc(
+  yearDoc,
+  course,
+  profileKey,
+  teachersList = [],
+  schoolSettings = {}
+) {
+  if (!yearDoc || !course) return null;
+  const shares = normalizeShortCourseSharesMap(course.shares);
+  const customDays = buildDateRangeColumns(course.startDate, course.endDate) || [];
+  const { mergedCommon } = buildCourseCommonWithSharedWeekFrame(course, yearDoc, customDays);
+
+  if (profileKey === 'schedule') {
+    const cfg = shares.schedule;
+    if (!cfg.shareId) return null;
+    const virtualSw = {
+      ...course,
+      week: getIsoWeekNumber(course.startDate) || 27,
+      category: 'temauge',
+      purpose: course.overviewHtml || '',
+      schedule: mergedCommon,
+      studentShare: cfg
+    };
+    return buildPublicSpecialWeekShareDoc(
+      { id: yearDoc.id, title: `Kort kursus · ${yearDoc.label}` },
+      virtualSw,
+      teachersList,
+      schoolSettings
+    );
+  }
+
+  const subTracks = normalizeSpecialWeekSubTracks(course.subTracks);
+  const combinedBlocks =
+    subTracks.length > 0 ? buildCombinedAllTracksSchedule(mergedCommon, subTracks) : mergedCommon;
+
+  if (profileKey === 'lessons') {
+    const cfg = shares.lessons;
+    if (!cfg.shareId) return null;
+    const nonPause = combinedBlocks.filter((b) => b && b.type !== 'pause');
+    const colIsoMap = new Map(customDays.map((c) => [c.key, { label: c.label, isoDate: c.isoDate }]));
+
+    const modules = nonPause.map((m, idx) => {
+      const colMeta = colIsoMap.get(m.day) || { label: m.day, isoDate: '' };
+      const dispTitle = m._fromSubTrackId && m._origTitle ? m._origTitle : m.title || 'Modul';
+      const trackLabel = m._fromSubTrackId
+        ? `${m._fromSubTrackIcon || ''} ${m._fromSubTrackName}`.trim()
+        : m._isFromSharedWeekFrame
+          ? '🏡 Fælles for ugen'
+          : subTracks.length > 0
+            ? '🌐 Fælles'
+            : '';
+
+      return {
+        id: String(m.id || `m-${idx}`),
+        num: idx + 1,
+        dayLabel: colMeta.label,
+        date: colMeta.isoDate || '',
+        time: `${m.start || ''}–${m.end || ''}`,
+        title: dispTitle,
+        trackLabel,
+        note: String(m.note || '').trim(),
+        content: String(m.content || '').trim(),
+        links: cfg.showLinks ? sanitizeSafeLinks(m.links) : [],
+        songs: String(m.songs || '').trim(),
+        teacherLabels: cfg.showTeachers ? resolveDisplayTeacherNames(m.teachers, teachersList, 'short') : []
+      };
+    });
+
+    return {
+      shareId: cfg.shareId,
+      kind: 'short_course',
+      subKind: 'lessons',
+      schoolName: String(schoolSettings?.schoolName || 'Vejle Idrætshøjskole'),
+      shortCode: String(schoolSettings?.shortCode || 'VIH'),
+      semesterTitle: `Kort kursus · ${yearDoc.label}`,
+      title: course.title,
+      subtitle: course.subtitle || formatSpecialDateTimeSpan(course),
+      icon: course.icon || '☀️',
+      updatedAt: new Date().toISOString(),
+      config: cfg,
+      data: {
+        leaderLabels: cfg.showTeachers
+          ? resolveDisplayTeacherNames(course.leaders, teachersList, 'short')
+          : [],
+        overviewHtml: sanitizeRichHtmlPure(course.overviewHtml || ''),
+        weekLinks: cfg.showLinks ? sanitizeSafeLinks(course.links) : [],
+        modules
+      }
+    };
+  }
+
+  if (profileKey === 'ministry') {
+    const cfg = shares.ministry;
+    if (!cfg.shareId) return null;
+    const comp = evaluateShortCourseCompliance(course, yearDoc, teachersList);
+    const colIsoMap = new Map(customDays.map((c) => [c.key, { label: c.label, isoDate: c.isoDate }]));
+    const nonPause = combinedBlocks.filter((b) => b && b.type !== 'pause');
+
+    const modules = nonPause.map((m) => {
+      const colMeta = colIsoMap.get(m.day) || { label: m.day, isoDate: '' };
+      const dispTitle = m._fromSubTrackId && m._origTitle ? m._origTitle : m.title || 'Modul';
+      const scopeLabel = m._fromSubTrackId
+        ? `${m._fromSubTrackIcon || ''} ${m._fromSubTrackName}`.trim()
+        : m._isFromSharedWeekFrame
+          ? 'Fælles ugeramme'
+          : subTracks.length > 0
+            ? 'Fællesskema'
+            : 'Alle';
+      return {
+        dayLabel: colMeta.label,
+        date: colMeta.isoDate || '',
+        time: `${m.start || ''}–${m.end || ''}`,
+        title: dispTitle,
+        scopeLabel,
+        type: m.type === 'undervisning' ? 'undervisning' : 'samvaer',
+        ubakPct: m.type === 'undervisning' ? Number(m.ubakPct ?? 0) : null,
+        content: String(m.content || '').trim(),
+        teacherLabels: resolveDisplayTeacherNames(m.teachers, teachersList, 'short')
+      };
+    });
+
+    return {
+      shareId: cfg.shareId,
+      kind: 'short_course',
+      subKind: 'ministry',
+      schoolName: String(schoolSettings?.schoolName || 'Vejle Idrætshøjskole'),
+      shortCode: String(schoolSettings?.shortCode || 'VIH'),
+      semesterTitle: yearDoc.label,
+      title: course.title,
+      subtitle: formatSpecialDateTimeSpan(course),
+      icon: course.icon || '☀️',
+      updatedAt: new Date().toISOString(),
+      config: cfg,
+      data: {
+        department: course.department || '',
+        isFamilyCourse: Boolean(course.isFamilyCourse),
+        courseDays: comp.courseDays,
+        subsidyWeeks: comp.subsidyWeeks,
+        reqHours: comp.reqHours,
+        reqDays: comp.reqDays,
+        approvedBy: course.approvedBy || yearDoc.defaultApprover || '',
+        approvedDate: course.approvedDate || '',
+        boardDelegationDate: yearDoc.boardDelegationDate || '',
+        leaderLabels: resolveDisplayTeacherNames(course.leaders, teachersList, 'short'),
+        fastTeacherPct: comp.fastTeacherPct,
+        hourlyTeacherPct: comp.hourlyTeacherPct,
+        overviewHtml: sanitizeRichHtmlPure(course.overviewHtml || ''),
+        scheduleNotesHtml: sanitizeRichHtmlPure(course.scheduleNotes || ''),
+        effectiveDocs: cfg.includeFrameworkDocs
+          ? comp.effectiveDocs.map((d) => ({
+              title: d.title,
+              lawRef: d.lawRef,
+              isOverridden: d.isOverridden,
+              html: sanitizeRichHtmlPure(d.html)
+            }))
+          : [],
+        trackKrydsReports: comp.trackReports.map((tr) => ({
+          trackName: tr.trackName,
+          uvHours: tr.kryds.uvHours,
+          samvaerHours: tr.kryds.samvaerHours,
+          ubakHours: tr.kryds.ubakHours,
+          ubakPct: tr.kryds.ubakPct,
+          effectiveTeachingDays: tr.kryds.effectiveTeachingDays,
+          dayRows: tr.kryds.dayRows
+        })),
+        ministryChecklist: cfg.includeChecklist ? comp.ministryChecklist : [],
+        modules
+      }
+    };
+  }
+
+  return null;
+}

@@ -9,8 +9,10 @@
 
 import { escapeHtml } from './utils.js';
 
-export function isSafeHttpOrMailtoUrl(rawUrl) {
-  const clean = String(rawUrl || '').trim().replace(/[\u0000-\u0020]+/g, '');
+function isSafeHttpOrMailtoUrl(rawUrl) {
+  const clean = String(rawUrl || '')
+    .trim()
+    .replace(/[\u0000-\u0020]+/g, '');
   if (!clean) return false;
   if (/^(javascript|data|vbscript|file):/i.test(clean)) return false;
   return true;
@@ -58,13 +60,25 @@ export function normalizeLinksArray(rawLinks) {
   return out;
 }
 
-export function renderLinksChipsHtml(links, { addMoreTitle = 'Tilføj endnu et link', readOnly = false } = {}) {
+export function renderLinksChipsHtml(
+  links,
+  { addMoreTitle = 'Tilføj endnu et link', readOnly = false } = {}
+) {
   const clean = normalizeLinksArray(links);
   if (clean.length === 0) return '';
-  return clean.map((lnk, idx) => `
+  return (
+    clean
+      .map(
+        (lnk, idx) => `
     <span class="les-link-chip">
       <a href="${escapeHtml(lnk.url)}" target="_blank" rel="noopener noreferrer" class="les-link-a" title="${escapeHtml(lnk.url)}">🔗 ${escapeHtml(lnk.label)} ↗</a>
       ${!readOnly ? `<button type="button" class="les-link-remove" data-lidx="${idx}" title="Fjern link">×</button>` : ''}
     </span>
-  `).join('') + (!readOnly ? `<button type="button" class="les-link-add-more" title="${escapeHtml(addMoreTitle)}">+</button>` : '');
+  `
+      )
+      .join('') +
+    (!readOnly
+      ? `<button type="button" class="les-link-add-more" title="${escapeHtml(addMoreTitle)}">+</button>`
+      : '')
+  );
 }

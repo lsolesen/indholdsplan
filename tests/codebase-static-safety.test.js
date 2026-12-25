@@ -1,0 +1,135 @@
+import { createRequire } from 'node:module';
+
+const nodeRequire = createRequire(import.meta.url);
+const tsMod = nodeRequire(new URL('../node_modules/typescript/lib/typescript.js', import.meta.url));
+const ts = tsMod?.sys ? tsMod : tsMod?.default || tsMod;
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+
+const THIS_DIR = path.dirname(fileURLToPath(import.meta.url));
+const PROJECT_ROOT = path.resolve(THIS_DIR, '..');
+
+function listJsFilesRecursive(dirPath) {
+  const out = [];
+  if (!fs.existsSync(dirPath)) return out;
+  for (const entry of fs.readdirSync(dirPath, { withFileTypes: true })) {
+    const full = path.join(dirPath, entry.name);
+    if (entry.isDirectory()) {
+      out.push(...listJsFilesRecursive(full));
+    } else if (entry.isFile() && entry.name.endsWith('.js')) {
+      out.push(full);
+    }
+  }
+  return out.sort();
+}
+
+describe('Codebase Static Safety Gate: TypeScript checkJs, Syntax, DOM IDs & Store Contract', () => {
+  it('har 0 syntaks-, import- eller ReferenceError-fejl i hele src/ via TypeScript checkJs', () => {
+    const configPath = path.join(PROJECT_ROOT, 'jsconfig.json');
+    const configFile = ts.readConfigFile(configPath, ts.sys.readFile);
+    expect(configFile.error).toBeUndefined();
+
+    const parsed = ts.parseJsonConfigFileContent(configFile.config, ts.sys, PROJECT_ROOT);
+    const program = ts.createProgram({
+      rootNames: parsed.fileNames,
+      options: parsed.options
+    });
+
+    const diagnostics = ts.getPreEmitDiagnostics(program);
+    const formattedErrors = diagnostics.map((diag) => {
+      const msg = ts.flattenDiagnosticMessageText(diag.messageText, '\n');
+      if (diag.file && typeof diag.start === 'number') {
+        const pos = diag.file.getLineAndCharacterOfPosition(diag.start);
+        const relFile = path.relative(PROJECT_ROOT, diag.file.fileName);
+        return `${relFile}:${pos.line + 1}:${pos.character + 1} - TS${diag.code}: ${msg}`;
+      }
+      return `TS${diag.code}: ${msg}`;
+    });
+
+    expect(formattedErrors).toEqual([]);
+  });
+
+  it('har 0 JS-syntaksfejl i public/sw.js, seed-filer og alle testfiler', () => {
+    const extraFiles = [
+      path.join(PROJECT_ROOT, 'public/sw.js'),
+      ...listJsFilesRecursive(path.join(PROJECT_ROOT, 'src/data')),
+      ...listJsFilesRecursive(path.join(PROJECT_ROOT, 'tests'))
+    ];
+
+    const syntaxErrors = [];
+    for (const filePath of extraFiles) {
+      const sourceText = fs.readFileSync(filePath, 'utf-8');
+      const result = ts.transpileModule(sourceText, {
+        fileName: filePath,
+        reportDiagnostics: true,
+        compilerOptions: {
+          target: ts.ScriptTarget.ES2022,
+          module: ts.ModuleKind.ESNext
+        }
+      });
+
+      for (const diag of result.diagnostics || []) {
+        if (diag.category === ts.DiagnosticCategory.Error) {
+          const relFile = path.relative(PROJECT_ROOT, filePath);
+          const msg = ts.flattenDiagnosticMessageText(diag.messageText, ' ');
+          syntaxErrors.push(`${relFile} - TS${diag.code}: ${msg}`);
+        }
+      }
+    }
+
+    expect(syntaxErrors).toEqual([]);
+  });
+
+  it('matcher alle document.getElementById(...) i src/main.js mod faktiske id-attributter i index.html', () => {
+    const htmlSrc = fs.readFileSync(path.join(PROJECT_ROOT, 'index.html'), 'utf-8');
+    const mainSrc = fs.readFileSync(path.join(PROJECT_ROOT, 'src/main.js'), 'utf-8');
+
+    const htmlIds = new Set();
+    for (const m of htmlSrc.matchAll(/\bid="([^"]+)"/g)) {
+      htmlIds.add(m[1]);
+    }
+
+    const missingIds = [];
+    for (const m of mainSrc.matchAll(/getElementById\(['"]([^'"]+)['"]\)/g)) {
+      if (!htmlIds.has(m[1])) {
+        missingIds.push(m[1]);
+      }
+    }
+
+    expect(missingIds).toEqual([]);
+  });
+
+  it('sikrer at alle store.<metode/felt>-opslag i src/ui/ og src/main.js findes på IndholdsplanStore', () => {
+    const storeSrc = fs.readFileSync(path.join(PROJECT_ROOT, 'src/data/store.js'), 'utf-8');
+    const storeMembers = new Set();
+    for (const m of storeSrc.matchAll(/^\s{2}(?:async\s+)?(\w+)\s*\(/gm)) {
+      storeMembers.add(m[1]);
+    }
+    for (const m of storeSrc.matchAll(/\bthis\.(\w+)\s*=/g)) {
+      storeMembers.add(m[1]);
+    }
+
+    const uiFiles = [
+      path.join(PROJECT_ROOT, 'src/main.js'),
+      ...listJsFilesRecursive(path.join(PROJECT_ROOT, 'src/ui'))
+    ];
+
+    const invalidCalls = [];
+    for (const filePath of uiFiles) {
+      const raw = fs.readFileSync(filePath, 'utf-8');
+      const stripped = raw.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*/g, '');
+      for (const m of stripped.matchAll(/\bstore\.(\w+)\b/g)) {
+        const prop = m[1];
+        if (prop === 'js') continue;
+        if (!storeMembers.has(prop)) {
+          invalidCalls.push(`${path.relative(PROJECT_ROOT, filePath)} -> store.${prop}`);
+        }
+      }
+    }
+
+    expect(invalidCalls).toEqual([]);
+  });
+});

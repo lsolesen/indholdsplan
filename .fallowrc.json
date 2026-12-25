@@ -7,25 +7,31 @@
   "ignorePatterns": [
     "dist/**",
     "public/**",
-    "src/data/seed-*.js"
+    "src/data/seed-*.js",
+    "src/data/hsb-songs.js"
   ],
   "boundaries": {
     "zones": [
       {
         "name": "domain",
-        "patterns": ["src/domain/**", "src/types.js"]
+        "patterns": [
+          "src/domain/**",
+          "src/types.js"
+        ]
       },
       {
         "name": "data",
-        "patterns": ["src/data/**", "src/firebase-config.js"]
-      },
-      {
-        "name": "legacy-services",
-        "patterns": ["src/services/**"]
+        "patterns": [
+          "src/data/**",
+          "src/firebase-config.js"
+        ]
       },
       {
         "name": "ui",
-        "patterns": ["src/ui/**", "src/main.js"]
+        "patterns": [
+          "src/ui/**",
+          "src/main.js"
+        ]
       }
     ],
     "rules": [
@@ -35,20 +41,21 @@
       },
       {
         "from": "data",
-        "allow": ["domain"]
+        "allow": [
+          "domain"
+        ]
       },
       {
         "from": "ui",
-        "allow": ["domain", "data", "legacy-services"]
-      },
-      {
-        "from": "legacy-services",
-        "allow": ["domain", "data"]
+        "allow": [
+          "domain",
+          "data"
+        ]
       }
     ]
   },
   "rules": {
     "circular-dependency": "error",
-    "boundary-violation": "warn"
+    "boundary-violation": "error"
   }
 }

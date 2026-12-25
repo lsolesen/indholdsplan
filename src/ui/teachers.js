@@ -1,7 +1,7 @@
-import { FAGGRUPPER } from '../data/faggrupper.js';
-import { calculateTeacherHoursBreakdown } from '../services/ubak-engine.js';
-import { createRichEditorHtml, bindRichEditors, sanitizeHtmlBasic } from './rich-editor.js';
-import { escapeHtml, showToast } from './utils.js';
+import { FAGGRUPPER } from '../domain/faggrupper.js';
+import { calculateTeacherHoursBreakdown } from '../domain/ubak-engine.js';
+import { bindRichEditors, createRichEditorHtml, sanitizeHtmlBasic } from './rich-editor.js';
+import { escapeHtml, fdStr, showToast } from './utils.js';
 
 const GROUP_TO_VIEW = {
   idraet_b1: 'idraet',
@@ -16,8 +16,8 @@ export function renderTeachers(container, store) {
   const sem = store.getSemester();
   const isAdmin = store.isAdmin();
   const docs = sem.schoolDocs || {};
-  const activeOfferings = (sem.offerings || []).filter(o => !o.archived);
-  const missingTeachers = activeOfferings.filter(o => !o.teachers || o.teachers.length === 0);
+  const activeOfferings = (sem.offerings || []).filter((o) => !o.archived);
+  const missingTeachers = activeOfferings.filter((o) => !o.teachers || o.teachers.length === 0);
   const tb = calculateTeacherHoursBreakdown(sem, store.state.teachers);
 
   const lawOk = tb.hourlyTeacherPct <= 25;
@@ -76,9 +76,15 @@ export function renderTeachers(container, store) {
       </div>
 
       <section class="card">
-        ${isAdmin
-          ? createRichEditorHtml('rte-doc-teachers', 'Redegørelse om lærerne & brug af timelærere', 'Indgår direkte i den samlede officielle PDF-indholdsplan', docs.teachersStatement)
-          : `<h2>Redegørelse om lærerne & brug af timelærere</h2><div class="print-rich">${sanitizeHtmlBasic(docs.teachersStatement)}</div>`
+        ${
+          isAdmin
+            ? createRichEditorHtml(
+                'rte-doc-teachers',
+                'Redegørelse om lærerne & brug af timelærere',
+                'Indgår direkte i den samlede officielle PDF-indholdsplan',
+                docs.teachersStatement
+              )
+            : `<h2>Redegørelse om lærerne & brug af timelærere</h2><div class="print-rich">${sanitizeHtmlBasic(docs.teachersStatement)}</div>`
         }
       </section>
 
@@ -89,9 +95,12 @@ export function renderTeachers(container, store) {
             <p class="muted small" style="margin:.2rem 0 0;">Viser samtlige fag på kurset, hvor en timelærer eller ekstern underviser indgår i lærerpåsætningen.</p>
           </div>
         </div>
-        ${tb.hourlyCoursesBreakdown.length === 0 ? `
+        ${
+          tb.hourlyCoursesBreakdown.length === 0
+            ? `
           <div class="empty-box" style="padding:1rem;">✓ Der er 0 timelærere påsat fag i ${escapeHtml(sem.id)} — 100 % af undervisningen varetages af fastansatte højskolelærere.</div>
-        ` : `
+        `
+            : `
           <table>
             <thead>
               <tr>
@@ -104,10 +113,14 @@ export function renderTeachers(container, store) {
               </tr>
             </thead>
             <tbody>
-              ${tb.hourlyCoursesBreakdown.map(row => {
-                const grp = FAGGRUPPER[row.offering.group]?.label || row.offering.group;
-                const shareOfCourse = tb.totalCourseHours > 0 ? Math.round((row.hourlyHours / tb.totalCourseHours) * 1000) / 10 : 0;
-                return `
+              ${tb.hourlyCoursesBreakdown
+                .map((row) => {
+                  const grp = FAGGRUPPER[row.offering.group]?.label || row.offering.group;
+                  const shareOfCourse =
+                    tb.totalCourseHours > 0
+                      ? Math.round((row.hourlyHours / tb.totalCourseHours) * 1000) / 10
+                      : 0;
+                  return `
                   <tr>
                     <td>
                       <button type="button" class="btn-link-inline btn-jump-teacher-course" data-grp="${escapeHtml(row.offering.group)}" data-oid="${escapeHtml(row.offering.id)}">
@@ -115,19 +128,23 @@ export function renderTeachers(container, store) {
                       </button>
                     </td>
                     <td>${escapeHtml(grp)} · ${escapeHtml(row.offering.periodId)}</td>
-                    <td>${row.hourlyTeachers.map(t => `<span class="chip">${escapeHtml(t.name)} (${escapeHtml(t.initials)})</span>`).join(' ')}</td>
+                    <td>${row.hourlyTeachers.map((t) => `<span class="chip">${escapeHtml(t.name)} (${escapeHtml(t.initials)})</span>`).join(' ')}</td>
                     <td>${row.totalHours} t.</td>
                     <td><strong>${row.hourlyHours} t.</strong></td>
                     <td>${shareOfCourse}%</td>
                   </tr>
                 `;
-              }).join('')}
+                })
+                .join('')}
             </tbody>
           </table>
-        `}
+        `
+        }
       </section>
 
-      ${isAdmin ? `
+      ${
+        isAdmin
+          ? `
         <section class="card">
           <h2>Tilføj ny underviser (Kun Redaktør / Admin)</h2>
           <form id="add-teacher-form" class="inline-form">
@@ -147,12 +164,14 @@ export function renderTeachers(container, store) {
             <button type="submit" class="btn btn-primary btn-sm">+ Tilføj underviser</button>
           </form>
         </section>
-      ` : ''}
+      `
+          : ''
+      }
 
       <section class="card table-wrap">
         <div class="section-head">
           <div>
-            <h2 style="margin:0;">Samlet underviseroversigt (${store.state.teachers.filter(t => !t.archived && !String(t.role || '').startsWith('calendar_')).length} undervisere)</h2>
+            <h2 style="margin:0;">Samlet underviseroversigt (${store.state.teachers.filter((t) => !t.archived && !String(t.role || '').startsWith('calendar_')).length} undervisere)</h2>
             <p class="muted small" style="margin:.2rem 0 0;">Oversigt over fastansatte højskolelærere og timelærere samt deres fag i ${escapeHtml(sem.id)}.</p>
           </div>
         </div>
@@ -168,9 +187,11 @@ export function renderTeachers(container, store) {
             </tr>
           </thead>
           <tbody>
-            ${store.state.teachers.filter(t => !t.archived && !String(t.role || '').startsWith('calendar_')).map(t => {
-              const pt = tb.perTeacherMap.get(t.id) || { hours: 0, courses: [] };
-              return `
+            ${store.state.teachers
+              .filter((t) => !t.archived && !String(t.role || '').startsWith('calendar_'))
+              .map((t) => {
+                const pt = tb.perTeacherMap.get(t.id) || { hours: 0, courses: [] };
+                return `
                 <tr>
                   <td>
                     <strong>${escapeHtml(t.name)}</strong>
@@ -179,18 +200,24 @@ export function renderTeachers(container, store) {
                   </td>
                   <td><strong>${escapeHtml(t.initials)}</strong></td>
                   <td>
-                    ${isAdmin ? `
+                    ${
+                      isAdmin
+                        ? `
                       <select class="emp-select" data-email="${escapeHtml(t.id)}">
                         <option value="fast" ${t.employment === 'fast' ? 'selected' : ''}>Fastansat</option>
                         <option value="timelaerer" ${t.employment === 'timelaerer' ? 'selected' : ''}>Timelærer</option>
                       </select>
-                    ` : `
+                    `
+                        : `
                       <span class="badge ${t.employment === 'timelaerer' ? 'badge-warn' : 'badge-ok'}">
                         ${t.employment === 'timelaerer' ? 'Timelærer' : 'Fastansat'}
                       </span>
-                    `}
+                    `
+                    }
                   </td>
-                  ${isAdmin ? `
+                  ${
+                    isAdmin
+                      ? `
                     <td>
                       <select class="role-select" data-email="${escapeHtml(t.id)}">
                         <option value="teacher" ${t.role === 'teacher' || !t.role ? 'selected' : ''}>Lærer</option>
@@ -199,21 +226,33 @@ export function renderTeachers(container, store) {
                         <option value="calendar_kursus" ${t.role === 'calendar_kursus' ? 'selected' : ''}>Kun Kalender (Kursus)</option>
                       </select>
                     </td>
-                  ` : ''}
+                  `
+                      : ''
+                  }
                   <td><strong>${Math.round(pt.hours * 10) / 10} t.</strong></td>
                   <td>
-                    ${pt.courses.length
-                      ? pt.courses.map(c => `<button type="button" class="chip chip-btn btn-jump-teacher-course" data-grp="${escapeHtml(c.group)}" data-oid="${escapeHtml(c.id)}">${escapeHtml(c.title)} (${escapeHtml(c.periodId)})</button>`).join(' ')
-                      : '<span class="muted">—</span>'}
+                    ${
+                      pt.courses.length
+                        ? pt.courses
+                            .map(
+                              (c) =>
+                                `<button type="button" class="chip chip-btn btn-jump-teacher-course" data-grp="${escapeHtml(c.group)}" data-oid="${escapeHtml(c.id)}">${escapeHtml(c.title)} (${escapeHtml(c.periodId)})</button>`
+                            )
+                            .join(' ')
+                        : '<span class="muted">—</span>'
+                    }
                   </td>
                 </tr>
               `;
-            }).join('')}
+              })
+              .join('')}
           </tbody>
         </table>
       </section>
 
-      ${isAdmin ? `
+      ${
+        isAdmin
+          ? `
         <section class="card table-wrap">
           <div class="section-head">
             <div>
@@ -226,7 +265,10 @@ export function renderTeachers(container, store) {
           <table>
             <thead><tr><th>Navn</th><th>Email</th><th>Kalender-rolle</th></tr></thead>
             <tbody>
-              ${store.state.teachers.filter(t => !t.archived && String(t.role || '').startsWith('calendar_')).map(t => `
+              ${store.state.teachers
+                .filter((t) => !t.archived && String(t.role || '').startsWith('calendar_'))
+                .map(
+                  (t) => `
                 <tr>
                   <td><strong>${escapeHtml(t.name)}</strong> (${escapeHtml(t.initials)})</td>
                   <td class="muted">${escapeHtml(t.id)}</td>
@@ -239,18 +281,24 @@ export function renderTeachers(container, store) {
                     </select>
                   </td>
                 </tr>
-              `).join('')}
+              `
+                )
+                .join('')}
             </tbody>
           </table>
         </section>
-      ` : ''}
+      `
+          : ''
+      }
     </div>
   `;
 
-  container.querySelectorAll('.btn-jump-teacher-course').forEach(btn => {
+  container.querySelectorAll('.btn-jump-teacher-course').forEach((btn) => {
     btn.addEventListener('click', () => {
       const targetView = GROUP_TO_VIEW[btn.dataset.grp] || 'idraet';
-      window.dispatchEvent(new CustomEvent('vih:navigate', { detail: { view: targetView, sub: btn.dataset.oid } }));
+      window.dispatchEvent(
+        new CustomEvent('vih:navigate', { detail: { view: targetView, sub: btn.dataset.oid } })
+      );
     });
   });
 
@@ -264,23 +312,23 @@ export function renderTeachers(container, store) {
     e.preventDefault();
     const fd = new FormData(e.target);
     await store.addTeacher({
-      id: fd.get('email').trim().toLowerCase(),
-      name: fd.get('name').trim(),
-      initials: fd.get('initials').trim().toUpperCase(),
+      id: fdStr(fd, 'email').trim().toLowerCase(),
+      name: fdStr(fd, 'name').trim(),
+      initials: fdStr(fd, 'initials').trim().toUpperCase(),
       employment: fd.get('employment'),
       role: fd.get('role') || 'teacher'
     });
     showToast('Underviser tilføjet');
   });
 
-  container.querySelectorAll('.emp-select').forEach(sel => {
+  container.querySelectorAll('.emp-select').forEach((sel) => {
     sel.addEventListener('change', async (e) => {
       await store.updateTeacherEmployment(e.target.dataset.email, e.target.value);
       showToast('Ansættelsestype opdateret — timelærer-% er genberegnet');
     });
   });
 
-  container.querySelectorAll('.role-select').forEach(sel => {
+  container.querySelectorAll('.role-select').forEach((sel) => {
     sel.addEventListener('change', async (e) => {
       await store.updateTeacherRole(e.target.dataset.email, e.target.value);
       showToast('Brugerrolle opdateret');

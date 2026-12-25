@@ -1,13 +1,12 @@
-const CACHE_NAME = 'vih-indholdsplan-cache-v40';
+const CACHE_NAME = 'vih-indholdsplan-cache-v65';
 const PRECACHE_ASSETS = [
-  '/',
-  '/index.html',
-  '/manifest.webmanifest',
-  '/icons/icon-192.svg',
-  '/icons/icon-512.svg',
-  '/songbooks/catalog.json',
-  '/songbooks/hsb-19.json',
-  '/archive/f2026-lessons.json'
+  './',
+  './index.html',
+  './manifest.webmanifest',
+  './icons/icon-192.svg',
+  './icons/icon-512.svg',
+  './songbooks/catalog.json',
+  './songbooks/hsb-19.json'
 ];
 
 self.addEventListener('install', (event) => {
