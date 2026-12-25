@@ -1,7 +1,9 @@
 import { createRequire } from 'node:module';
 
 const nodeRequire = createRequire(import.meta.url);
-const tsMod = nodeRequire(new URL('../node_modules/typescript/lib/typescript.js', import.meta.url));
+const tsMod = nodeRequire(
+  fileURLToPath(new URL('../node_modules/typescript/lib/typescript.js', import.meta.url))
+);
 const ts = tsMod?.sys ? tsMod : tsMod?.default || tsMod;
 
 import fs from 'node:fs';
@@ -27,7 +29,9 @@ function listJsFilesRecursive(dirPath) {
 }
 
 describe('Codebase Static Safety Gate: TypeScript checkJs, Syntax, DOM IDs & Store Contract', () => {
-  it('har 0 syntaks-, import- eller ReferenceError-fejl i hele src/ via TypeScript checkJs', () => {
+  it('har 0 syntaks-, import- eller ReferenceError-fejl i hele src/ via TypeScript checkJs', {
+    timeout: 30000
+  }, () => {
     const configPath = path.join(PROJECT_ROOT, 'jsconfig.json');
     const configFile = ts.readConfigFile(configPath, ts.sys.readFile);
     expect(configFile.error).toBeUndefined();

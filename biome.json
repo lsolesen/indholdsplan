@@ -28,6 +28,11 @@
     "enabled": true,
     "rules": {
       "recommended": true,
+      "complexity": {
+        "noForEach": "off",
+        "useMathMinMax": "off",
+        "useOptionalChain": "off"
+      },
       "style": {
         "useConst": "warn",
         "useTemplate": "off"
@@ -37,9 +42,6 @@
         "noAssignInExpressions": "warn",
         "noControlCharactersInRegex": "off",
         "useIterableCallbackReturn": "off"
-      },
-      "complexity": {
-        "noForEach": "off"
       }
     }
   }

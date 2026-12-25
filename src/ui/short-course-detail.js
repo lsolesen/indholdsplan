@@ -8,41 +8,41 @@
  * - Skoleårets generelle rammer med 1-klik mulighed for at overstyre enkelte afsnit specifikt på dette kursus.
  */
 
+import { presenceService } from '../data/presence-service.js';
 import {
   buildDateRangeColumns,
-  normalizeScheduleForColumns,
-  isCompleteIsoDate,
   formatDanishDate,
   formatShortDayMonth,
-  formatSpecialDateTimeSpan
+  formatSpecialDateTimeSpan,
+  isCompleteIsoDate,
+  normalizeScheduleForColumns
 } from '../domain/calendar-engine.js';
 import {
   buildCourseCommonWithSharedWeekFrame,
   evaluateShortCourseCompliance
 } from '../domain/short-courses-engine.js';
-import { presenceService } from '../data/presence-service.js';
-import { registerPendingFlush, flushAllPendingSaves } from './flush-queue.js';
-import { normalizeLinksArray, deriveLinkLabel, renderLinksChipsHtml } from './links-helper.js';
+import { flushAllPendingSaves, registerPendingFlush } from './flush-queue.js';
+import { deriveLinkLabel, normalizeLinksArray, renderLinksChipsHtml } from './links-helper.js';
 import { renderLivePresenceHostHtml } from './presence-bar.js';
 import {
-  getSelectedProposalId,
-  renderProposalsBarHtml,
-  promptAndCreateScheduleProposal,
+  bindProposalsBar,
   createProposalFromImportedSchedule,
-  bindProposalsBar
+  getSelectedProposalId,
+  promptAndCreateScheduleProposal,
+  renderProposalsBarHtml
 } from './proposals-bar.js';
-import { createRichEditorHtml, bindRichEditors, sanitizeHtmlBasic } from './rich-editor.js';
+import { bindRichEditors, createRichEditorHtml, sanitizeHtmlBasic } from './rich-editor.js';
 import { openShortCourseShareModal } from './share-modal.js';
 import { openShortCourseOfficialPrint } from './short-course-print.js';
 import {
-  resolveActiveSpecialWeekTrackContext,
-  setSelectedSpecialWeekSubTrack,
+  bindSpecialWeekSubTracksEvents,
   promptAndCreateSubTrack,
   renderSpecialWeekSubTracksBarHtml,
-  bindSpecialWeekSubTracksEvents
+  resolveActiveSpecialWeekTrackContext,
+  setSelectedSpecialWeekSubTrack
 } from './special-week-tracks-bar.js';
-import { renderTeacherMultiSelectHtml, bindTeacherMultiSelects } from './teacher-multiselect.js';
-import { escapeHtml, teacherNames, showToast, showUndoToast, fdStr } from './utils.js';
+import { bindTeacherMultiSelects, renderTeacherMultiSelectHtml } from './teacher-multiselect.js';
+import { escapeHtml, fdStr, showToast, showUndoToast, teacherNames } from './utils.js';
 import { mountVisualScheduleEditor } from './visual-schedule.js';
 
 const CHEVRON_SVG =
@@ -81,13 +81,16 @@ export function renderShortCourseDetailView({
   const fullDateTimeTxt = formatSpecialDateTimeSpan(course);
   const courseLinks = normalizeLinksArray(course.links);
   const anyShareActive = Boolean(
-    course.shares?.schedule?.enabled ||
-      course.shares?.lessons?.enabled ||
-      course.shares?.ministry?.enabled
+    course.shares?.schedule?.enabled || course.shares?.lessons?.enabled || course.shares?.ministry?.enabled
   );
 
   const parallelInSameWeek = (yearDoc.courses || []).filter(
-    (other) => other.id !== course.id && comp.weekKey && other.startDate && formatDanishDate(other.startDate) && other.startDate.slice(0, 8) === course.startDate.slice(0, 8)
+    (other) =>
+      other.id !== course.id &&
+      comp.weekKey &&
+      other.startDate &&
+      formatDanishDate(other.startDate) &&
+      other.startDate.slice(0, 8) === course.startDate.slice(0, 8)
   );
 
   container.innerHTML = `
@@ -222,25 +225,39 @@ export function renderShortCourseDetailView({
               <input type="checkbox" id="chk-sc-inherit-wkframe" ${course.inheritSharedWeekFrame !== false ? 'checked' : ''} />
               <span>Arv fælles måltider, morgensamlinger &amp; højskoleaftener (${comp.sharedWeekBlocks.length} fælles brikker${parallelInSameWeek.length > 0 ? ` · deles med ${parallelInSameWeek.length} sideløbende kursus/kurser` : ''})</span>
             </label>
-            ${comp.excludedSharedBlocks.length > 0 ? comp.excludedSharedBlocks.map((eb) => `
+            ${
+              comp.excludedSharedBlocks.length > 0
+                ? comp.excludedSharedBlocks
+                    .map(
+                      (eb) => `
               <button type="button" class="chip chip-btn btn-restore-wkframe-blk" data-sbid="${escapeHtml(eb.id)}" style="margin:0;" title="Gendan undtaget ugefælles modul på dette kursus">
                 ↺ ${escapeHtml(eb.start)} ${escapeHtml(eb.title)}
               </button>
-            `).join('') : ''}
+            `
+                    )
+                    .join('')
+                : ''
+            }
           </div>
-          ${comp.weekKey ? `
+          ${
+            comp.weekKey
+              ? `
             <button type="button" class="btn btn-sm btn-outline" id="btn-sc-edit-wkframe">
               🏡 Redigér ugens fællesramme →
             </button>
-          ` : ''}
+          `
+              : ''
+          }
         </div>
 
         <div class="sw-wlb-row" style="margin-top:.5rem;padding-top:.5rem;border-top:1px solid var(--color-border-subtle);">
           <span class="sw-wlb-label">🔗 Dokumenter &amp; links til kurset:</span>
           <div class="les-links-chips" id="sc-links-chips">
-            ${courseLinks.length > 0
-              ? renderLinksChipsHtml(courseLinks, { addMoreTitle: 'Tilføj endnu et link' })
-              : '<span class="small muted">Ingen links endnu (fx velkomstbrev, pakkeliste, rutekort)</span>'}
+            ${
+              courseLinks.length > 0
+                ? renderLinksChipsHtml(courseLinks, { addMoreTitle: 'Tilføj endnu et link' })
+                : '<span class="small muted">Ingen links endnu (fx velkomstbrev, pakkeliste, rutekort)</span>'
+            }
           </div>
           <button type="button" class="btn btn-sm btn-outline" id="btn-sc-toggle-link-adder" style="margin-left:auto;">+ 🔗 Tilføj link</button>
         </div>
@@ -274,43 +291,61 @@ export function renderShortCourseDetailView({
             <span class="badge ${comp.effectiveDocs.every((d) => d.hasContent) ? 'badge-ok' : 'badge-warn'}">
               ${comp.effectiveDocs.filter((d) => d.hasContent).length}/5 udfyldt
             </span>
-            ${comp.effectiveDocs.some((d) => d.isOverridden)
-              ? `<span class="badge badge-info">${comp.effectiveDocs.filter((d) => d.isOverridden).length} tilpasset på dette kursus</span>`
-              : '<span class="small muted">Bruger skoleårets standardtekster — fold ud hvis dette kursus skal overstyre et afsnit</span>'}
+            ${
+              comp.effectiveDocs.some((d) => d.isOverridden)
+                ? `<span class="badge badge-info">${comp.effectiveDocs.filter((d) => d.isOverridden).length} tilpasset på dette kursus</span>`
+                : '<span class="small muted">Bruger skoleårets standardtekster — fold ud hvis dette kursus skal overstyre et afsnit</span>'
+            }
           </div>
           ${CHEVRON_SVG}
         </summary>
         <div class="collapsible-body">
           <div style="display:flex;flex-direction:column;gap:.75rem;">
-            ${comp.effectiveDocs.map((sec) => {
-              const editorKey = `${course.id}::${sec.key}`;
-              const isEditingOverride = sec.isOverridden || activeDocOverrideEditors.has(editorKey);
-              return `
+            ${comp.effectiveDocs
+              .map((sec) => {
+                const editorKey = `${course.id}::${sec.key}`;
+                const isEditingOverride = sec.isOverridden || activeDocOverrideEditors.has(editorKey);
+                return `
                 <div class="sc-doc-override-box ${sec.isOverridden ? 'is-overridden' : ''}">
                   <div style="display:flex;justify-content:space-between;align-items:center;gap:.5rem;flex-wrap:wrap;margin-bottom:.35rem;">
                     <div>
                       <strong>${escapeHtml(sec.title)}</strong>
                       <span class="small muted">(${escapeHtml(sec.lawRef)})</span>
-                      ${sec.isOverridden
-                        ? '<span class="badge badge-info" style="margin-left:.35rem;">Tilpasset dette kursus</span>'
-                        : '<span class="badge badge-neutral" style="margin-left:.35rem;">Arver årsstandard</span>'}
+                      ${
+                        sec.isOverridden
+                          ? '<span class="badge badge-info" style="margin-left:.35rem;">Tilpasset dette kursus</span>'
+                          : '<span class="badge badge-neutral" style="margin-left:.35rem;">Arver årsstandard</span>'
+                      }
                     </div>
-                    ${isEditingOverride ? `
+                    ${
+                      isEditingOverride
+                        ? `
                       <button type="button" class="btn btn-sm btn-outline btn-sc-reset-doc-override" data-dkey="${escapeHtml(sec.key)}">
                         ↺ Brug skoleårets standardtekst igen
                       </button>
-                    ` : `
+                    `
+                        : `
                       <button type="button" class="btn btn-sm btn-outline btn-sc-start-doc-override" data-dkey="${escapeHtml(sec.key)}">
                         ✏️ Overstyr kun for dette kursus
                       </button>
-                    `}
+                    `
+                    }
                   </div>
-                  ${isEditingOverride
-                    ? createRichEditorHtml(`rte-sc-doc-${sec.key}`, '', sec.hint, sec.html, 'Skriv kursusspecifik tekst her...')
-                    : `<div class="small muted sc-inherited-doc-preview">${sanitizeHtmlBasic(sec.html) || '<em>Ikke udfyldt på skoleåret endnu.</em>'}</div>`}
+                  ${
+                    isEditingOverride
+                      ? createRichEditorHtml(
+                          `rte-sc-doc-${sec.key}`,
+                          '',
+                          sec.hint,
+                          sec.html,
+                          'Skriv kursusspecifik tekst her...'
+                        )
+                      : `<div class="small muted sc-inherited-doc-preview">${sanitizeHtmlBasic(sec.html) || '<em>Ikke udfyldt på skoleåret endnu.</em>'}</div>`
+                  }
                 </div>
               `;
-            }).join('')}
+              })
+              .join('')}
           </div>
         </div>
       </details>
@@ -359,7 +394,10 @@ export function renderShortCourseDetailView({
     const defaultDate = course.startDate && todayIso > course.startDate ? course.startDate : todayIso;
     const who = prompt('Godkendt af (navn og titel):', defApprover);
     if (!who || !who.trim()) return;
-    const dt = prompt('Godkendelsesdato (ÅÅÅÅ-MM-DD — skal ligge senest på kursusstart):', course.approvedDate || defaultDate);
+    const dt = prompt(
+      'Godkendelsesdato (ÅÅÅÅ-MM-DD — skal ligge senest på kursusstart):',
+      course.approvedDate || defaultDate
+    );
     if (!dt || !isCompleteIsoDate(dt.trim())) return;
     await store.updateShortCourse(course.id, { approvedBy: who.trim(), approvedDate: dt.trim() }, false);
     showToast('✓ Indholdsplanen er markeret som godkendt!');
@@ -409,7 +447,10 @@ export function renderShortCourseDetailView({
     if (!confirm(`Vil du flytte "${course.title}" til Papirkurven?`)) return;
     const trash = await store.deleteShortCourse(course.id);
     onBackToList();
-    showUndoToast(`🗑 "${course.title}" flyttet til papirkurven`, trash ? () => store.restoreTrashItem(trash.id) : null);
+    showUndoToast(
+      `🗑 "${course.title}" flyttet til papirkurven`,
+      trash ? () => store.restoreTrashItem(trash.id) : null
+    );
   });
 
   // Fælles ugeramme toggles & links
@@ -420,7 +461,10 @@ export function renderShortCourseDetailView({
   });
   container.querySelectorAll('.btn-restore-wkframe-blk').forEach((btn) => {
     btn.addEventListener('click', async () => {
-      await store.restoreSharedWeekBlockOnShortCourse(course.id, /** @type {HTMLElement} */ (btn).dataset.sbid || '');
+      await store.restoreSharedWeekBlockOnShortCourse(
+        course.id,
+        /** @type {HTMLElement} */ (btn).dataset.sbid || ''
+      );
       showToast('↺ Gendannede ugefælles modul på kurset');
     });
   });
@@ -437,14 +481,18 @@ export function renderShortCourseDetailView({
     linkAdder?.classList.toggle('hidden');
     if (!linkAdder?.classList.contains('hidden')) urlInp?.focus();
   });
-  container.querySelector('#btn-sc-cancel-link')?.addEventListener('click', () => linkAdder?.classList.add('hidden'));
+  container
+    .querySelector('#btn-sc-cancel-link')
+    ?.addEventListener('click', () => linkAdder?.classList.add('hidden'));
   container.querySelector('#btn-sc-commit-link')?.addEventListener('click', async () => {
     let u = (urlInp?.value || '').trim();
     if (!u) return;
     if (!/^https?:\/\//i.test(u) && !/^mailto:/i.test(u)) u = `https://${u}`;
     const lbl = (lblInp?.value || '').trim() || deriveLinkLabel(u);
     const fresh = (store.getShortCourseYear()?.courses || []).find((c) => c.id === course.id) || course;
-    await store.updateShortCourse(course.id, { links: normalizeLinksArray([...(fresh.links || []), { url: u, label: lbl }]) });
+    await store.updateShortCourse(course.id, {
+      links: normalizeLinksArray([...(fresh.links || []), { url: u, label: lbl }])
+    });
     showToast(`🔗 Link "${lbl}" tilføjet`);
   });
   container.querySelector('#sc-links-chips')?.addEventListener('click', async (e) => {
@@ -452,7 +500,9 @@ export function renderShortCourseDetailView({
     if (rem) {
       const idx = Number(/** @type {HTMLElement} */ (rem).dataset.lidx);
       const fresh = (store.getShortCourseYear()?.courses || []).find((c) => c.id === course.id) || course;
-      await store.updateShortCourse(course.id, { links: normalizeLinksArray(fresh.links).filter((_, i) => i !== idx) });
+      await store.updateShortCourse(course.id, {
+        links: normalizeLinksArray(fresh.links).filter((_, i) => i !== idx)
+      });
     } else if (/** @type {HTMLElement} */ (e.target).closest('.les-link-add-more')) {
       linkAdder?.classList.remove('hidden');
       urlInp?.focus();
@@ -468,7 +518,11 @@ export function renderShortCourseDetailView({
     if (rteId.startsWith('rte-sc-doc-')) {
       const dKey = rteId.replace('rte-sc-doc-', '');
       const fresh = (store.getShortCourseYear()?.courses || []).find((c) => c.id === course.id) || course;
-      store.updateShortCourse(course.id, { docOverrides: { ...(fresh.docOverrides || {}), [dKey]: val } }, true);
+      store.updateShortCourse(
+        course.id,
+        { docOverrides: { ...(fresh.docOverrides || {}), [dKey]: val } },
+        true
+      );
     }
   });
 
@@ -479,7 +533,11 @@ export function renderShortCourseDetailView({
       activeDocOverrideEditors.add(`${course.id}::${dKey}`);
       const fresh = (store.getShortCourseYear()?.courses || []).find((c) => c.id === course.id) || course;
       const seedHtml = yearDoc.yearDocs?.[dKey] || '';
-      await store.updateShortCourse(course.id, { docOverrides: { ...(fresh.docOverrides || {}), [dKey]: seedHtml } }, false);
+      await store.updateShortCourse(
+        course.id,
+        { docOverrides: { ...(fresh.docOverrides || {}), [dKey]: seedHtml } },
+        false
+      );
     });
   });
 
@@ -552,7 +610,8 @@ function mountShortCourseInteractiveZone({ zoneEl, store, courseId, onOpenShared
       ? comp.trackReports.find((r) => r.trackId === trackCtx.activeSubTrack.id) || comp.trackReports[0]
       : comp.trackReports[0];
 
-  const rerenderZone = () => mountShortCourseInteractiveZone({ zoneEl, store, courseId, onOpenSharedWeekFrame });
+  const rerenderZone = () =>
+    mountShortCourseInteractiveZone({ zoneEl, store, courseId, onOpenSharedWeekFrame });
   const tMap = new Map(store.state.teachers.map((t) => [t.id, t]));
   const primaryLeaders = (course.leaders || []).map((id) => tMap.get(id)).filter(Boolean);
   const allActiveTeachers = store.state.teachers.filter((t) => !t.archived);
@@ -606,17 +665,21 @@ function mountShortCourseInteractiveZone({ zoneEl, store, courseId, onOpenShared
               </tr>
             </thead>
             <tbody>
-              ${activeKrydsReport.kryds.dayRows.map((dr) => `
+              ${activeKrydsReport.kryds.dayRows
+                .map(
+                  (dr) => `
                 <tr>
                   <td><strong>${escapeHtml(dr.label)}</strong> ${dr.isoDate ? `<span class="muted">(${escapeHtml(formatShortDayMonth(dr.isoDate))})</span>` : ''}${dr.isBoundaryDay ? ' <span class="small muted">[Ankomst/Afrejse]</span>' : ''}</td>
-                  <td style="text-align:center;">${dr.morningCross ? `<span class="badge badge-ok">✕ ${dr.morningMin}m</span>` : (dr.morningMin > 0 ? `<span class="small muted">${dr.morningMin}m (mangler ${90 - dr.morningMin}m)</span>` : '—')}</td>
-                  <td style="text-align:center;">${dr.afternoonCross ? `<span class="badge badge-ok">✕ ${dr.afternoonMin}m</span>` : (dr.afternoonMin > 0 ? `<span class="small muted">${dr.afternoonMin}m (mangler ${90 - dr.afternoonMin}m)</span>` : '—')}</td>
-                  <td style="text-align:center;">${dr.eveningCross ? `<span class="badge badge-ok">✕ ${dr.eveningMin}m</span>` : (dr.eveningMin > 0 ? `<span class="small muted">${dr.eveningMin}m (mangler ${90 - dr.eveningMin}m)</span>` : '—')}</td>
+                  <td style="text-align:center;">${dr.morningCross ? `<span class="badge badge-ok">✕ ${dr.morningMin}m</span>` : dr.morningMin > 0 ? `<span class="small muted">${dr.morningMin}m (mangler ${90 - dr.morningMin}m)</span>` : '—'}</td>
+                  <td style="text-align:center;">${dr.afternoonCross ? `<span class="badge badge-ok">✕ ${dr.afternoonMin}m</span>` : dr.afternoonMin > 0 ? `<span class="small muted">${dr.afternoonMin}m (mangler ${90 - dr.afternoonMin}m)</span>` : '—'}</td>
+                  <td style="text-align:center;">${dr.eveningCross ? `<span class="badge badge-ok">✕ ${dr.eveningMin}m</span>` : dr.eveningMin > 0 ? `<span class="small muted">${dr.eveningMin}m (mangler ${90 - dr.eveningMin}m)</span>` : '—'}</td>
                   <td style="text-align:center;"><strong>${dr.uvHours} t.</strong></td>
                   <td style="text-align:center;">${dr.samvaerHours} t.</td>
                   <td style="text-align:center;"><strong>${String(dr.dayCredit).replace('.', ',')} dag</strong></td>
                 </tr>
-              `).join('')}
+              `
+                )
+                .join('')}
             </tbody>
           </table>
         </div>
@@ -629,14 +692,18 @@ function mountShortCourseInteractiveZone({ zoneEl, store, courseId, onOpenShared
             <table style="font-size:.8rem;">
               <thead><tr><th style="width:52px;">Status</th><th>Krav</th><th>Hjemmel</th><th>Dokumentation</th></tr></thead>
               <tbody>
-                ${comp.ministryChecklist.map((m) => `
+                ${comp.ministryChecklist
+                  .map(
+                    (m) => `
                   <tr>
                     <td><span class="badge ${m.ok ? 'badge-ok' : 'badge-warn'}">${m.ok ? '✓' : '⚠'}</span></td>
                     <td><strong>${escapeHtml(m.title)}</strong></td>
                     <td class="small muted">${escapeHtml(m.lawRef)}</td>
                     <td>${escapeHtml(m.evidence)}</td>
                   </tr>
-                `).join('')}
+                `
+                  )
+                  .join('')}
               </tbody>
             </table>
           </div>
@@ -653,67 +720,84 @@ function mountShortCourseInteractiveZone({ zoneEl, store, courseId, onOpenShared
             Angiv pædagogisk indhold, undervisere, om aktiviteten tæller som <strong>Undervisning (UV)</strong> eller <strong>Pæd. samvær</strong>, samt <strong>UBAK-%</strong>.
           </p>
         </div>
-        ${nonPauseModules.length > 0 ? `
+        ${
+          nonPauseModules.length > 0
+            ? `
           <div class="head-actions">
             <button type="button" class="btn btn-sm btn-outline" id="btn-sc-fold-all-mods">
               ${scModAllCollapsed ? '▦ Åbn alle' : '▤ Fold alle'}
             </button>
           </div>
-        ` : ''}
+        `
+            : ''
+        }
       </div>
 
-      ${nonPauseModules.length === 0 ? `
+      ${
+        nonPauseModules.length === 0
+          ? `
         <div class="empty-box">Ingen moduler i dette skema endnu — træk brikker ind i skemaet herover eller indsæt en kursusskabelon.</div>
-      ` : `
+      `
+          : `
         <div class="sw-modplan-days">
-          ${customDays.map((col) => {
-            const dayMods = nonPauseModules
-              .filter((b) => b.day === col.key)
-              .sort((a, b) => (a.start || '').localeCompare(b.start || ''));
-            if (dayMods.length === 0) return '';
-            const dayHdr = col.isoDate ? `${col.label} (${formatDanishDate(col.isoDate)})` : col.label;
-            return `
+          ${customDays
+            .map((col) => {
+              const dayMods = nonPauseModules
+                .filter((b) => b.day === col.key)
+                .sort((a, b) => (a.start || '').localeCompare(b.start || ''));
+              if (dayMods.length === 0) return '';
+              const dayHdr = col.isoDate ? `${col.label} (${formatDanishDate(col.isoDate)})` : col.label;
+              return `
               <div class="sw-mod-daygroup">
                 <div class="sw-mod-dayhead">${escapeHtml(dayHdr)}</div>
                 <div class="lesson-cards-stack">
-                  ${dayMods.map((m) => {
-                    const mLinks = normalizeLinksArray(m.links);
-                    const modTeachers = Array.isArray(m.teachers) ? m.teachers : [];
-                    const compactInits = modTeachers.map((v) => tMap.get(v)?.initials || v).join('+') || '—';
+                  ${dayMods
+                    .map((m) => {
+                      const mLinks = normalizeLinksArray(m.links);
+                      const modTeachers = Array.isArray(m.teachers) ? m.teachers : [];
+                      const compactInits =
+                        modTeachers.map((v) => tMap.get(v)?.initials || v).join('+') || '—';
 
-                    if (m._isInheritedCommon || m._isFromSharedWeekFrame || trackCtx.mode === 'all') {
-                      const originLbl = m._isFromSharedWeekFrame
-                        ? '🏡 Ugefælles'
-                        : m._isInheritedCommon || m._isCommonInCombined
-                          ? '🌐 Fælles'
-                          : m._fromSubTrackName
-                            ? `${m._fromSubTrackIcon || '🎯'} ${m._fromSubTrackName}`
-                            : '';
-                      const dispTitle = m._fromSubTrackId && m._origTitle ? m._origTitle : (m.title || '(Uden titel)');
-                      return `
+                      if (m._isInheritedCommon || m._isFromSharedWeekFrame || trackCtx.mode === 'all') {
+                        const originLbl = m._isFromSharedWeekFrame
+                          ? '🏡 Ugefælles'
+                          : m._isInheritedCommon || m._isCommonInCombined
+                            ? '🌐 Fælles'
+                            : m._fromSubTrackName
+                              ? `${m._fromSubTrackIcon || '🎯'} ${m._fromSubTrackName}`
+                              : '';
+                        const dispTitle =
+                          m._fromSubTrackId && m._origTitle ? m._origTitle : m.title || '(Uden titel)';
+                        return `
                         <div class="lcard3 sw-mod-readonly-card" style="border-left: 4px solid ${escapeHtml(m.color || '#2563eb')};">
                           <div class="sw-mrc-top">
                             <span class="sum-dt" style="min-width:98px;font-weight:700;">${escapeHtml(m.start)}–${escapeHtml(m.end)}</span>
                             ${originLbl ? `<span class="vslist-origin-badge ${m._fromSubTrackId ? 'is-track' : 'is-common'}">${escapeHtml(originLbl)}</span>` : ''}
                             <span class="chip sum-inits">${escapeHtml(compactInits)}</span>
                             <strong class="sum-title">${escapeHtml(dispTitle)}</strong>
-                            ${m.type === 'undervisning'
-                              ? `<span class="badge badge-neutral">UV · ${m.ubakPct ?? 50}% UBAK</span>`
-                              : '<span class="badge badge-neutral">Pæd. samvær</span>'}
-                            ${m._isFromSharedWeekFrame && trackCtx.mode === 'common' ? `
+                            ${
+                              m.type === 'undervisning'
+                                ? `<span class="badge badge-neutral">UV · ${m.ubakPct ?? 50}% UBAK</span>`
+                                : '<span class="badge badge-neutral">Pæd. samvær</span>'
+                            }
+                            ${
+                              m._isFromSharedWeekFrame && trackCtx.mode === 'common'
+                                ? `
                               <span class="sw-mrc-actions">
                                 <button type="button" class="btn-link-tiny btn-sc-exclude-wkframe" data-sbid="${escapeHtml(m._commonBlockId)}">🚫 Undtag på dette kursus</button>
                               </span>
-                            ` : ''}
+                            `
+                                : ''
+                            }
                           </div>
                           ${(m.content || '').trim() ? `<div class="sw-mrc-desc">${escapeHtml(m.content)}</div>` : ''}
                         </div>
                       `;
-                    }
+                      }
 
-                    const collapsed = isScModCollapsed(m.id);
-                    const hasDesc = Boolean((m.content || '').trim());
-                    return `
+                      const collapsed = isScModCollapsed(m.id);
+                      const hasDesc = Boolean((m.content || '').trim());
+                      return `
                       <div class="lcard3 sw-mod-card ${collapsed ? 'is-collapsed' : ''}" data-bid="${escapeHtml(m.id)}" style="border-left: 4px solid ${escapeHtml(m.color || '#2563eb')};">
                         <div class="lcard3-summary-bar" data-toggle-scmod="${escapeHtml(m.id)}">
                           <span class="lcard3-chevron">▸</span>
@@ -744,10 +828,12 @@ function mountShortCourseInteractiveZone({ zoneEl, store, courseId, onOpenShared
                           <div class="daycard-meta-drawer" style="padding:.3rem .65rem;">
                             <span class="small muted" style="font-weight:700;">Undervisere:</span>
                             <div class="init-picker sc-mod-init-picker">
-                              ${chipPool.map((t) => {
-                                const on = modTeachers.includes(t.id) || modTeachers.includes(t.initials);
-                                return `<button type="button" class="init-chip sc-mod-tchip ${on ? 'is-on' : ''}" data-val="${escapeHtml(t.id)}" title="${escapeHtml(t.name)}">${escapeHtml(t.initials)}</button>`;
-                              }).join('')}
+                              ${chipPool
+                                .map((t) => {
+                                  const on = modTeachers.includes(t.id) || modTeachers.includes(t.initials);
+                                  return `<button type="button" class="init-chip sc-mod-tchip ${on ? 'is-on' : ''}" data-val="${escapeHtml(t.id)}" title="${escapeHtml(t.name)}">${escapeHtml(t.initials)}</button>`;
+                                })
+                                .join('')}
                             </div>
                           </div>
 
@@ -758,13 +844,16 @@ function mountShortCourseInteractiveZone({ zoneEl, store, courseId, onOpenShared
                         </div>
                       </div>
                     `;
-                  }).join('')}
+                    })
+                    .join('')}
                 </div>
               </div>
             `;
-          }).join('')}
+            })
+            .join('')}
         </div>
-      `}
+      `
+      }
     </section>
   `;
 
@@ -782,11 +871,21 @@ function mountShortCourseInteractiveZone({ zoneEl, store, courseId, onOpenShared
   const saveScheduleTarget = async (newSched, silent = false) => {
     if (activeProp && trackCtx.mode === 'common') {
       await store.updateScheduleProposal(
-        { targetKind: 'short_course', targetId: course.id, proposalId: activeProp.id, updates: { schedule: newSched } },
+        {
+          targetKind: 'short_course',
+          targetId: course.id,
+          proposalId: activeProp.id,
+          updates: { schedule: newSched }
+        },
         silent
       );
     } else if (trackCtx.mode === 'track' && trackCtx.activeSubTrack) {
-      await store.updateShortCourseSubTrack(course.id, trackCtx.activeSubTrack.id, { schedule: newSched }, silent);
+      await store.updateShortCourseSubTrack(
+        course.id,
+        trackCtx.activeSubTrack.id,
+        { schedule: newSched },
+        silent
+      );
     } else if (trackCtx.mode === 'common') {
       await store.updateShortCourse(course.id, { schedule: newSched }, silent);
     }
@@ -808,7 +907,8 @@ function mountShortCourseInteractiveZone({ zoneEl, store, courseId, onOpenShared
           ubakPct: 80,
           color: '#0284c7',
           textColor: '#ffffff',
-          content: 'Velkomst på holdet, præsentation af ugens program, forventninger og fælles opstartsaktivitet.'
+          content:
+            'Velkomst på holdet, præsentation af ugens program, forventninger og fælles opstartsaktivitet.'
         });
       } else if (isLast) {
         blocks.push({
@@ -872,7 +972,12 @@ function mountShortCourseInteractiveZone({ zoneEl, store, courseId, onOpenShared
     mode: 'special',
     dayCount: customDays.length || 7,
     customDays,
-    travelMeta: { startDate: course.startDate, startTime: course.startTime, endDate: course.endDate, endTime: course.endTime },
+    travelMeta: {
+      startDate: course.startDate,
+      startTime: course.startTime,
+      endDate: course.endDate,
+      endTime: course.endTime
+    },
     title: course.title,
     subtitle: formatSpecialDateTimeSpan(course),
     semesterTitle: yrDoc.label,
@@ -908,7 +1013,12 @@ function mountShortCourseInteractiveZone({ zoneEl, store, courseId, onOpenShared
         label,
         course.title,
         trackCtx.mode === 'track' && trackCtx.activeSubTrack
-          ? { scopeKind: 'short_course_track', courseId: course.id, trackId: trackCtx.activeSubTrack.id, previousSchedule: prevBlocks }
+          ? {
+              scopeKind: 'short_course_track',
+              courseId: course.id,
+              trackId: trackCtx.activeSubTrack.id,
+              previousSchedule: prevBlocks
+            }
           : { scopeKind: 'short_course', courseId: course.id, previousSchedule: prevBlocks }
       );
     },
@@ -970,7 +1080,9 @@ function mountShortCourseInteractiveZone({ zoneEl, store, courseId, onOpenShared
         : course.title,
     onEditInCommonSchedule: (cbid) => {
       flushAllPendingSaves();
-      const fromWkFrame = mergedCommon.find((b) => String(b._commonBlockId || b.id) === String(cbid))?._isFromSharedWeekFrame;
+      const fromWkFrame = mergedCommon.find(
+        (b) => String(b._commonBlockId || b.id) === String(cbid)
+      )?._isFromSharedWeekFrame;
       if (fromWkFrame && onOpenSharedWeekFrame && weekKey) {
         onOpenSharedWeekFrame(weekKey);
         return;
@@ -1038,27 +1150,37 @@ function mountShortCourseInteractiveZone({ zoneEl, store, courseId, onOpenShared
         : null;
     const curRaw =
       trackCtx.mode === 'track' && freshTrack
-        ? (freshTrack.schedule || [])
+        ? freshTrack.schedule || []
         : freshProp && trackCtx.mode === 'common'
-          ? (freshProp.schedule || [])
-          : (freshCourse.schedule || []);
+          ? freshProp.schedule || []
+          : freshCourse.schedule || [];
     const curSched = customDays.length
-      ? normalizeScheduleForColumns(curRaw.map((b) => ({ ...b })), customDays)
+      ? normalizeScheduleForColumns(
+          curRaw.map((b) => ({ ...b })),
+          customDays
+        )
       : curRaw.map((b) => ({ ...b }));
 
     const domMap = new Map();
     zoneEl.querySelectorAll('.sw-mod-card').forEach((card) => {
       const bid = /** @type {HTMLElement} */ (card).dataset.bid || '';
       if (!touched.has(bid)) return;
-      const typeVal = /** @type {HTMLSelectElement | null} */ (card.querySelector('.sc-mod-type-sel'))?.value || 'undervisning';
-      const ubakVal = Number(/** @type {HTMLInputElement | null} */ (card.querySelector('.sc-mod-ubak-inp'))?.value || 0);
-      const teachers = [...card.querySelectorAll('.sc-mod-tchip.is-on')].map((b) => /** @type {HTMLElement} */ (b).dataset.val);
+      const typeVal =
+        /** @type {HTMLSelectElement | null} */ (card.querySelector('.sc-mod-type-sel'))?.value ||
+        'undervisning';
+      const ubakVal = Number(
+        /** @type {HTMLInputElement | null} */ (card.querySelector('.sc-mod-ubak-inp'))?.value || 0
+      );
+      const teachers = [...card.querySelectorAll('.sc-mod-tchip.is-on')].map(
+        (b) => /** @type {HTMLElement} */ (b).dataset.val
+      );
       domMap.set(bid, {
-        title: (/** @type {HTMLInputElement | null} */ (card.querySelector('.sc-mod-title-inp'))?.value || '').trim(),
+        title: readInpTrim(card, '.sc-mod-title-inp'),
         type: typeVal,
         ubakPct: Math.max(0, Math.min(100, ubakVal)),
         teachers,
-        content: /** @type {HTMLTextAreaElement | null} */ (card.querySelector('.sc-mod-content-inp'))?.value || ''
+        content:
+          /** @type {HTMLTextAreaElement | null} */ (card.querySelector('.sc-mod-content-inp'))?.value || ''
       });
     });
 
@@ -1084,8 +1206,12 @@ function mountShortCourseInteractiveZone({ zoneEl, store, courseId, onOpenShared
   zoneEl.querySelector('#btn-sc-fold-all-mods')?.addEventListener('click', (e) => {
     scModAllCollapsed = !scModAllCollapsed;
     scModExplicitCollapsed.clear();
-    zoneEl.querySelectorAll('.sw-mod-card').forEach((c) => c.classList.toggle('is-collapsed', scModAllCollapsed));
-    /** @type {HTMLElement} */ (e.currentTarget).textContent = scModAllCollapsed ? '▦ Åbn alle' : '▤ Fold alle';
+    zoneEl
+      .querySelectorAll('.sw-mod-card')
+      .forEach((c) => c.classList.toggle('is-collapsed', scModAllCollapsed));
+    /** @type {HTMLElement} */ (e.currentTarget).textContent = scModAllCollapsed
+      ? '▦ Åbn alle'
+      : '▤ Fold alle';
   });
 
   zoneEl.querySelectorAll('[data-toggle-scmod]').forEach((el) => {
@@ -1103,20 +1229,28 @@ function mountShortCourseInteractiveZone({ zoneEl, store, courseId, onOpenShared
   zoneEl.querySelectorAll('.btn-sc-exclude-wkframe').forEach((btn) => {
     btn.addEventListener('click', async () => {
       flushAllPendingSaves();
-      await store.excludeSharedWeekBlockOnShortCourse(course.id, /** @type {HTMLElement} */ (btn).dataset.sbid || '');
+      await store.excludeSharedWeekBlockOnShortCourse(
+        course.id,
+        /** @type {HTMLElement} */ (btn).dataset.sbid || ''
+      );
       showToast('🚫 Undtog ugefælles modul på dette kursus');
     });
   });
 
   zoneEl.querySelectorAll('.sw-mod-card').forEach((card) => {
     const syncSummary = () => {
-      const titleTxt = (/** @type {HTMLInputElement | null} */ (card.querySelector('.sc-mod-title-inp'))?.value || '').trim() || '(Uden titel)';
-      const typeVal = /** @type {HTMLSelectElement | null} */ (card.querySelector('.sc-mod-type-sel'))?.value || 'undervisning';
-      const ubakVal = Number(/** @type {HTMLInputElement | null} */ (card.querySelector('.sc-mod-ubak-inp'))?.value || 0);
-      const inits = [...card.querySelectorAll('.sc-mod-tchip.is-on')]
-        .map((b) => tMap.get(/** @type {HTMLElement} */ (b).dataset.val)?.initials || '')
-        .filter(Boolean)
-        .join('+') || '—';
+      const titleTxt = readInpTrim(card, '.sc-mod-title-inp') || '(Uden titel)';
+      const typeVal =
+        /** @type {HTMLSelectElement | null} */ (card.querySelector('.sc-mod-type-sel'))?.value ||
+        'undervisning';
+      const ubakVal = Number(
+        /** @type {HTMLInputElement | null} */ (card.querySelector('.sc-mod-ubak-inp'))?.value || 0
+      );
+      const inits =
+        [...card.querySelectorAll('.sc-mod-tchip.is-on')]
+          .map((b) => tMap.get(/** @type {HTMLElement} */ (b).dataset.val)?.initials || '')
+          .filter(Boolean)
+          .join('+') || '—';
       const stEl = card.querySelector('.sc-sum-title');
       if (stEl) stEl.textContent = titleTxt;
       const siEl = card.querySelector('.sc-sum-inits');
@@ -1152,9 +1286,16 @@ function mountShortCourseInteractiveZone({ zoneEl, store, courseId, onOpenShared
       inp.addEventListener('change', () => {
         markDirty(card);
         syncSummary();
-        const isStructural = inp.classList.contains('sc-mod-title-inp') || inp.classList.contains('sc-mod-ubak-inp');
+        const isStructural =
+          inp.classList.contains('sc-mod-title-inp') || inp.classList.contains('sc-mod-ubak-inp');
         collectAndSaveMods(!isStructural);
       });
     });
   });
+}
+
+/** @param {Element} root @param {string} sel */
+function readInpTrim(root, sel) {
+  const el = /** @type {HTMLInputElement | null} */ (root.querySelector(sel));
+  return (el?.value || '').trim();
 }

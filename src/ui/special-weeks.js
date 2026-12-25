@@ -1,3 +1,14 @@
+import { presenceService } from '../data/presence-service.js';
+import {
+  buildDateRangeColumns,
+  checklistItemMatchesWeek,
+  computeVisualScheduleStats,
+  formatDanishDate,
+  formatSpecialDateTimeSpan,
+  getWeekDatesMap,
+  isCompleteIsoDate,
+  normalizeScheduleForColumns
+} from '../domain/calendar-engine.js';
 import { summarizeSpecialWeekCalendarSync } from '../domain/calendar-plan-bridge.js';
 import { CALENDAR_STATUS_META, inferSemesterCalendarRange } from '../domain/calendar-status.js';
 import {
@@ -5,39 +16,28 @@ import {
   resolveSpecialWeekNumberOnMetaEdit
 } from '../domain/special-week-dates.js';
 import { summarizeSubTracksHoursAndUbak } from '../domain/special-week-tracks.js';
-import { registerPendingFlush, flushAllPendingSaves } from './flush-queue.js';
-import {
-  buildDateRangeColumns,
-  normalizeScheduleForColumns,
-  getWeekDatesMap,
-  isCompleteIsoDate,
-  formatDanishDate,
-  checklistItemMatchesWeek,
-  formatSpecialDateTimeSpan,
-  computeVisualScheduleStats
-} from '../domain/calendar-engine.js';
-import { presenceService } from '../data/presence-service.js';
-import { normalizeLinksArray, deriveLinkLabel, renderLinksChipsHtml } from './links-helper.js';
+import { flushAllPendingSaves, registerPendingFlush } from './flush-queue.js';
+import { deriveLinkLabel, normalizeLinksArray, renderLinksChipsHtml } from './links-helper.js';
 import { renderLivePresenceHostHtml } from './presence-bar.js';
 import {
-  getSelectedProposalId,
-  renderProposalsBarHtml,
-  promptAndCreateScheduleProposal,
+  bindProposalsBar,
   createProposalFromImportedSchedule,
-  bindProposalsBar
+  getSelectedProposalId,
+  promptAndCreateScheduleProposal,
+  renderProposalsBarHtml
 } from './proposals-bar.js';
-import { createRichEditorHtml, bindRichEditors, sanitizeHtmlBasic } from './rich-editor.js';
+import { bindRichEditors, createRichEditorHtml, sanitizeHtmlBasic } from './rich-editor.js';
 import { openSpecialWeekShareModal } from './share-modal.js';
 import {
-  resolveActiveSpecialWeekTrackContext,
-  setSelectedSpecialWeekSubTrack,
+  bindSpecialWeekSubTracksEvents,
   promptAndCreateSubTrack,
   renderSpecialWeekSubTracksBarHtml,
-  bindSpecialWeekSubTracksEvents
+  resolveActiveSpecialWeekTrackContext,
+  setSelectedSpecialWeekSubTrack
 } from './special-week-tracks-bar.js';
-import { renderTeacherMultiSelectHtml, bindTeacherMultiSelects } from './teacher-multiselect.js';
-import { renderTouchpointsCardHtml, bindTouchpointsWidget } from './touchpoints-widget.js';
-import { escapeHtml, teacherNames, showToast, showUndoToast, fdStr } from './utils.js';
+import { bindTeacherMultiSelects, renderTeacherMultiSelectHtml } from './teacher-multiselect.js';
+import { bindTouchpointsWidget, renderTouchpointsCardHtml } from './touchpoints-widget.js';
+import { escapeHtml, fdStr, showToast, showUndoToast, teacherNames } from './utils.js';
 import { mountVisualScheduleEditor } from './visual-schedule.js';
 
 let selectedSwId = null;
@@ -60,21 +60,19 @@ const STD_DAYS_5 = [
   { key: 'tor', label: 'Torsdag' },
   { key: 'fre', label: 'Fredag' }
 ];
-const STD_DAYS_7 = [
-  ...STD_DAYS_5,
-  { key: 'lor', label: 'Lørdag' },
-  { key: 'son', label: 'Søndag' }
-];
+const STD_DAYS_7 = [...STD_DAYS_5, { key: 'lor', label: 'Lørdag' }, { key: 'son', label: 'Søndag' }];
 
 export function selectSpecialWeekInView(swId) {
   if (swId) selectedSwId = swId;
 }
 
 function shortSwLabel(title) {
-  return String(title || '')
-    .replace(/^Uge\s*\d+\s*[—–-]\s*/i, '')
-    .replace(/\s*\((Rejseuge|Hjemmespor|Temauge|Omlagt[^)]*|Forberedelse[^)]*|Alternativt[^)]*)\)\s*$/i, '')
-    .trim() || title;
+  return (
+    String(title || '')
+      .replace(/^Uge\s*\d+\s*[—–-]\s*/i, '')
+      .replace(/\s*\((Rejseuge|Hjemmespor|Temauge|Omlagt[^)]*|Forberedelse[^)]*|Alternativt[^)]*)\)\s*$/i, '')
+      .trim() || title
+  );
 }
 
 function getCatMeta(category) {
@@ -87,20 +85,30 @@ function getCatMeta(category) {
 export function renderSpecialWeeks(container, store) {
   const sem = store.getSemester();
   const list = sem.specialWeeks || [];
-  if ((!selectedSwId || !list.some(s => s.id === selectedSwId)) && list.length > 0) {
+  if ((!selectedSwId || !list.some((s) => s.id === selectedSwId)) && list.length > 0) {
     selectedSwId = list[0].id;
   }
-  const activeIdx = list.findIndex(s => s.id === selectedSwId);
+  const activeIdx = list.findIndex((s) => s.id === selectedSwId);
   const active = activeIdx >= 0 ? list[activeIdx] : list[0];
 
-  const statsBySw = new Map(list.map(sw => {
-    const cDays = buildDateRangeColumns(sw.startDate, sw.endDate);
-    const trkSum = summarizeSubTracksHoursAndUbak(sw.schedule || [], sw.subTracks, (sched) =>
-      computeVisualScheduleStats(sched, undefined, null, cDays)
-    );
-    return [sw.id, { hours: trkSum.avgHours, ubakPct: trkSum.worstUbakPct, trackCount: trkSum.trackSummaries.length }];
-  }));
-  const plannedCount = list.filter(sw => (statsBySw.get(sw.id)?.hours || 0) > 0 || (sw.schedule || []).length > 0 || (sw.subTracks || []).some(t => (t.schedule || []).length > 0)).length;
+  const statsBySw = new Map(
+    list.map((sw) => {
+      const cDays = buildDateRangeColumns(sw.startDate, sw.endDate);
+      const trkSum = summarizeSubTracksHoursAndUbak(sw.schedule || [], sw.subTracks, (sched) =>
+        computeVisualScheduleStats(sched, undefined, null, cDays)
+      );
+      return [
+        sw.id,
+        { hours: trkSum.avgHours, ubakPct: trkSum.worstUbakPct, trackCount: trkSum.trackSummaries.length }
+      ];
+    })
+  );
+  const plannedCount = list.filter(
+    (sw) =>
+      (statsBySw.get(sw.id)?.hours || 0) > 0 ||
+      (sw.schedule || []).length > 0 ||
+      (sw.subTracks || []).some((t) => (t.schedule || []).length > 0)
+  ).length;
   const missingCount = list.length - plannedCount;
 
   container.innerHTML = `
@@ -115,11 +123,14 @@ export function renderSpecialWeeks(container, store) {
       </div>
     </div>
 
-    ${list.length === 0 ? `
+    ${
+      list.length === 0
+        ? `
       <div class="card empty-box">
         Ingen rejser, temauger eller særlige dage oprettet endnu.
       </div>
-    ` : `
+    `
+        : `
       <div class="card sw-overview-card">
         <div class="sw-ov-bar">
           <div class="sw-ov-summary">
@@ -134,17 +145,20 @@ export function renderSpecialWeeks(container, store) {
           </div>
         </div>
 
-        ${!overviewCollapsed ? `
+        ${
+          !overviewCollapsed
+            ? `
           <div class="sw-overview-grid">
-            ${list.map(sw => {
-              const st = statsBySw.get(sw.id) || { hours: 0, ubakPct: 0 };
-              const hasSched = st.hours > 0 || (sw.schedule || []).length > 0;
-              const isSel = active && sw.id === active.id;
-              const cm = getCatMeta(sw.category);
-              const cDays = buildDateRangeColumns(sw.startDate, sw.endDate);
-              const daysBadge = cDays ? `${cDays.length}d` : `${sw.dayCount || 5}d`;
-              const linkCnt = normalizeLinksArray(sw.links).length;
-              return `
+            ${list
+              .map((sw) => {
+                const st = statsBySw.get(sw.id) || { hours: 0, ubakPct: 0 };
+                const hasSched = st.hours > 0 || (sw.schedule || []).length > 0;
+                const isSel = active && sw.id === active.id;
+                const cm = getCatMeta(sw.category);
+                const cDays = buildDateRangeColumns(sw.startDate, sw.endDate);
+                const daysBadge = cDays ? `${cDays.length}d` : `${sw.dayCount || 5}d`;
+                const linkCnt = normalizeLinksArray(sw.links).length;
+                return `
                 <button type="button" class="sw-pill ${isSel ? 'active' : ''} ${!hasSched ? 'is-missing' : ''}" data-id="${escapeHtml(sw.id)}" title="${escapeHtml(sw.title)} — ${escapeHtml(formatSpecialDateTimeSpan(sw))}">
                   <div class="sw-pill-top">
                     <span class="sw-pill-wk ${cm.pillCls}">U${sw.week}</span>
@@ -158,20 +172,26 @@ export function renderSpecialWeeks(container, store) {
                       sw.overnightNights > 0 ? `${sw.overnightNights} overnat.` : '',
                       st.trackCount > 0 ? `${st.trackCount} spor` : '',
                       linkCnt > 0 ? `🔗 ${linkCnt}` : ''
-                    ].filter(Boolean).join(' · ')}</span>
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}</span>
                   </div>
                 </button>
               `;
-            }).join('')}
+              })
+              .join('')}
           </div>
-        ` : ''}
+        `
+            : ''
+        }
       </div>
 
       <div id="sw-main-host"></div>
-    `}
+    `
+    }
   `;
 
-  container.querySelectorAll('.sw-pill').forEach(btn => {
+  container.querySelectorAll('.sw-pill').forEach((btn) => {
     btn.addEventListener('click', () => {
       flushAllPendingSaves();
       selectedSwId = btn.dataset.id;
@@ -209,13 +229,22 @@ export function renderSpecialWeeks(container, store) {
     const wk = inferPrimaryWeekForDateRange(sDate, eDate, 15).primaryWeek || 15;
     const cols = buildDateRangeColumns(sDate, eDate);
     const created = await store.addSpecialWeek({
-      week: wk, startDate: sDate, endDate: eDate,
-      startTime: '08:30', endTime: '15:30',
-      category: 'saerlig_dag', icon: '⭐', title: title.trim(),
-      subtitle: sDate === eDate ? formatDanishDate(sDate) : `${formatDanishDate(sDate)} – ${formatDanishDate(eDate)}`,
+      week: wk,
+      startDate: sDate,
+      endDate: eDate,
+      startTime: '08:30',
+      endTime: '15:30',
+      category: 'saerlig_dag',
+      icon: '⭐',
+      title: title.trim(),
+      subtitle:
+        sDate === eDate ? formatDanishDate(sDate) : `${formatDanishDate(sDate)} – ${formatDanishDate(eDate)}`,
       dayCount: cols ? cols.length : 1,
       leaders: store.currentUser ? [store.currentUser.id] : [],
-      overnightNights: 0, purpose: '', internalNotes: '', links: []
+      overnightNights: 0,
+      purpose: '',
+      internalNotes: '',
+      links: []
     });
     selectedSwId = created.id;
     showToast(`Oprettede "${created.title}"`);
@@ -228,14 +257,21 @@ export function renderSpecialWeeks(container, store) {
     const wk = Number(prompt('Hvilket ugenummer ligger den i?', '15') || 15);
     const isRejse = /rejse|tur|santa|ski|østrig/i.test(title);
     const created = await store.addSpecialWeek({
-      week: wk, startDate: '', endDate: '',
+      week: wk,
+      startDate: '',
+      endDate: '',
       startTime: isRejse ? '06:00' : '08:30',
       endTime: isRejse ? '21:00' : '15:30',
       category: isRejse ? 'rejseuge' : 'temauge',
-      icon: isRejse ? '✈️' : '🎭', title: title.trim(), subtitle: '',
+      icon: isRejse ? '✈️' : '🎭',
+      title: title.trim(),
+      subtitle: '',
       dayCount: isRejse ? 7 : 5,
       leaders: store.currentUser ? [store.currentUser.id] : [],
-      overnightNights: 0, purpose: '', internalNotes: '', links: []
+      overnightNights: 0,
+      purpose: '',
+      internalNotes: '',
+      links: []
     });
     selectedSwId = created.id;
     showToast(`Oprettede "${created.title}"`);
@@ -269,7 +305,9 @@ function renderActiveSw(rootContainer, host, store, sem, sw) {
     sw.category !== 'hjemmespor'
       ? summarizeSpecialWeekCalendarSync(sw, masterCal?.days, masterCal?.holidays || [])
       : null;
-  const domCalMeta = calSyncReport?.dominantStatus ? CALENDAR_STATUS_META[calSyncReport.dominantStatus] : null;
+  const domCalMeta = calSyncReport?.dominantStatus
+    ? CALENDAR_STATUS_META[calSyncReport.dominantStatus]
+    : null;
 
   // Kompakte samhus-chips (VIES / Kursus / Aftaler) integreres direkte i topboksens lukkede/åbne linje — intet separat Semesterkalender-kort!
   const houseInlineChips = [];
@@ -319,7 +357,9 @@ function renderActiveSw(rootContainer, host, store, sem, sw) {
             <div class="more-menu-wrap" id="sw-meta-more-wrap">
               <button type="button" class="summary-more-btn" id="btn-sw-meta-more" title="Semesterkalender & flere valg for forløbet" aria-label="Flere valg for forløbet">⋯</button>
               <div class="more-menu-dropdown is-right hidden" id="sw-meta-more-dropdown">
-                ${calSyncReport && calSyncReport.hasDates ? `
+                ${
+                  calSyncReport && calSyncReport.hasDates
+                    ? `
                   <button type="button" class="more-menu-item" id="btn-sw-open-in-mcal">
                     <span>🗓️ Se datoer i Halvårskalender →</span>
                     <small>${calSyncReport.vihSyncedCount}/${calSyncReport.dateCount} dage i kalenderen${domCalMeta ? ` · ${domCalMeta.shortLabel}` : ''}</small>
@@ -329,7 +369,9 @@ function renderActiveSw(rootContainer, host, store, sem, sw) {
                     <small>Synkroniserer forløbet til Semesterkalenderen</small>
                   </button>
                   <div class="more-menu-sep"></div>
-                ` : ''}
+                `
+                    : ''
+                }
                 <button type="button" class="more-menu-item is-danger-item" id="btn-delete-sw-top">
                   <span>🗑 Slet dette forløb</span>
                 </button>
@@ -388,19 +430,27 @@ function renderActiveSw(rootContainer, host, store, sem, sw) {
           </div>
 
           ${hasInvalidDateOrder ? '<div class="sw-date-order-warn">⚠️ Slutdato ligger før startdato — ret én af datoerne, så ugedagene i skemaet kan dannes.</div>' : ''}
-          ${(!sw.startDate || !sw.endDate) ? '<div class="sw-week-span-info">📅 Tip: Angiv start- og slutdato, så det er de præcise kalenderdatoer (og ikke kun ugenummeret), der afgør specialskema og faglektioner.</div>' : ''}
-          ${weekDiffersFromMajority ? `
+          ${!sw.startDate || !sw.endDate ? '<div class="sw-week-span-info">📅 Tip: Angiv start- og slutdato, så det er de præcise kalenderdatoer (og ikke kun ugenummeret), der afgør specialskema og faglektioner.</div>' : ''}
+          ${
+            weekDiffersFromMajority
+              ? `
             <div class="sw-week-mismatch-banner">
               <span>💡 Datoerne spænder over uge ${escapeHtml(rangeAnalysis.spannedWeeks.join('–'))}, men flest hverdage (${rangeAnalysis.primaryWeekWeekdays}) ligger i <strong>Uge ${rangeAnalysis.primaryWeek}</strong>.</span>
               <button type="button" class="btn btn-sm btn-primary" id="btn-sw-fix-primary-wk" data-wk="${rangeAnalysis.primaryWeek}">Skift hoveduge til Uge ${rangeAnalysis.primaryWeek}</button>
             </div>
-          ` : (spansMultipleWeeks ? `
+          `
+              : spansMultipleWeeks
+                ? `
             <div class="sw-week-span-info">
               🛫 Spænder over <strong>Uge ${escapeHtml(rangeAnalysis.spannedWeeks.join('–'))}</strong> · Hoveduge: <strong>Uge ${sw.week}</strong>. Nabougens øvrige dage forbliver normale undervisningsdage.
             </div>
-          ` : '')}
+          `
+                : ''
+          }
 
-          ${sw.category === 'saerlig_dag' ? `
+          ${
+            sw.category === 'saerlig_dag'
+              ? `
             <div style="max-width:460px;margin-top:.25rem;">
               <label>Samspil med normalugens skema på disse datoer
                 <select name="weekIntegration">
@@ -410,8 +460,12 @@ function renderActiveSw(rootContainer, host, store, sem, sw) {
                 </select>
               </label>
             </div>
-          ` : ''}
-          ${!customDays ? `
+          `
+              : ''
+          }
+          ${
+            !customDays
+              ? `
             <div style="max-width:260px;margin-top:.25rem;">
               <label>Standard ugedage (når specifikke datoer ikke er valgt)
                 <select name="dayCount">
@@ -420,7 +474,9 @@ function renderActiveSw(rootContainer, host, store, sem, sw) {
                 </select>
               </label>
             </div>
-          ` : ''}
+          `
+              : ''
+          }
 
           <div class="teacher-picker" style="margin-bottom:.35rem;">
             ${renderTeacherMultiSelectHtml({
@@ -444,9 +500,11 @@ function renderActiveSw(rootContainer, host, store, sem, sw) {
         <div class="sw-wlb-row">
           <span class="sw-wlb-label">🔗 Dokumenter &amp; links til ugen:</span>
           <div class="les-links-chips" id="sw-week-links-chips">
-            ${weekLinks.length > 0
-              ? renderLinksChipsHtml(weekLinks, { addMoreTitle: 'Tilføj endnu et dokument/link til ugen' })
-              : '<span class="small muted">Ingen links tilknyttet endnu (fx rejseprogram, pakkeliste, deltagerark, Google Slides)</span>'}
+            ${
+              weekLinks.length > 0
+                ? renderLinksChipsHtml(weekLinks, { addMoreTitle: 'Tilføj endnu et dokument/link til ugen' })
+                : '<span class="small muted">Ingen links tilknyttet endnu (fx rejseprogram, pakkeliste, deltagerark, Google Slides)</span>'
+            }
           </div>
           <button type="button" class="btn btn-sm btn-outline" id="btn-toggle-sw-link-adder" style="margin-left:auto;">+ 🔗 Tilføj link</button>
         </div>
@@ -623,8 +681,8 @@ function renderActiveSw(rootContainer, host, store, sem, sw) {
     const fd = new FormData(metaForm);
     const rawStart = fdStr(fd, 'startDate').trim();
     const rawEnd = fdStr(fd, 'endDate').trim();
-    const sDate = rawStart === '' ? '' : (isCompleteIsoDate(rawStart) ? rawStart : (sw.startDate || ''));
-    const eDate = rawEnd === '' ? '' : (isCompleteIsoDate(rawEnd) ? rawEnd : (sw.endDate || ''));
+    const sDate = rawStart === '' ? '' : isCompleteIsoDate(rawStart) ? rawStart : sw.startDate || '';
+    const eDate = rawEnd === '' ? '' : isCompleteIsoDate(rawEnd) ? rawEnd : sw.endDate || '';
     const resolvedWk = resolveSpecialWeekNumberOnMetaEdit({
       prevStartDate: sw.startDate || '',
       prevEndDate: sw.endDate || '',
@@ -777,7 +835,10 @@ function renderActiveSw(rootContainer, host, store, sem, sw) {
     const deletedTitle = sw.title;
     selectedSwId = null;
     const trash = await store.deleteSpecialWeek(sw.id);
-    showUndoToast(`🗑 "${deletedTitle}" flyttet til papirkurven`, trash ? () => store.restoreTrashItem(trash.id) : null);
+    showUndoToast(
+      `🗑 "${deletedTitle}" flyttet til papirkurven`,
+      trash ? () => store.restoreTrashItem(trash.id) : null
+    );
   };
   host.querySelector('#btn-delete-sw')?.addEventListener('click', handleDeleteSw);
   host.querySelector('#btn-delete-sw-top')?.addEventListener('click', handleDeleteSw);
@@ -804,14 +865,16 @@ function mountSwInteractivePlanZone(_rootContainer, zoneEl, store, sem, swId) {
   const dayColumns = customDays || (sw.dayCount === 7 ? STD_DAYS_7 : STD_DAYS_5);
   const dayKeysForTpl = customDays
     ? customDays.map((c) => c.key)
-    : (sw.dayCount === 7 ? ['man', 'tir', 'ons', 'tor', 'fre', 'lor', 'son'] : ['man', 'tir', 'ons', 'tor', 'fre']);
+    : sw.dayCount === 7
+      ? ['man', 'tir', 'ons', 'tor', 'fre', 'lor', 'son']
+      : ['man', 'tir', 'ons', 'tor', 'fre'];
 
   const swProposals = sw.proposals || [];
   const activePropId = getSelectedProposalId('special', sw.id, swProposals);
   const activeProp = activePropId ? swProposals.find((p) => p.id === activePropId) : null;
 
   // Skemaeksempler (`activeProp`) gælder for Fællesskemaet og nedarves live på sporene!
-  const baseCommonRaw = activeProp ? (activeProp.schedule || []) : (sw.schedule || []);
+  const baseCommonRaw = activeProp ? activeProp.schedule || [] : sw.schedule || [];
   const trackCtx = resolveActiveSpecialWeekTrackContext(sw, baseCommonRaw, customDays);
   const shownSchedule = trackCtx.editorSchedule;
   const nonPauseModules = shownSchedule.filter((b) => b.type !== 'pause');
@@ -856,55 +919,69 @@ function mountSwInteractivePlanZone(_rootContainer, zoneEl, store, sem, swId) {
         <div>
           <h2 style="margin:0;">📋 Indholdsplan for moduler (${nonPauseModules.length} moduler${modSectionSuffix})</h2>
           <p class="muted small" style="margin:.2rem 0 0;">
-            ${trackCtx.mode === 'track' && trackCtx.activeSubTrack
-              ? `Viser hele forløbet for <strong>${escapeHtml(trackCtx.activeSubTrack.name)}</strong> (nedarvede 🌐 Fælles-moduler + sporets egne redigerbare moduler).`
-              : 'Sæt specifikke lærere på hvert modul, skriv pædagogisk indhold og fold kortene ud/sammen.'}
+            ${
+              trackCtx.mode === 'track' && trackCtx.activeSubTrack
+                ? `Viser hele forløbet for <strong>${escapeHtml(trackCtx.activeSubTrack.name)}</strong> (nedarvede 🌐 Fælles-moduler + sporets egne redigerbare moduler).`
+                : 'Sæt specifikke lærere på hvert modul, skriv pædagogisk indhold og fold kortene ud/sammen.'
+            }
           </p>
         </div>
         <div class="head-actions">
-          ${nonPauseModules.length > 0 ? `
+          ${
+            nonPauseModules.length > 0
+              ? `
             <button type="button" class="btn btn-sm btn-outline" id="btn-sw-toggle-fold-all">
               ${swModAllCollapsed ? '▦ Åbn alle' : '▤ Fold alle'}
             </button>
             <button type="button" class="btn btn-sm btn-outline" id="btn-print-sw-modules">🖨 Udskriv</button>
-          ` : ''}
+          `
+              : ''
+          }
         </div>
       </div>
 
-      ${nonPauseModules.length === 0 ? `
+      ${
+        nonPauseModules.length === 0
+          ? `
         <div class="empty-box">
           Ingen moduler i dette skema endnu — brug opstartsvalgene eller træk brikker ind i skemaet herover, så dukker alle moduler automatisk op her.
         </div>
-      ` : `
+      `
+          : `
         <div class="sw-modplan-days">
-          ${dayColumns.map((col) => {
-            const dayMods = nonPauseModules
-              .filter((b) => b.day === col.key)
-              .sort((a, b) => (a.start || '').localeCompare(b.start || ''));
-            if (dayMods.length === 0) return '';
-            const dayHdr = col.isoDate ? `${col.label} (${formatDanishDate(col.isoDate)})` : col.label;
-            return `
+          ${dayColumns
+            .map((col) => {
+              const dayMods = nonPauseModules
+                .filter((b) => b.day === col.key)
+                .sort((a, b) => (a.start || '').localeCompare(b.start || ''));
+              if (dayMods.length === 0) return '';
+              const dayHdr = col.isoDate ? `${col.label} (${formatDanishDate(col.isoDate)})` : col.label;
+              return `
               <div class="sw-mod-daygroup">
                 <div class="sw-mod-dayhead">${escapeHtml(dayHdr)}</div>
                 <div class="lesson-cards-stack">
-                  ${dayMods.map((m) => {
-                    const mLinks = normalizeLinksArray(m.links);
-                    const collapsed = isSwModCollapsed(m.id);
-                    const modTeachers = Array.isArray(m.teachers) ? m.teachers : [];
-                    const compactInits = modTeachers.map((v) => tMap.get(v)?.initials || v).join('+') || '—';
-                    const extraInits = modTeachers
-                      .filter((v) => !chipPool.some((ct) => ct.id === v || ct.initials === v))
-                      .map((v) => tMap.get(v)?.initials || v)
-                      .join(', ');
+                  ${dayMods
+                    .map((m) => {
+                      const mLinks = normalizeLinksArray(m.links);
+                      const collapsed = isSwModCollapsed(m.id);
+                      const modTeachers = Array.isArray(m.teachers) ? m.teachers : [];
+                      const compactInits =
+                        modTeachers.map((v) => tMap.get(v)?.initials || v).join('+') || '—';
+                      const extraInits = modTeachers
+                        .filter((v) => !chipPool.some((ct) => ct.id === v || ct.initials === v))
+                        .map((v) => tMap.get(v)?.initials || v)
+                        .join(', ');
 
-                    if (m._isInheritedCommon || trackCtx.mode === 'all') {
-                      const originLbl = m._isInheritedCommon || m._isCommonInCombined
-                        ? '🌐 Fælles'
-                        : m._fromSubTrackName
-                          ? `${m._fromSubTrackIcon || '🎯'} ${m._fromSubTrackName}`
-                          : '';
-                      const dispTitle = m._fromSubTrackId && m._origTitle ? m._origTitle : (m.title || '(Uden titel)');
-                      return `
+                      if (m._isInheritedCommon || trackCtx.mode === 'all') {
+                        const originLbl =
+                          m._isInheritedCommon || m._isCommonInCombined
+                            ? '🌐 Fælles'
+                            : m._fromSubTrackName
+                              ? `${m._fromSubTrackIcon || '🎯'} ${m._fromSubTrackName}`
+                              : '';
+                        const dispTitle =
+                          m._fromSubTrackId && m._origTitle ? m._origTitle : m.title || '(Uden titel)';
+                        return `
                         <div class="lcard3 sw-mod-readonly-card" style="border-left: 4px solid ${escapeHtml(m.color || '#2563eb')};">
                           <div class="sw-mrc-top">
                             <span class="sum-dt" style="min-width:98px;font-weight:700;">${escapeHtml(m.start)}–${escapeHtml(m.end)}</span>
@@ -912,22 +989,28 @@ function mountSwInteractivePlanZone(_rootContainer, zoneEl, store, sem, swId) {
                             <span class="chip sum-inits">${escapeHtml(compactInits)}</span>
                             <strong class="sum-title">${escapeHtml(dispTitle)}</strong>
                             ${mLinks.length > 0 ? `<span class="badge badge-info">🔗 ${mLinks.length}</span>` : ''}
-                            ${m.type === 'undervisning'
-                              ? `<span class="badge badge-neutral">${m.ubakPct ?? 50}% UBAK</span>`
-                              : '<span class="badge badge-neutral">Samvær</span>'}
-                            ${m._isInheritedCommon ? `
+                            ${
+                              m.type === 'undervisning'
+                                ? `<span class="badge badge-neutral">${m.ubakPct ?? 50}% UBAK</span>`
+                                : '<span class="badge badge-neutral">Samvær</span>'
+                            }
+                            ${
+                              m._isInheritedCommon
+                                ? `
                               <span class="sw-mrc-actions">
                                 <button type="button" class="btn-link-tiny btn-mod-customize-common" data-cbid="${escapeHtml(m._commonBlockId)}" title="Lav en lokal kopi kun på dette spor">✂️ Tilpas på spor</button>
                                 <button type="button" class="btn-link-tiny btn-mod-exclude-common" data-cbid="${escapeHtml(m._commonBlockId)}" title="Skjul fællesmodulet på dette spor">🚫 Undtag</button>
                               </span>
-                            ` : ''}
+                            `
+                                : ''
+                            }
                           </div>
                           ${(m.content || '').trim() ? `<div class="sw-mrc-desc">${escapeHtml(m.content)}</div>` : ''}
                         </div>
                       `;
-                    }
+                      }
 
-                    return `
+                      return `
                       <div class="lcard3 sw-mod-card ${collapsed ? 'is-collapsed' : ''}" data-bid="${escapeHtml(m.id)}" style="border-left: 4px solid ${escapeHtml(m.color || '#2563eb')};">
                         <div class="lcard3-summary-bar" data-toggle-swmod="${escapeHtml(m.id)}" title="Klik for at folde modulet ud">
                           <span class="lcard3-chevron">▸</span>
@@ -935,9 +1018,11 @@ function mountSwInteractivePlanZone(_rootContainer, zoneEl, store, sem, swId) {
                           <span class="chip sum-inits sw-sum-inits">${escapeHtml(compactInits)}</span>
                           <span class="sum-title sw-sum-title">${escapeHtml(m.title || '(Uden titel)')}</span>
                           <span class="badge sw-sum-links ${mLinks.length > 0 ? '' : 'hidden'}" style="background:var(--color-brand-50);color:var(--color-brand-700);">🔗 ${mLinks.length}</span>
-                          ${m.type === 'undervisning'
-                            ? `<span class="badge badge-neutral sw-sum-ubak">${m.ubakPct ?? 50}% UBAK</span>`
-                            : '<span class="badge badge-neutral">Samvær</span>'}
+                          ${
+                            m.type === 'undervisning'
+                              ? `<span class="badge badge-neutral sw-sum-ubak">${m.ubakPct ?? 50}% UBAK</span>`
+                              : '<span class="badge badge-neutral">Samvær</span>'
+                          }
                         </div>
 
                         <div class="lcard3-expanded daycard-simple">
@@ -948,8 +1033,9 @@ function mountSwInteractivePlanZone(_rootContainer, zoneEl, store, sem, swId) {
                                 <strong>${escapeHtml(m.start)}–${escapeHtml(m.end)}</strong>
                               </span>
                               <button type="button" class="chip daycard-inits-pill sw-dc-inits btn-toggle-swmod-meta" title="Tildelte lærere på modulet (klik for at ændre)">${escapeHtml(compactInits)}</button>
-                              ${m.type === 'undervisning'
-                                ? `<span class="daycard-ubak-wrap sw-ubak-wrap">
+                              ${
+                                m.type === 'undervisning'
+                                  ? `<span class="daycard-ubak-wrap sw-ubak-wrap">
                                      <button type="button" class="badge badge-neutral daycard-ubak-pill sw-dc-ubak" title="Klik for at rette UBAK-% for dette modul">${m.ubakPct ?? 50}% UBAK</button>
                                      <label class="lcard3-ubak-inline daycard-ubak-editor sw-ubak-editor hidden" title="UBAK-% for dette modul">
                                        <span>UBAK</span>
@@ -957,7 +1043,8 @@ function mountSwInteractivePlanZone(_rootContainer, zoneEl, store, sem, swId) {
                                        <span>%</span>
                                      </label>
                                    </span>`
-                                : '<span class="badge badge-neutral" style="font-size:.71rem;">Pæd. samvær</span>'}
+                                  : '<span class="badge badge-neutral" style="font-size:.71rem;">Pæd. samvær</span>'
+                              }
                             </div>
                             <div class="daycard-head-right">
                               <div class="daycard-hover-tools">
@@ -970,13 +1057,21 @@ function mountSwInteractivePlanZone(_rootContainer, zoneEl, store, sem, swId) {
                           <div class="daycard-meta-drawer sw-mod-meta-drawer ${modTeachers.length === 0 ? '' : 'hidden'}">
                             <span class="small muted" style="font-weight:700;">Lærere på modulet:</span>
                             <div class="init-picker sw-mod-init-picker">
-                              ${chipPool.map((t) => {
-                                const on = modTeachers.includes(t.id) || modTeachers.includes(t.initials);
-                                return `<button type="button" class="init-chip sw-mod-tchip ${on ? 'is-on' : ''}" data-val="${escapeHtml(t.id)}" title="${escapeHtml(t.name)}">${escapeHtml(t.initials)}</button>`;
-                              }).join('')}
+                              ${chipPool
+                                .map((t) => {
+                                  const on = modTeachers.includes(t.id) || modTeachers.includes(t.initials);
+                                  return `<button type="button" class="init-chip sw-mod-tchip ${on ? 'is-on' : ''}" data-val="${escapeHtml(t.id)}" title="${escapeHtml(t.name)}">${escapeHtml(t.initials)}</button>`;
+                                })
+                                .join('')}
                               <select class="sw-mod-add-teacher-sel" style="font-size:.75rem;padding:2px 5px;max-width:138px;" title="Tilføj anden lærer fra skolen">
                                 <option value="">+ Anden lærer...</option>
-                                ${allActiveTeachers.filter((t) => !chipPool.some((cp) => cp.id === t.id)).map((t) => `<option value="${escapeHtml(t.id)}">${escapeHtml(t.initials)} — ${escapeHtml(t.name)}</option>`).join('')}
+                                ${allActiveTeachers
+                                  .filter((t) => !chipPool.some((cp) => cp.id === t.id))
+                                  .map(
+                                    (t) =>
+                                      `<option value="${escapeHtml(t.id)}">${escapeHtml(t.initials)} — ${escapeHtml(t.name)}</option>`
+                                  )
+                                  .join('')}
                               </select>
                               <input type="text" class="les-extra-inits sw-mod-extra-inits ${extraInits ? '' : 'hidden'}" value="${escapeHtml(extraInits)}" placeholder="Ekstra init." style="width:82px;font-size:.76rem;padding:2px 5px;" />
                             </div>
@@ -1000,13 +1095,16 @@ function mountSwInteractivePlanZone(_rootContainer, zoneEl, store, sem, swId) {
                         </div>
                       </div>
                     `;
-                  }).join('')}
+                    })
+                    .join('')}
                 </div>
               </div>
             `;
-          }).join('')}
+            })
+            .join('')}
         </div>
-      `}
+      `
+      }
     </section>
   `;
 
@@ -1034,9 +1132,22 @@ function mountSwInteractivePlanZone(_rootContainer, zoneEl, store, sem, swId) {
 
   const saveScheduleTarget = async (newSched, silent = false) => {
     if (activeProp && trackCtx.mode === 'common') {
-      await store.updateScheduleProposal({ targetKind: 'special', targetId: sw.id, proposalId: activeProp.id, updates: { schedule: newSched } }, silent);
+      await store.updateScheduleProposal(
+        {
+          targetKind: 'special',
+          targetId: sw.id,
+          proposalId: activeProp.id,
+          updates: { schedule: newSched }
+        },
+        silent
+      );
     } else if (trackCtx.mode === 'track' && trackCtx.activeSubTrack) {
-      await store.updateSpecialWeekSubTrack(sw.id, trackCtx.activeSubTrack.id, { schedule: newSched }, silent);
+      await store.updateSpecialWeekSubTrack(
+        sw.id,
+        trackCtx.activeSubTrack.id,
+        { schedule: newSched },
+        silent
+      );
     } else if (trackCtx.mode === 'common') {
       await store.updateSpecialWeek(sw.id, { schedule: newSched }, silent);
     }
@@ -1045,11 +1156,72 @@ function mountSwInteractivePlanZone(_rootContainer, zoneEl, store, sem, swId) {
   const insertStandardTemplate = async () => {
     const tpl = [];
     dayKeysForTpl.forEach((dk, i) => {
-      tpl.push({ id: `t1-${i}`, day: dk, title: 'Morgenmad', start: '07:30', end: '08:15', color: '#e2e8f0', textColor: '#334155', type: 'pause', ubakPct: 0, note: '' });
-      tpl.push({ id: `t2-${i}`, day: dk, title: 'Formiddagsmodul', start: '09:00', end: '12:00', color: '#2563eb', textColor: '#ffffff', type: 'undervisning', ubakPct: 55, note: '', content: '', links: [] });
-      tpl.push({ id: `t3-${i}`, day: dk, title: 'Frokost', start: '12:00', end: '12:45', color: '#e2e8f0', textColor: '#334155', type: 'pause', ubakPct: 0, note: '' });
-      tpl.push({ id: `t4-${i}`, day: dk, title: 'Eftermiddagsmodul', start: '13:30', end: '16:00', color: '#22c55e', textColor: '#ffffff', type: 'undervisning', ubakPct: 55, note: '', content: '', links: [] });
-      tpl.push({ id: `t5-${i}`, day: dk, title: 'Aftensamling / Fællesskab', start: '19:30', end: '21:00', color: '#7c3aed', textColor: '#ffffff', type: 'samvaer', ubakPct: 100, note: '', content: '', links: [] });
+      tpl.push({
+        id: `t1-${i}`,
+        day: dk,
+        title: 'Morgenmad',
+        start: '07:30',
+        end: '08:15',
+        color: '#e2e8f0',
+        textColor: '#334155',
+        type: 'pause',
+        ubakPct: 0,
+        note: ''
+      });
+      tpl.push({
+        id: `t2-${i}`,
+        day: dk,
+        title: 'Formiddagsmodul',
+        start: '09:00',
+        end: '12:00',
+        color: '#2563eb',
+        textColor: '#ffffff',
+        type: 'undervisning',
+        ubakPct: 55,
+        note: '',
+        content: '',
+        links: []
+      });
+      tpl.push({
+        id: `t3-${i}`,
+        day: dk,
+        title: 'Frokost',
+        start: '12:00',
+        end: '12:45',
+        color: '#e2e8f0',
+        textColor: '#334155',
+        type: 'pause',
+        ubakPct: 0,
+        note: ''
+      });
+      tpl.push({
+        id: `t4-${i}`,
+        day: dk,
+        title: 'Eftermiddagsmodul',
+        start: '13:30',
+        end: '16:00',
+        color: '#22c55e',
+        textColor: '#ffffff',
+        type: 'undervisning',
+        ubakPct: 55,
+        note: '',
+        content: '',
+        links: []
+      });
+      tpl.push({
+        id: `t5-${i}`,
+        day: dk,
+        title: 'Aftensamling / Fællesskab',
+        start: '19:30',
+        end: '21:00',
+        color: '#7c3aed',
+        textColor: '#ffffff',
+        type: 'samvaer',
+        ubakPct: 100,
+        note: '',
+        content: '',
+        links: []
+      });
     });
     await saveScheduleTarget(tpl, false);
     showToast(`⚡ Indsatte ${dayKeysForTpl.length}-dags skabelon`);
@@ -1058,20 +1230,62 @@ function mountSwInteractivePlanZone(_rootContainer, zoneEl, store, sem, swId) {
   const insertMealsOnly = async () => {
     const meals = [];
     dayKeysForTpl.forEach((dk, i) => {
-      meals.push({ id: `m1-${i}`, day: dk, title: 'Morgenmad', start: '07:30', end: '08:15', color: '#e2e8f0', textColor: '#334155', type: 'pause', ubakPct: 0, note: '' });
-      meals.push({ id: `m2-${i}`, day: dk, title: 'Frokost', start: '12:00', end: '12:45', color: '#e2e8f0', textColor: '#334155', type: 'pause', ubakPct: 0, note: '' });
-      meals.push({ id: `m3-${i}`, day: dk, title: 'Aftensmad', start: '17:45', end: '18:30', color: '#e2e8f0', textColor: '#334155', type: 'pause', ubakPct: 0, note: '' });
+      meals.push({
+        id: `m1-${i}`,
+        day: dk,
+        title: 'Morgenmad',
+        start: '07:30',
+        end: '08:15',
+        color: '#e2e8f0',
+        textColor: '#334155',
+        type: 'pause',
+        ubakPct: 0,
+        note: ''
+      });
+      meals.push({
+        id: `m2-${i}`,
+        day: dk,
+        title: 'Frokost',
+        start: '12:00',
+        end: '12:45',
+        color: '#e2e8f0',
+        textColor: '#334155',
+        type: 'pause',
+        ubakPct: 0,
+        note: ''
+      });
+      meals.push({
+        id: `m3-${i}`,
+        day: dk,
+        title: 'Aftensmad',
+        start: '17:45',
+        end: '18:30',
+        color: '#e2e8f0',
+        textColor: '#334155',
+        type: 'pause',
+        ubakPct: 0,
+        note: ''
+      });
     });
     await saveScheduleTarget(meals, false);
     showToast('☕ Indsatte dagens måltider');
   };
 
   const copyNormalWeekScheduleIn = async () => {
-    if (shownSchedule.length > 0 && !confirm('Vil du kopiere alle moduler fra normalugens fagskema (Idræt, Kompetence, Fællesfag osv.) ind her?\n\n(Du kan altid tømme skemaet igen via ⋯ i øverste højre hjørne).')) {
+    if (
+      shownSchedule.length > 0 &&
+      !confirm(
+        'Vil du kopiere alle moduler fra normalugens fagskema (Idræt, Kompetence, Fællesfag osv.) ind her?\n\n(Du kan altid tømme skemaet igen via ⋯ i øverste højre hjørne).'
+      )
+    ) {
       return;
     }
     if (activeProp && trackCtx.mode === 'common') {
-      await store.loadBaseScheduleIntoProposal({ targetKind: 'special', targetId: sw.id, proposalId: activeProp.id });
+      await store.loadBaseScheduleIntoProposal({
+        targetKind: 'special',
+        targetId: sw.id,
+        proposalId: activeProp.id
+      });
     } else {
       await store.applyBaseScheduleToSpecialWeek(sw.id);
     }
@@ -1108,7 +1322,9 @@ function mountSwInteractivePlanZone(_rootContainer, zoneEl, store, sem, swId) {
   const scheduleMoreMenuItems = [
     {
       label: '📱 Del skema med elever (QR-kode & link)...',
-      sub: sw.studentShare?.enabled ? '🟢 Aktivt elev-link — tilpas visning eller hent QR' : 'Opret mobil-venligt link og QR uden login',
+      sub: sw.studentShare?.enabled
+        ? '🟢 Aktivt elev-link — tilpas visning eller hent QR'
+        : 'Opret mobil-venligt link og QR uden login',
       onClick: () => {
         flushAllPendingSaves();
         openSpecialWeekShareModal(store, sw.id);
@@ -1183,7 +1399,12 @@ function mountSwInteractivePlanZone(_rootContainer, zoneEl, store, sem, swId) {
     mode: 'special',
     dayCount: dayKeysForTpl.length,
     customDays,
-    travelMeta: { startDate: sw.startDate, startTime: sw.startTime, endDate: sw.endDate, endTime: sw.endTime },
+    travelMeta: {
+      startDate: sw.startDate,
+      startTime: sw.startTime,
+      endDate: sw.endDate,
+      endTime: sw.endTime
+    },
     title: editorTitle,
     subtitle: sw.subtitle || fullDateTimeTxt,
     semesterTitle: freshSem.title,
@@ -1222,7 +1443,12 @@ function mountSwInteractivePlanZone(_rootContainer, zoneEl, store, sem, swId) {
         label,
         sw.title,
         trackCtx.mode === 'track' && trackCtx.activeSubTrack
-          ? { scopeKind: 'special_track', swId: sw.id, trackId: trackCtx.activeSubTrack.id, previousSchedule: prevBlocks }
+          ? {
+              scopeKind: 'special_track',
+              swId: sw.id,
+              trackId: trackCtx.activeSubTrack.id,
+              previousSchedule: prevBlocks
+            }
           : { scopeKind: 'special', swId: sw.id, previousSchedule: prevBlocks }
       );
     },
@@ -1238,19 +1464,26 @@ function mountSwInteractivePlanZone(_rootContainer, zoneEl, store, sem, swId) {
     },
     onBatchViggoWeek: async (entries, targetState) => {
       await store.setViggoDaysBatch(entries, targetState);
-      showToast(targetState ? `🔵 Markerede alle ${entries.length} dage som lagt i Viggo!` : '⚪ Nulstillede Viggo-markering');
+      showToast(
+        targetState
+          ? `🔵 Markerede alle ${entries.length} dage som lagt i Viggo!`
+          : '⚪ Nulstillede Viggo-markering'
+      );
     },
     scheduleNotesHtml: sw.scheduleNotes || '',
     scheduleNoteConfig: {
       id: 'rte-sw-sched-note',
       label: '📝 Kort note til ugens skema',
       initialHtml: sw.scheduleNotes || '',
-      placeholder: 'Skriv en kort note under skemaet (fx mødetid, transport, påklædning, fælles rammer eller praktisk info)...',
+      placeholder:
+        'Skriv en kort note under skemaet (fx mødetid, transport, påklædning, fælles rammer eller praktisk info)...',
       onSave: (val) => store.updateSpecialWeek(sw.id, { scheduleNotes: val }, true)
     },
     readOnly: trackCtx.mode === 'all',
     initialEditBlockId: trackCtx.initialEditBlockId,
-    inheritedTrackLabel: trackCtx.activeSubTrack ? `${trackCtx.activeSubTrack.icon} ${trackCtx.activeSubTrack.name}` : '',
+    inheritedTrackLabel: trackCtx.activeSubTrack
+      ? `${trackCtx.activeSubTrack.icon} ${trackCtx.activeSubTrack.name}`
+      : '',
     onEditInCommonSchedule: (cbid) => {
       flushAllPendingSaves();
       setSelectedSpecialWeekSubTrack(sw.id, '__common__', cbid);
@@ -1310,12 +1543,15 @@ function mountSwInteractivePlanZone(_rootContainer, zoneEl, store, sem, swId) {
         : null;
     const curRaw =
       trackCtx.mode === 'track' && freshTrack
-        ? (freshTrack.schedule || [])
+        ? freshTrack.schedule || []
         : freshProp && trackCtx.mode === 'common'
-          ? (freshProp.schedule || [])
-          : (freshSw.schedule || []);
+          ? freshProp.schedule || []
+          : freshSw.schedule || [];
     const curSched = customDays
-      ? normalizeScheduleForColumns(curRaw.map((b) => ({ ...b })), customDays)
+      ? normalizeScheduleForColumns(
+          curRaw.map((b) => ({ ...b })),
+          customDays
+        )
       : curRaw.map((b) => ({ ...b }));
 
     const touched = new Set(dirtyModIds);
@@ -1326,19 +1562,31 @@ function mountSwInteractivePlanZone(_rootContainer, zoneEl, store, sem, swId) {
       if (onlyDirty && !touched.has(bid)) return;
       let mLinks = [];
       try {
-        mLinks = normalizeLinksArray(JSON.parse(/** @type {HTMLInputElement | null} */ (card.querySelector('.sw-mod-links-json'))?.value || '[]'));
+        mLinks = normalizeLinksArray(
+          JSON.parse(
+            /** @type {HTMLInputElement | null} */ (card.querySelector('.sw-mod-links-json'))?.value || '[]'
+          )
+        );
       } catch {
         mLinks = [];
       }
       const ubakEl = /** @type {HTMLInputElement | null} */ (card.querySelector('.sw-mod-ubak-inp'));
-      const selectedChips = [...card.querySelectorAll('.sw-mod-tchip.is-on')].map((b) => /** @type {HTMLElement} */ (b).dataset.val);
-      const extraRaw = (/** @type {HTMLInputElement | null} */ (card.querySelector('.sw-mod-extra-inits'))?.value || '').trim();
-      const extraList = extraRaw ? extraRaw.split(/[,/\s+]+/).map((s) => s.trim().toUpperCase()).filter(Boolean) : [];
+      const selectedChips = [...card.querySelectorAll('.sw-mod-tchip.is-on')].map(
+        (b) => /** @type {HTMLElement} */ (b).dataset.val
+      );
+      const extraRaw = readInpTrim(card, '.sw-mod-extra-inits');
+      const extraList = extraRaw
+        ? extraRaw
+            .split(/[,/\s+]+/)
+            .map((s) => s.trim().toUpperCase())
+            .filter(Boolean)
+        : [];
       const mergedTeachers = [...new Set([...selectedChips, ...extraList])];
       domMap.set(bid, {
-        title: (/** @type {HTMLInputElement | null} */ (card.querySelector('.sw-mod-title-inp'))?.value || '').trim(),
+        title: readInpTrim(card, '.sw-mod-title-inp'),
         teachers: mergedTeachers,
-        content: /** @type {HTMLTextAreaElement | null} */ (card.querySelector('.sw-mod-content-inp'))?.value || '',
+        content:
+          /** @type {HTMLTextAreaElement | null} */ (card.querySelector('.sw-mod-content-inp'))?.value || '',
         links: mLinks,
         ...(ubakEl ? { ubakPct: Number(ubakEl.value || 0) } : {})
       });
@@ -1388,8 +1636,12 @@ function mountSwInteractivePlanZone(_rootContainer, zoneEl, store, sem, swId) {
   zoneEl.querySelector('#btn-sw-toggle-fold-all')?.addEventListener('click', (e) => {
     swModAllCollapsed = !swModAllCollapsed;
     swModExplicitCollapsed.clear();
-    zoneEl.querySelectorAll('.sw-mod-card').forEach((c) => c.classList.toggle('is-collapsed', swModAllCollapsed));
-    /** @type {HTMLElement} */ (e.currentTarget).textContent = swModAllCollapsed ? '▦ Åbn alle' : '▤ Fold alle';
+    zoneEl
+      .querySelectorAll('.sw-mod-card')
+      .forEach((c) => c.classList.toggle('is-collapsed', swModAllCollapsed));
+    /** @type {HTMLElement} */ (e.currentTarget).textContent = swModAllCollapsed
+      ? '▦ Åbn alle'
+      : '▤ Fold alle';
   });
 
   zoneEl.querySelectorAll('[data-toggle-swmod]').forEach((el) => {
@@ -1405,11 +1657,18 @@ function mountSwInteractivePlanZone(_rootContainer, zoneEl, store, sem, swId) {
   });
 
   const syncSwModSummaryDom = (card) => {
-    const titleVal = (/** @type {HTMLInputElement | null} */ (card.querySelector('.sw-mod-title-inp'))?.value || '').trim();
+    const titleVal = readInpTrim(card, '.sw-mod-title-inp');
     const ubakEl = /** @type {HTMLInputElement | null} */ (card.querySelector('.sw-mod-ubak-inp'));
-    const selectedChips = [...card.querySelectorAll('.sw-mod-tchip.is-on')].map((b) => /** @type {HTMLElement} */ (b).dataset.val);
-    const extraRaw = (/** @type {HTMLInputElement | null} */ (card.querySelector('.sw-mod-extra-inits'))?.value || '').trim();
-    const extraList = extraRaw ? extraRaw.split(/[,/\s+]+/).map((s) => s.trim().toUpperCase()).filter(Boolean) : [];
+    const selectedChips = [...card.querySelectorAll('.sw-mod-tchip.is-on')].map(
+      (b) => /** @type {HTMLElement} */ (b).dataset.val
+    );
+    const extraRaw = readInpTrim(card, '.sw-mod-extra-inits');
+    const extraList = extraRaw
+      ? extraRaw
+          .split(/[,/\s+]+/)
+          .map((s) => s.trim().toUpperCase())
+          .filter(Boolean)
+      : [];
     const merged = [...new Set([...selectedChips, ...extraList])];
     const initsTxt = merged.map((v) => tMap.get(v)?.initials || v).join('+') || '—';
 
@@ -1523,26 +1782,28 @@ function mountSwInteractivePlanZone(_rootContainer, zoneEl, store, sem, swId) {
       modTimer = setTimeout(flushModulesSilent, 400);
     });
 
-    card.querySelectorAll('.sw-mod-title-inp, .sw-mod-ubak-inp, .sw-mod-extra-inits, .sw-mod-content-inp').forEach((inp) => {
-      inp.addEventListener('input', () => {
-        syncSwModSummaryDom(card);
-        markModCardDirty(card);
-        clearTimeout(modTimer);
-        modTimer = setTimeout(flushModulesSilent, 500);
-      });
-      inp.addEventListener('change', () => {
-        syncSwModSummaryDom(card);
-        markModCardDirty(card);
-        if (inp.classList.contains('sw-mod-title-inp') || inp.classList.contains('sw-mod-ubak-inp')) {
-          clearTimeout(modTimer);
-          modDirty = false;
-          saveScheduleTarget(collectModulePlanUpdates(true), false);
-        } else {
+    card
+      .querySelectorAll('.sw-mod-title-inp, .sw-mod-ubak-inp, .sw-mod-extra-inits, .sw-mod-content-inp')
+      .forEach((inp) => {
+        inp.addEventListener('input', () => {
+          syncSwModSummaryDom(card);
           markModCardDirty(card);
-          flushModulesSilent();
-        }
+          clearTimeout(modTimer);
+          modTimer = setTimeout(flushModulesSilent, 500);
+        });
+        inp.addEventListener('change', () => {
+          syncSwModSummaryDom(card);
+          markModCardDirty(card);
+          if (inp.classList.contains('sw-mod-title-inp') || inp.classList.contains('sw-mod-ubak-inp')) {
+            clearTimeout(modTimer);
+            modDirty = false;
+            saveScheduleTarget(collectModulePlanUpdates(true), false);
+          } else {
+            markModCardDirty(card);
+            flushModulesSilent();
+          }
+        });
       });
-    });
 
     const linksBox = card.querySelector('.sw-mod-links-box');
     const linksJson = /** @type {HTMLInputElement | null} */ (card.querySelector('.sw-mod-links-json'));
@@ -1562,7 +1823,10 @@ function mountSwInteractivePlanZone(_rootContainer, zoneEl, store, sem, swId) {
     const writeMLinks = (arr) => {
       const clean = normalizeLinksArray(arr);
       if (linksJson) linksJson.value = JSON.stringify(clean);
-      if (linksChips) linksChips.innerHTML = renderLinksChipsHtml(clean, { addMoreTitle: 'Tilføj endnu et link til modulet' });
+      if (linksChips)
+        linksChips.innerHTML = renderLinksChipsHtml(clean, {
+          addMoreTitle: 'Tilføj endnu et link til modulet'
+        });
       if (linkBtn) {
         linkBtn.innerHTML = clean.length > 0 ? `🔗 ${clean.length}` : '🔗';
         linkBtn.classList.toggle('has-links', clean.length > 0);
@@ -1634,11 +1898,12 @@ function mountSwInteractivePlanZone(_rootContainer, zoneEl, store, sem, swId) {
     flushAllPendingSaves();
     const freshSwNow = (store.getSemester().specialWeeks || []).find((s) => s.id === sw.id) || sw;
     const freshPropNow = activeProp ? (freshSwNow.proposals || []).find((p) => p.id === activeProp.id) : null;
-    const rawCommonNow = freshPropNow ? (freshPropNow.schedule || []) : (freshSwNow.schedule || []);
+    const rawCommonNow = freshPropNow ? freshPropNow.schedule || [] : freshSwNow.schedule || [];
     const freshCtx = resolveActiveSpecialWeekTrackContext(freshSwNow, rawCommonNow, customDays);
     const latestSched = freshCtx.editorSchedule;
     const st = computeVisualScheduleStats(latestSched, undefined, null, customDays);
-    const activeLeaderIds = (freshCtx.activeSubTrack?.leaders?.length ? freshCtx.activeSubTrack.leaders : sw.leaders) || [];
+    const activeLeaderIds =
+      (freshCtx.activeSubTrack?.leaders?.length ? freshCtx.activeSubTrack.leaders : sw.leaders) || [];
     const leadersTxt = activeLeaderIds.map((e) => tMap.get(e)?.name || e).join(', ') || 'Ikke angivet';
     const wLinks = normalizeLinksArray(sw.links);
 
@@ -1673,33 +1938,49 @@ function mountSwInteractivePlanZone(_rootContainer, zoneEl, store, sem, swId) {
           <div class="meta"><strong>Tidspunkt:</strong> ${escapeHtml(fullDateTimeTxt)} · <strong>Ansvarlige:</strong> ${escapeHtml(leadersTxt)} · <strong>UV-timer:</strong> ${st.hours} t. (${st.ubakPct}% UBAK)</div>
         </div>
         ${wLinks.length ? `<div class="links-box"><strong>🔗 Dokumenter &amp; links til ugen:</strong> ${wLinks.map((l) => `${escapeHtml(l.label)} (${escapeHtml(l.url)})`).join(' · ')}</div>` : ''}
-        ${(sw.scheduleNotes && sw.scheduleNotes.replace(/<[^>]*>/g, '').trim()) ? `<div class="links-box"><strong>📝 Note til skemaet:</strong><div>${sanitizeHtmlBasic(sw.scheduleNotes)}</div></div>` : ''}
-        ${dayColumns.map((col) => {
-          const mods = latestSched.filter((b) => b.type !== 'pause' && b.day === col.key).sort((a, b) => (a.start || '').localeCompare(b.start || ''));
-          if (!mods.length) return '';
-          const dh = col.isoDate ? `${col.label} (${formatDanishDate(col.isoDate)})` : col.label;
-          return `
+        ${sw.scheduleNotes && sw.scheduleNotes.replace(/<[^>]*>/g, '').trim() ? `<div class="links-box"><strong>📝 Note til skemaet:</strong><div>${sanitizeHtmlBasic(sw.scheduleNotes)}</div></div>` : ''}
+        ${dayColumns
+          .map((col) => {
+            const mods = latestSched
+              .filter((b) => b.type !== 'pause' && b.day === col.key)
+              .sort((a, b) => (a.start || '').localeCompare(b.start || ''));
+            if (!mods.length) return '';
+            const dh = col.isoDate ? `${col.label} (${formatDanishDate(col.isoDate)})` : col.label;
+            return `
             <h3>${escapeHtml(dh)}</h3>
             <table>
               <thead><tr><th style="width:82px;">Tid</th><th style="width:190px;">Modul</th><th style="width:72px;">Lærere</th><th>Indholdsplan &amp; Links</th><th style="width:52px;">UBAK</th></tr></thead>
               <tbody>
-                ${mods.map((m) => {
-                  const ml = normalizeLinksArray(m.links);
-                  const mInits = (Array.isArray(m.teachers) ? m.teachers : []).map((v) => tMap.get(v)?.initials || v).filter(Boolean).join('+') || '—';
-                  const originNote = m._isInheritedCommon || m._isCommonInCombined ? ' (🌐 Fælles)' : '';
-                  return `<tr>
+                ${mods
+                  .map((m) => {
+                    const ml = normalizeLinksArray(m.links);
+                    const mInits =
+                      (Array.isArray(m.teachers) ? m.teachers : [])
+                        .map((v) => tMap.get(v)?.initials || v)
+                        .filter(Boolean)
+                        .join('+') || '—';
+                    const originNote = m._isInheritedCommon || m._isCommonInCombined ? ' (🌐 Fælles)' : '';
+                    return `<tr>
                     <td><strong>${escapeHtml(m.start)}–${escapeHtml(m.end)}</strong></td>
                     <td><strong>${escapeHtml(m.title)}${escapeHtml(originNote)}</strong>${m.note ? `<div style="color:#475569;font-size:11px;">${escapeHtml(m.note)}</div>` : ''}</td>
                     <td>${escapeHtml(mInits)}</td>
                     <td>${escapeHtml(m.content || '—')}${ml.length ? `<div style="margin-top:3px;font-size:11px;color:#0369a1;">🔗 ${ml.map((x) => `${escapeHtml(x.label)}`).join(' · ')}</div>` : ''}</td>
                     <td>${m.type === 'undervisning' ? `${m.ubakPct ?? 0}%` : 'Samvær'}</td>
                   </tr>`;
-                }).join('')}
+                  })
+                  .join('')}
               </tbody>
             </table>
           `;
-        }).join('')}
+          })
+          .join('')}
       </div></body></html>`);
     w.document.close();
   });
+}
+
+/** @param {Element} root @param {string} sel */
+function readInpTrim(root, sel) {
+  const el = /** @type {HTMLInputElement | null} */ (root.querySelector(sel));
+  return (el?.value || '').trim();
 }

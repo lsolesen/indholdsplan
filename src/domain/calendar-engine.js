@@ -1164,6 +1164,9 @@ export function normalizeScheduleForColumns(schedule, customDays) {
   const validKeys = new Set(customDays.map((c) => c.key));
   return schedule.map((b) => {
     if (validKeys.has(b.day)) return b;
+    if (typeof b.day === 'string' && b.day.startsWith('d_') && validKeys.has(b.day.slice(2))) {
+      return { ...b, day: b.day.slice(2) };
+    }
     const match = customDays.find((c) => c.weekdayKey === b.day);
     return match ? { ...b, day: match.key } : { ...b, day: customDays[0].key };
   });
