@@ -1292,6 +1292,7 @@ class IndholdsplanStore {
     return this._enqueueFirestoreWrite(`off::${semId}::${offId}`, async () => {
       const { doc, runTransaction } = this._fb;
       const offRef = doc(this.db, 'semesters', semId, 'offerings', offId);
+      /** @type {any} */
       let finalMerged = null;
 
       await runTransaction(this.db, async (tx) => {
@@ -1410,6 +1411,7 @@ class IndholdsplanStore {
     return this._enqueueFirestoreWrite(`sem::${semId}`, async () => {
       const { doc, runTransaction, setDoc } = this._fb;
       const semRef = doc(this.db, 'semesters', semId);
+      /** @type {any} */
       let finalMeta = null;
 
       await runTransaction(this.db, async (tx) => {
@@ -1484,6 +1486,7 @@ class IndholdsplanStore {
       await this._enqueueFirestoreWrite('global::masterCalMeta', async () => {
         const { doc, runTransaction } = this._fb;
         const metaRef = doc(this.db, 'masterCalendar', 'meta');
+        /** @type {any} */
         let mergedMeta = null;
         await runTransaction(this.db, async (tx) => {
           const snap = await tx.get(metaRef);
@@ -1509,6 +1512,7 @@ class IndholdsplanStore {
       await this._enqueueFirestoreWrite(`global::masterCalYear::${yr}`, async () => {
         const { doc, runTransaction } = this._fb;
         const yrRef = doc(this.db, 'masterCalendar', `year_${yr}`);
+        /** @type {any} */
         let mergedDays = null;
         await runTransaction(this.db, async (tx) => {
           const snap = await tx.get(yrRef);

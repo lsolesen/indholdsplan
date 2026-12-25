@@ -107,8 +107,8 @@ export function computeShortCourseWeekKey(startDate, endDate = '') {
     if (cols.length > 0) {
       const counts = new Map();
       for (const col of cols) {
-        const d = parseIsoUtc(col.iso);
-        const wk = getIsoWeekNumber(col.iso);
+        const d = parseIsoUtc(col.isoDate);
+        const wk = getIsoWeekNumber(col.isoDate);
         if (!d || !wk) continue;
         const isoDow = d.getUTCDay() || 7;
         const thu = new Date(d.getTime() + (4 - isoDow) * 86400000);

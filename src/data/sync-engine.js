@@ -15,8 +15,10 @@ import { mergeTrashBinsGranular } from '../domain/trash-bin.js';
 const PENDING_QUEUE_KEY = 'vih_indholdsplan_pending_ops_v1';
 const TOMBSTONE_TTL_MS = 60 * 24 * 60 * 60 * 1000; // 60 dage
 
+/** @returns {Record<string, string>} */
 function mergeDeletedRegistry(remDel = {}, locDel = {}) {
   const cutoffIso = new Date(Date.now() - TOMBSTONE_TTL_MS).toISOString();
+  /** @type {Record<string, string>} */
   const out = {};
   for (const [id, ts] of Object.entries(remDel || {})) {
     if (ts && ts >= cutoffIso) out[id] = ts;

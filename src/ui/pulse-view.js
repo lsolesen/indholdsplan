@@ -95,6 +95,7 @@ export function renderPulseView(container, store) {
   const blockCounts = calculatePeriodBlockCounts(sem);
 
   // 1. BYG HANDLINGSORIENTERET NÆSTE-SKRIDT KØ (`actionItems`)
+  /** @type {Array<Record<string, any>>} */
   const actionItems = [];
   const SEED_IMPORT_CUTOFF = '2026-12-23T08:00:05Z';
 
