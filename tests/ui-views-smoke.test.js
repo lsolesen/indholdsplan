@@ -84,10 +84,16 @@ describe('UI Smoke & Integration Suite: Alle menupunkter, underfaner, modaler, p
     };
   });
 
-  it('renderer Min hverdag (pulse-view.js) uden fejl', () => {
+  it('renderer Min hverdag (pulse-view.js) i alle 3 faner inkl. top-skifter og rykkerliste uden fejl', () => {
     const root = createTestContainer();
-    ui.renderPulseView(root, store);
-    expect(root.innerHTML.length).toBeGreaterThan(200);
+    for (const tab of ['week', 'missing', 'editor']) {
+      ui.setPulseSubTab(tab);
+      ui.renderPulseView(root, store);
+      expect(root.innerHTML).toContain('pulse-sem-select');
+      expect(root.innerHTML).toContain('pulse-shortyear-select');
+      expect(root.innerHTML.length).toBeGreaterThan(250);
+    }
+    ui.setPulseSubTab('week');
   });
 
   it('renderer Kalender i alle 3 underfaner (Halvårskalender, Afdelinger på tværs & SLKS Årsplan) + 1-sides print', () => {
@@ -235,10 +241,59 @@ describe('UI Smoke & Integration Suite: Alle menupunkter, underfaner, modaler, p
     const root = createTestContainer();
 
     ui.renderTeachers(root, store);
-    expect(root.innerHTML.length).toBeGreaterThan(200);
+    expect(root.innerHTML).toContain('teachers-search-inp');
+    const searchEl = root.querySelector('#teachers-search-inp');
+    expect(searchEl).toBeTruthy();
+    searchEl.value = 'Mette';
+    searchEl.dispatchEvent(new Event('input'));
+    expect(root.querySelector('#teachers-main-tbody')?.innerHTML).toContain('Mette');
+    searchEl.value = '';
+    searchEl.dispatchEvent(new Event('input'));
 
     ui.renderVersions(root, store);
     expect(root.innerHTML).toContain('Papirkurv');
+    expect(root.innerHTML).toContain('Korte kurser');
+    expect(root.innerHTML).toContain('2026/2027');
+
+    // Ikke-admin lærer kan hverken åbne versions-admin eller lukke planer
+    const adminEmail = store.currentUser.id;
+    const regularTeacher = store.state.teachers.find((t) => t.role === 'teacher' && !t.archived);
+    if (regularTeacher) {
+      store.setDemoUser(regularTeacher.id);
+      await store.setSemesterClosed(store.currentSemesterId, true);
+      expect(store.isSemesterClosed(store.currentSemesterId)).toBe(false);
+      const nonAdminRoot = createTestContainer();
+      ui.renderVersions(nonAdminRoot, store);
+      expect(nonAdminRoot.innerHTML).toContain('Kun for Redaktør');
+      store.setDemoUser(adminEmail);
+    }
+
+    // Omdøbning og sletning af afdeling på Korte kurser
+    const scYearId = store.currentShortYearId;
+    await store.addShortCourseDepartment(scYearId, 'Testafdeling');
+    await store.renameShortCourseDepartment(scYearId, 'Testafdeling', 'Vinterkurser Test');
+    expect(store.getShortCourseYear(scYearId).departments).toContain('Vinterkurser Test');
+    await store.deleteShortCourseDepartment(scYearId, 'Vinterkurser Test');
+    expect(store.getShortCourseYear(scYearId).departments).not.toContain('Vinterkurser Test');
+
+    // Lås snapshot, eksportér, slet & gendan kortkursus-skoleår
+    const scSnap = await store.createApprovedShortCourseSnapshot(scYearId, 'v1.0 Sommer', 'Godkendt', {
+      readyCount: 2,
+      totalCourses: 2
+    });
+    expect(scSnap?.id).toMatch(/^scsnap-/);
+    const scBlob = await store.getApprovedShortCourseSnapshotBlob(scYearId, scSnap.id);
+    expect(scBlob?.frozenData?.yearId).toBe(scYearId);
+    const exportedScJson = await store.exportSingleShortCourseYearJson('2027/2028');
+    expect(exportedScJson).toContain('vih-single-short-course-year');
+    await store.deleteShortCourseYear('2027/2028');
+    expect(store.getShortCourseYearIdsSorted()).not.toContain('2027/2028');
+    const backups = await store.listDeletedSemesterBackups();
+    const scBackup = backups.find((b) => b.shortYearId === '2027/2028');
+    expect(scBackup).toBeTruthy();
+    await store.restoreDeletedSemesterBackup(scBackup.id);
+    expect(store.getShortCourseYearIdsSorted()).toContain('2027/2028');
+    await store.setCurrentShortYear('2026/2027');
 
     ui.renderSettingsView(root, store);
     expect(root.innerHTML).toContain('Sangbog');

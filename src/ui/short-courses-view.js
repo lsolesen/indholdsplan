@@ -15,6 +15,8 @@ import {
   formatSpecialDateTimeSpan,
   getIsoWeekNumber
 } from '../domain/calendar-engine.js';
+import { getLocalTodayIso } from '../domain/daily-lookup.js';
+import { isPlanClosed } from '../domain/pulse-status-engine.js';
 import {
   computeShortCourseWeekKey,
   SHORT_COURSE_DOC_SECTIONS,
@@ -33,10 +35,14 @@ const scUiState = {
   subTab: 'courses', // 'courses' | 'shared_weeks' | 'framework' | 'compliance'
   departmentFilter: 'all',
   selectedCourseId: null,
-  selectedWeekKey: ''
+  selectedWeekKey: '',
+  editingDepartments: false
 };
 
-export function selectShortCourseSubTab(subTab, courseId = null) {
+export function selectShortCourseSubTab(
+  subTab,
+  /** @type {string | null | undefined} */ courseId = undefined
+) {
   if (subTab && ['courses', 'shared_weeks', 'framework', 'compliance'].includes(subTab)) {
     scUiState.subTab = subTab;
   }
@@ -121,7 +127,7 @@ export function renderShortCoursesView(container, store) {
   container.innerHTML = `
     <div class="page-head">
       <div>
-        <h1>☀️ Korte højskolekurser — ${escapeHtml(yearDoc.label)}</h1>
+        <h1>☀️ Korte højskolekurser — ${escapeHtml(yearDoc.label)}${isPlanClosed(yearDoc, getLocalTodayIso()) ? ' <span class="badge badge-neutral" style="font-size:.78rem;vertical-align:middle;">🔒 Afsluttet</span>' : ''}</h1>
         <p class="subtitle">
           Samlet indholdsplanlægning, fælles ugerammer, krydsskemaer, ministerie-tjek og QR-deling for skolens korte kurser.
         </p>
@@ -247,11 +253,55 @@ function renderCoursesByDepartmentSubTab(rootContainer, host, store, yearDoc, de
           })
           .join('')}
         <button type="button" class="prop-add-pill" id="btn-sc-new-dept" title="Opret en ny afdeling / sæsongruppe">+ Afdeling</button>
+        <button type="button" class="btn btn-sm ${scUiState.editingDepartments ? 'btn-primary' : 'btn-outline'}" id="btn-sc-edit-depts" title="Omdøb, opret eller fjern afdelinger under ${escapeHtml(yearDoc.id)}">
+          ✏️ Redigér afdelinger
+        </button>
       </div>
       <span class="small muted">
         Klik på et kursus for at åbne skema, spor, krydsskema, modulbeskrivelser og QR-links.
       </span>
     </div>
+
+    ${
+      scUiState.editingDepartments
+        ? `
+      <div class="card sc-dept-editor-card" style="margin-bottom:1rem;padding:.85rem 1rem;background:#f8fafc;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:.5rem;margin-bottom:.6rem;flex-wrap:wrap;">
+          <div>
+            <strong style="font-size:.88rem;">✏️ Afdelinger under ${escapeHtml(yearDoc.label)}</strong>
+            <span class="small muted" style="margin-left:6px;">Omdøbning opdaterer automatisk alle kurser i afdelingen</span>
+          </div>
+          <button type="button" class="btn btn-sm btn-outline" id="btn-sc-close-dept-editor">Luk ✕</button>
+        </div>
+
+        <div style="display:flex;flex-direction:column;gap:.45rem;margin-bottom:.7rem;">
+          ${
+            departments.length === 0
+              ? '<div class="small muted">Ingen afdelinger oprettet endnu.</div>'
+              : departments
+                  .map((d) => {
+                    const cnt = (yearDoc.courses || []).filter((c) => c.department === d).length;
+                    return `
+                    <div class="sc-dept-edit-row" style="display:flex;align-items:center;gap:.45rem;flex-wrap:wrap;">
+                      <input type="text" class="sc-dept-rename-inp" data-old-dept="${escapeHtml(d)}" value="${escapeHtml(d)}" aria-label="Afdelingsnavn" style="flex:1;min-width:210px;max-width:340px;font-size:.83rem;padding:.32rem .55rem;" />
+                      <span class="badge badge-neutral">${cnt} ${cnt === 1 ? 'kursus' : 'kurser'}</span>
+                      <button type="button" class="btn btn-sm btn-outline btn-sc-save-dept" data-old-dept="${escapeHtml(d)}">Gem navn</button>
+                      <button type="button" class="btn btn-sm btn-danger-outline btn-sc-del-dept" data-del-dept="${escapeHtml(d)}" data-cnt="${cnt}" title="Fjern afdelingen">🗑 Fjern</button>
+                    </div>
+                  `;
+                  })
+                  .join('')
+          }
+        </div>
+
+        <form id="form-sc-add-dept" class="inline-form" style="padding-top:.55rem;border-top:1px solid var(--border);">
+          <input type="text" id="inp-sc-new-dept" placeholder="Ny afdeling (fx Vinterkurser 2027 eller Efterårskurser)..." required style="flex:1;min-width:220px;max-width:360px;font-size:.83rem;padding:.34rem .55rem;" />
+          <button type="submit" class="btn btn-sm btn-primary">+ Opret afdeling</button>
+        </form>
+      </div>
+    `
+        : ''
+    }
 
     ${
       filteredReports.length === 0
@@ -368,14 +418,95 @@ function renderCoursesByDepartmentSubTab(rootContainer, host, store, yearDoc, de
     });
   });
 
-  host.querySelector('#btn-sc-new-dept')?.addEventListener('click', async () => {
-    const name = prompt(
-      `Navn på ny afdeling / sæson under ${yearDoc.id} (fx "Vinterkurser 2027" eller "Efterårskurser 2026"):`
-    );
-    if (!name || !name.trim()) return;
-    await store.addShortCourseDepartment(yearDoc.id, name.trim());
-    scUiState.departmentFilter = name.trim();
-    showToast(`Tilføjede afdelingen "${name.trim()}"`);
+  host.querySelector('#btn-sc-new-dept')?.addEventListener('click', () => {
+    scUiState.editingDepartments = true;
+    renderShortCoursesView(rootContainer, store);
+    setTimeout(() => {
+      const inp = /** @type {HTMLInputElement | null} */ (rootContainer.querySelector('#inp-sc-new-dept'));
+      inp?.focus();
+    }, 30);
+  });
+
+  host.querySelector('#btn-sc-edit-depts')?.addEventListener('click', () => {
+    scUiState.editingDepartments = !scUiState.editingDepartments;
+    renderShortCoursesView(rootContainer, store);
+  });
+
+  host.querySelector('#btn-sc-close-dept-editor')?.addEventListener('click', () => {
+    scUiState.editingDepartments = false;
+    renderShortCoursesView(rootContainer, store);
+  });
+
+  host.querySelector('#form-sc-add-dept')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const inp = /** @type {HTMLInputElement | null} */ (host.querySelector('#inp-sc-new-dept'));
+    const clean = (inp?.value || '').trim();
+    if (!clean) return;
+    await store.addShortCourseDepartment(yearDoc.id, clean);
+    scUiState.departmentFilter = clean;
+    showToast(`✓ Tilføjede afdelingen "${clean}"`);
+  });
+
+  const saveDeptRenameFromRow = async (rowEl, oldDept) => {
+    const inp = /** @type {HTMLInputElement | null} */ (rowEl?.querySelector('.sc-dept-rename-inp'));
+    const nextName = (inp?.value || '').trim();
+    if (!oldDept || !nextName) return;
+    if (nextName === oldDept) {
+      showToast('Navnet er uændret');
+      return;
+    }
+    const ok = await store.renameShortCourseDepartment(yearDoc.id, oldDept, nextName);
+    if (ok) {
+      if (scUiState.departmentFilter === oldDept) {
+        scUiState.departmentFilter = nextName;
+      }
+      showToast(`✓ Omdøbte "${oldDept}" til "${nextName}"`);
+    }
+  };
+
+  host.querySelectorAll('.btn-sc-save-dept').forEach((el) => {
+    el.addEventListener('click', async () => {
+      const btn = /** @type {HTMLElement} */ (el);
+      const row = btn.closest('.sc-dept-edit-row');
+      await saveDeptRenameFromRow(row, btn.dataset.oldDept || '');
+    });
+  });
+
+  host.querySelectorAll('.sc-dept-rename-inp').forEach((el) => {
+    el.addEventListener('keydown', async (ev) => {
+      const ke = /** @type {KeyboardEvent} */ (ev);
+      if (ke.key === 'Enter') {
+        ke.preventDefault();
+        const inp = /** @type {HTMLInputElement} */ (el);
+        await saveDeptRenameFromRow(inp.closest('.sc-dept-edit-row'), inp.dataset.oldDept || '');
+      }
+    });
+  });
+
+  host.querySelectorAll('.btn-sc-del-dept').forEach((el) => {
+    el.addEventListener('click', async () => {
+      const btn = /** @type {HTMLElement} */ (el);
+      const delDept = btn.dataset.delDept || '';
+      const cnt = Number(btn.dataset.cnt || 0);
+      if (!delDept) return;
+      const otherDepts = departments.filter((x) => x !== delDept);
+      const fallback = otherDepts[0] || (cnt > 0 ? 'Øvrige korte kurser' : '');
+      if (cnt > 0) {
+        const ok = confirm(
+          `Afdelingen "${delDept}" har ${cnt} tilknyttede kurser.\n\nVil du fjerne afdelingen og flytte kurserne til "${fallback}"?`
+        );
+        if (!ok) return;
+      }
+      await store.deleteShortCourseDepartment(yearDoc.id, delDept, fallback);
+      if (scUiState.departmentFilter === delDept) {
+        scUiState.departmentFilter = 'all';
+      }
+      showToast(
+        cnt > 0
+          ? `🗑 Fjernede "${delDept}" og flyttede ${cnt} kurser til "${fallback}"`
+          : `🗑 Fjernede afdelingen "${delDept}"`
+      );
+    });
   });
 
   host.querySelectorAll('.btn-sc-jump-wkframe').forEach((btn) => {

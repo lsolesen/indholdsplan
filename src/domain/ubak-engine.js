@@ -1,3 +1,4 @@
+import { normalizePersonNameForMatch } from './teacher-dedup.js';
 /**
  * Lov-, UBAK-, Timelærer- & Flyttedags-motor
  * (Højskoleloven § 1, § 14, § 15 og Tilskudsbekendtgørelsen § 12 stk. 4 & § 17)
@@ -35,12 +36,125 @@ export function getEffectiveUbakPct(offering, cancelledIds = null) {
   return Number(offering.ubakPct || 0);
 }
 
+/**
+ * Bygger case-insensitivt opslag fra e-mail/id, alias-e-mails, initialer og fulde navn til underviser-objektet.
+ * Foretrækker altid aktive lærere frem for arkiverede historiske dubletter.
+ * @param {Array<any>} teachersList
+ */
+export function buildTeacherLookup(teachersList) {
+  /** @type {Map<string, any>} */
+  const byLowId = new Map();
+  /** @type {Map<string, any>} */
+  const byUpInit = new Map();
+  /** @type {Map<string, any>} */
+  const byNormName = new Map();
+
+  for (const t of teachersList || []) {
+    if (!t || !t.id || t.mergedInto) continue;
+    const lowId = String(t.id).toLowerCase().trim();
+    byLowId.set(lowId, t);
+    if (Array.isArray(t.aliases)) {
+      for (const al of t.aliases) {
+        const alLow = String(al || '')
+          .toLowerCase()
+          .trim();
+        if (alLow && (!byLowId.has(alLow) || !t.archived)) {
+          byLowId.set(alLow, t);
+        }
+      }
+    }
+    if (t.initials) {
+      const initKey = String(t.initials).toUpperCase().trim();
+      if (initKey && (!byUpInit.has(initKey) || !t.archived)) {
+        byUpInit.set(initKey, t);
+      }
+    }
+    const normNm = normalizePersonNameForMatch(t.name);
+    if (normNm && normNm.length > 3 && (!byNormName.has(normNm) || !t.archived)) {
+      byNormName.set(normNm, t);
+    }
+  }
+
+  /** @param {any} rawToken */
+  const resolve = (rawToken) => {
+    const tok = String(rawToken || '').trim();
+    if (!tok) return null;
+    const low = tok.toLowerCase();
+    const direct =
+      byLowId.get(low) || byUpInit.get(tok.toUpperCase()) || byNormName.get(normalizePersonNameForMatch(tok));
+    if (direct) return direct;
+    if (low.includes('@')) {
+      const localName = normalizePersonNameForMatch(low.split('@')[0]);
+      if (localName) {
+        return byNormName.get(localName) || byUpInit.get(localName.toUpperCase()) || null;
+      }
+    }
+    return null;
+  };
+
+  return {
+    byLowId,
+    byUpInit,
+    byNormName,
+    resolve,
+    /** @param {any} rawToken */
+    resolveId(rawToken) {
+      const tok = String(rawToken || '').trim();
+      if (!tok) return '';
+      const found = resolve(tok);
+      return found ? String(found.id) : tok;
+    }
+  };
+}
+
+/**
+ * Tjekker om en liste af lærer-tokens (e-mail, alias-e-mail eller initialer) matcher brugeren.
+ * @param {Array<any> | null | undefined} rawTokens
+ * @param {any} user
+ * @param {any} [lookup]
+ * @returns {boolean}
+ */
+export function teacherTokensMatchUser(rawTokens, user, lookup = null) {
+  if (!user || !Array.isArray(rawTokens) || rawTokens.length === 0) return false;
+  const uidLow = String(user.id || '')
+    .toLowerCase()
+    .trim();
+  const uInitUp = String(user.initials || '')
+    .toUpperCase()
+    .trim();
+  const uNormName = normalizePersonNameForMatch(user.name);
+  const uAliases = new Set(
+    (Array.isArray(user.aliases) ? user.aliases : []).map((x) =>
+      String(x || '')
+        .toLowerCase()
+        .trim()
+    )
+  );
+
+  for (const raw of rawTokens) {
+    const tok = String(raw || '').trim();
+    if (!tok) continue;
+    const low = tok.toLowerCase();
+    if (uidLow && (low === uidLow || uAliases.has(low))) return true;
+    if (uInitUp && tok.toUpperCase() === uInitUp) return true;
+    if (lookup) {
+      const resolved = lookup.resolve(tok);
+      if (resolved && String(resolved.id).toLowerCase().trim() === uidLow) return true;
+    }
+    if (uNormName && low.includes('@')) {
+      const localNm = normalizePersonNameForMatch(low.split('@')[0]);
+      if (localNm && localNm === uNormName) return true;
+    }
+  }
+  return false;
+}
+
 export function calculateTeacherHoursBreakdown(semester, teachersList) {
   const activeOfferings = (semester?.offerings || []).filter((o) => !o.archived);
   const activeTeachers = (teachersList || []).filter(
     (t) => !t.archived && !String(t.role || '').startsWith('calendar_')
   );
-  const teacherMap = new Map((teachersList || []).map((t) => [t.id, t]));
+  const teacherLookup = buildTeacherLookup(teachersList);
 
   let totalCourseHours = 0;
   let fastTeacherHours = 0;
@@ -63,11 +177,12 @@ export function calculateTeacherHoursBreakdown(semester, teachersList) {
     const courseHourlyTeachers = [];
 
     for (const email of ts) {
-      const t = teacherMap.get(email);
-      if (!perTeacherMap.has(email)) perTeacherMap.set(email, { hours: 0, courses: [] });
-      const pt = perTeacherMap.get(email);
+      const t = teacherLookup.resolve(email);
+      const keyId = t ? String(t.id) : String(email);
+      if (!perTeacherMap.has(keyId)) perTeacherMap.set(keyId, { hours: 0, courses: [] });
+      const pt = perTeacherMap.get(keyId);
       pt.hours = Math.round((pt.hours + share) * 100) / 100;
-      pt.courses.push(o);
+      if (!pt.courses.includes(o)) pt.courses.push(o);
 
       if (t && t.employment === 'timelaerer') {
         hourlyTeacherHours += share;

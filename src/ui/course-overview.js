@@ -8,7 +8,7 @@
 
 import { analyzeOfferingSchedule, isLessonEffectivelyCancelled } from '../domain/calendar-engine.js';
 import { FAGGRUPPER } from '../domain/faggrupper.js';
-import { getEffectiveUbakPct } from '../domain/ubak-engine.js';
+import { buildTeacherLookup, getEffectiveUbakPct, teacherTokensMatchUser } from '../domain/ubak-engine.js';
 import { bindRichEditors, createRichEditorHtml } from './rich-editor.js';
 import { escapeHtml, showToast, teacherNames } from './utils.js';
 
@@ -140,9 +140,14 @@ export function renderCourseOverviewList({
   };
 
   // Tæl fag pr. faggruppe-fane (respekterer "Kun mine fag" & arkiv-flag så tallene på fanerne passer!)
+  const teacherLookup = buildTeacherLookup(store.state.teachers);
   const basePoolForCounts = (sem.offerings || []).filter((o) => {
     if (!filterState.showArchived && o.archived) return false;
-    if (filterState.mineOnly && !(o.teachers || []).includes(userEmail)) return false;
+    if (
+      filterState.mineOnly &&
+      !teacherTokensMatchUser(o.teachers, store.currentUser || { id: userEmail }, teacherLookup)
+    )
+      return false;
     return true;
   });
 

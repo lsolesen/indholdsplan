@@ -76,6 +76,12 @@ import {
 } from '../src/domain/iso-date-utils.js';
 import { evaluateLawChecklistReport } from '../src/domain/law-checklist.js';
 import { calculateLessonPlanWeightedUbak, parseLessonDurationHours } from '../src/domain/lesson-ubak.js';
+import {
+  classifyTimelineUrgency,
+  evaluateCrossPlanPulseStatus,
+  formatTeacherNudgeMessage,
+  isPlanClosed
+} from '../src/domain/pulse-status-engine.js';
 import { encodeQrMatrix, renderQrCodeSvg } from '../src/domain/qr-code.js';
 import {
   buildSemesterCatalogEntry,
@@ -136,6 +142,13 @@ import {
   parseStudentShareHash
 } from '../src/domain/student-share.js';
 import {
+  buildSingleTeacherUpgradeMap,
+  canonicalizeSemesterTeacherRefs,
+  canonicalizeShortCourseYearTeacherRefs,
+  dedupeTeachersAndBuildAliasMap,
+  sanitizeCanonicalTeacherTokens
+} from '../src/domain/teacher-dedup.js';
+import {
   clearTombstoneForRestore,
   mergeTrashBinsGranular,
   recordTrashItem,
@@ -144,7 +157,8 @@ import {
 import {
   calculateCompliance,
   calculateTeacherHoursBreakdown,
-  getEffectiveUbakPct
+  getEffectiveUbakPct,
+  teacherTokensMatchUser
 } from '../src/domain/ubak-engine.js';
 import { normalizeLinksArray } from '../src/ui/links-helper.js';
 import { sanitizeRichHtml, sanitizeSvgMarkup } from '../src/ui/sanitizer.js';
@@ -2253,5 +2267,337 @@ describe('27. Skemamigrering (v40 -> v41+) med mange fagrevisioner samt ikke-F20
     expect(migratedE26.schemaVersion).toBe(SCHEMA_VERSION);
     expect(migratedE26.semesters.E2026.id).toBe('E2026');
     expect(migratedE26.shortCourseYears['2026/2027']).toBeTruthy();
+  });
+});
+
+describe('28. Tværgående Min Hverdag Statusmotor, Tidsvægtning, Rykkerliste & Initial-matching (v65)', () => {
+  const sampleTeachers = [
+    { id: 'lars@vih.dk', name: 'Lars Olesen', initials: 'LO', employment: 'fast', role: 'admin' },
+    { id: 'mette@vih.dk', name: 'Mette Bjerre', initials: 'MB', employment: 'fast', role: 'teacher' }
+  ];
+
+  it('matcher undervisere på både initialer (E2026-import) og e-mail i timeregnskab og brugeropslag', () => {
+    const e2026 = {
+      id: 'E2026',
+      title: 'Efterårskursus 2026',
+      offerings: [
+        {
+          id: 'cops',
+          title: 'COPS',
+          group: 'idraet_b1',
+          periodId: 'P4',
+          plannedHours: 28,
+          teachers: ['LO', 'MB']
+        }
+      ]
+    };
+    const tb = calculateTeacherHoursBreakdown(e2026, sampleTeachers);
+    expect(tb.perTeacherMap.get('lars@vih.dk')?.hours).toBe(14);
+    expect(tb.perTeacherMap.get('mette@vih.dk')?.courses.length).toBe(1);
+    expect(teacherTokensMatchUser(['LO'], sampleTeachers[0])).toBe(true);
+    expect(teacherTokensMatchUser(['LARS@VIH.DK'], sampleTeachers[0])).toBe(true);
+  });
+
+  it('vægter afsluttede fagperioder som overdue, respekterer isClosed og genererer rykkertekst pr. lærer', () => {
+    const openPastSem = {
+      id: 'E2026',
+      title: 'Efterårskursus 2026',
+      startDate: '2026-08-09',
+      endDate: '2026-12-19',
+      periods: [{ id: 'P4', name: 'Periode 4', startDate: '2026-08-10', endDate: '2026-10-11' }],
+      weeks: [{ week: 33, kind: 'normal', title: 'NORMAL' }],
+      offerings: [
+        {
+          id: 'fit',
+          title: 'Fitness 360',
+          group: 'idraet_b1',
+          periodId: 'P4',
+          teachers: ['MB'],
+          purpose: '<p>Styrke og bevægelsesglæde i fællesskab på højskolen.</p>',
+          ubakExamples: '',
+          practiceStory: '',
+          lessons: [{ id: 'l1', date: '2026-08-12', title: 'Opstart' }]
+        }
+      ],
+      specialWeeks: []
+    };
+    const closedOldSem = {
+      ...openPastSem,
+      id: 'E2025',
+      isClosed: true
+    };
+
+    expect(isPlanClosed(closedOldSem, '2026-12-26')).toBe(true);
+    expect(isPlanClosed(openPastSem, '2026-12-26')).toBe(false);
+    expect(classifyTimelineUrgency('2026-08-10', '2026-10-11', '2026-12-26')).toBe('overdue');
+
+    const status = evaluateCrossPlanPulseStatus({
+      semesters: [openPastSem, closedOldSem],
+      shortCourseYears: [],
+      teachersList: sampleTeachers,
+      user: sampleTeachers[1],
+      isAdmin: true,
+      activeSem: openPastSem,
+      focusWeek: 33,
+      nextWeek: 34,
+      todayIso: '2026-12-26'
+    });
+
+    expect(status.myOverdueCount).toBe(1);
+    expect(status.myItems[0].planId).toBe('E2026');
+    expect(status.myItems[0].reason).toContain('UBAK-eksempler');
+    expect(status.myItems[0].reason).toContain('Praksisfortælling');
+
+    expect(status.teacherNudgeGroups.length).toBe(1);
+    const msg = formatTeacherNudgeMessage(status.teacherNudgeGroups[0], 'urgent');
+    expect(msg).toContain('Hej Mette,');
+    expect(msg).toContain('Fitness 360');
+  });
+
+  it('respekterer omdøbning og sletning af kortkursus-afdelinger under 3-vejs sync uden zombie-afdelinger', () => {
+    const remoteYr = {
+      id: '2026/2027',
+      departments: ['Sommerkurser 2027', 'Gammel Afdeling'],
+      updatedAt: '2026-12-25T10:00:00Z'
+    };
+    const localYr = {
+      id: '2026/2027',
+      departments: ['Sommerkurser 2027', 'Vinterkurser 2027'],
+      departmentsUpdatedAt: '2026-12-26T08:00:00Z',
+      metaUpdatedAt: '2026-12-26T08:00:00Z',
+      updatedAt: '2026-12-26T08:00:00Z'
+    };
+    const merged = mergeShortCourseYearGranular(remoteYr, localYr);
+    expect(merged.departments).toEqual(['Sommerkurser 2027', 'Vinterkurser 2027']);
+  });
+
+  it('fletter dublerede E2026/F2027-lærere (fx lars.olesen@vih.dk -> lars@vih.dk og co@vih.dk -> casper@vih.dk) uden at miste reelt tidligere lærere', () => {
+    const mixedTeachers = [
+      {
+        id: 'lars@vih.dk',
+        name: 'Lars Olesen',
+        initials: 'LO',
+        employment: 'fast',
+        role: 'admin',
+        archived: false
+      },
+      {
+        id: 'karsten@vih.dk',
+        name: 'Karsten Thor Lund',
+        initials: 'KL',
+        employment: 'fast',
+        role: 'teacher',
+        archived: false
+      },
+      {
+        id: 'casper@vih.dk',
+        name: 'Casper Vestergaard Olsen',
+        initials: 'CO',
+        employment: 'fast',
+        role: 'teacher',
+        archived: false
+      },
+      {
+        id: 'soren@vih.dk',
+        name: 'Søren Sinnbeck',
+        initials: 'SS',
+        employment: 'fast',
+        role: 'teacher',
+        archived: false
+      },
+      {
+        id: 'lars.olesen@vih.dk',
+        name: 'Lars Olesen',
+        initials: 'LO',
+        employment: 'fast',
+        role: 'teacher',
+        archived: true,
+        historicalFromSemester: 'E2026'
+      },
+      {
+        id: 'karsten.lund@vih.dk',
+        name: 'Karsten Thor Lund',
+        initials: 'KL',
+        employment: 'fast',
+        role: 'teacher',
+        archived: true,
+        historicalFromSemester: 'E2026'
+      },
+      {
+        id: 'co@vih.dk',
+        name: 'CO (Underviser)',
+        initials: 'CO',
+        employment: 'fast',
+        role: 'teacher',
+        archived: true,
+        historicalFromSemester: 'E2026'
+      },
+      {
+        id: 'soren.sinnbeck@vih.dk',
+        name: 'Søren Sinnbeck',
+        initials: 'SI',
+        employment: 'fast',
+        role: 'teacher',
+        archived: true,
+        historicalFromSemester: 'E2026'
+      },
+      {
+        id: 'katrine.hist@vih.dk',
+        name: 'Katrine',
+        initials: 'KA',
+        employment: 'fast',
+        role: 'teacher',
+        archived: true,
+        historicalFromSemester: 'F2026'
+      }
+    ];
+
+    const { canonicalTeachers, aliasToCanonicalId } = dedupeTeachersAndBuildAliasMap(mixedTeachers);
+    expect(canonicalTeachers.length).toBe(5);
+    expect(aliasToCanonicalId.get('lars.olesen@vih.dk')).toBe('lars@vih.dk');
+    expect(aliasToCanonicalId.get('karsten.lund@vih.dk')).toBe('karsten@vih.dk');
+    expect(aliasToCanonicalId.get('co@vih.dk')).toBe('casper@vih.dk');
+    expect(aliasToCanonicalId.get('soren.sinnbeck@vih.dk')).toBe('soren@vih.dk');
+    expect(canonicalTeachers.some((t) => t.id === 'hist:katrine' && t.archived)).toBe(true);
+
+    const semE26 = {
+      id: 'E2026',
+      offerings: [
+        {
+          id: 'cops',
+          title: 'COPS - Polititræning',
+          teachers: ['lars.olesen@vih.dk'],
+          lessons: [{ id: 'l1', teacher: 'lars.olesen@vih.dk', teachers: ['lars.olesen@vih.dk'] }]
+        }
+      ],
+      specialWeeks: []
+    };
+    const fixes = canonicalizeSemesterTeacherRefs(semE26, aliasToCanonicalId);
+    expect(fixes).toBeGreaterThan(0);
+    expect(semE26.offerings[0].teachers).toEqual(['lars@vih.dk']);
+    expect(semE26.offerings[0].lessons[0].teacher).toBe('lars@vih.dk');
+  });
+
+  it('opfinder aldrig @vih.dk-mails ved import og afviser ukendte/tilfældige e-mails ved tilknytning på fag', () => {
+    const canonicalList = [
+      {
+        id: 'lars@vih.dk',
+        name: 'Lars Olesen',
+        initials: 'LO',
+        employment: 'fast',
+        role: 'admin',
+        aliases: ['lars.olesen@vih.dk']
+      },
+      { id: 'metteb@vih.dk', name: 'Mette Bjerre', initials: 'MB', employment: 'fast', role: 'teacher' }
+    ];
+
+    const cleaned = sanitizeCanonicalTeacherTokens(
+      ['LO', 'lars.olesen@vih.dk', 'tilfaeldig.person@vih.dk', 'ukendt@gmail.com', 'MB'],
+      canonicalList
+    );
+    expect(cleaned).toEqual(['lars@vih.dk', 'metteb@vih.dk']);
+
+    const impRes = normalizeSingleSemesterForImport(
+      {
+        id: 'E2025',
+        title: 'Efterår 2025',
+        startDate: '2025-08-10',
+        endDate: '2025-12-20',
+        offerings: [
+          {
+            title: 'Bold',
+            group: 'idraet_b1',
+            periodId: 'P1',
+            teachers: ['LO', 'Gæstelærer X', 'fremmed@vih.dk']
+          }
+        ]
+      },
+      { existingTeachers: canonicalList, createUnknownTeachers: false }
+    );
+    expect(impRes.addedTeachers).toHaveLength(0);
+    expect(impRes.semester.offerings[0].teachers[0]).toBe('lars@vih.dk');
+    expect(impRes.semester.offerings[0].teachers.some((x) => x.includes('@') && x !== 'lars@vih.dk')).toBe(
+      false
+    );
+  });
+
+  it('opgraderer både hist:-ID, alias-mails, entydige initialer og fuldt navn på tværs af lange og korte kurser ved e-mail-skift', () => {
+    const teachers = [
+      {
+        id: 'katrine@vih.dk',
+        name: 'Katrine Lund',
+        initials: 'KA',
+        employment: 'fast',
+        role: 'teacher',
+        aliases: ['hist:katrine', 'katrine.lund@vih.dk']
+      },
+      {
+        id: 'lars@vih.dk',
+        name: 'Lars Olesen',
+        initials: 'LO',
+        employment: 'fast',
+        role: 'admin'
+      }
+    ];
+
+    const remap = buildSingleTeacherUpgradeMap(teachers[0], teachers, ['hist:katrine']);
+    const sem = {
+      id: 'E2026',
+      offerings: [
+        {
+          id: 'o1',
+          title: 'Boldspil',
+          teachers: ['hist:katrine', 'LO'],
+          updatedBy: 'katrine.lund@vih.dk',
+          lessons: [{ id: 'l1', teacher: 'KA', teachers: ['KA', 'Katrine Lund'] }],
+          todos: [{ id: 't1', owner: 'hist:katrine' }],
+          practiceStories: [{ id: 'ps1', authorId: 'katrine.lund@vih.dk' }]
+        }
+      ],
+      specialWeeks: [
+        {
+          id: 'sw1',
+          week: 38,
+          leaders: ['KA'],
+          schedule: [{ id: 'b1', teachers: ['hist:katrine'] }],
+          subTracks: [{ id: 'tr1', leaders: ['Katrine Lund'], schedule: [] }]
+        }
+      ],
+      checklist: [{ id: 'c1', owner: 'hist:katrine' }],
+      crossThemes: [{ id: 'ct1', owner: 'KA' }]
+    };
+
+    const shortYr = {
+      id: '2026/2027',
+      sharedWeekFrames: { '2027-U27': { schedule: [{ id: 'sb1', teachers: ['KA'] }] } },
+      courses: [
+        {
+          id: 'sc1',
+          title: 'Sommerkursus',
+          leaders: ['hist:katrine'],
+          schedule: [{ id: 'scb1', teachers: ['katrine.lund@vih.dk'] }],
+          subTracks: [{ id: 'sctr1', leaders: ['KA'], schedule: [] }]
+        }
+      ]
+    };
+
+    expect(canonicalizeSemesterTeacherRefs(sem, remap)).toBeGreaterThan(0);
+    expect(canonicalizeShortCourseYearTeacherRefs(shortYr, remap)).toBeGreaterThan(0);
+
+    expect(sem.offerings[0].teachers).toEqual(['katrine@vih.dk', 'LO']);
+    expect(sem.offerings[0].updatedBy).toBe('katrine@vih.dk');
+    expect(sem.offerings[0].lessons[0].teacher).toBe('katrine@vih.dk');
+    expect(sem.offerings[0].lessons[0].teachers).toEqual(['katrine@vih.dk']);
+    expect(sem.offerings[0].todos[0].owner).toBe('katrine@vih.dk');
+    expect(sem.offerings[0].practiceStories[0].authorId).toBe('katrine@vih.dk');
+    expect(sem.specialWeeks[0].leaders).toEqual(['katrine@vih.dk']);
+    expect(sem.specialWeeks[0].schedule[0].teachers).toEqual(['katrine@vih.dk']);
+    expect(sem.specialWeeks[0].subTracks[0].leaders).toEqual(['katrine@vih.dk']);
+    expect(sem.checklist[0].owner).toBe('katrine@vih.dk');
+    expect(sem.crossThemes[0].owner).toBe('katrine@vih.dk');
+    expect(shortYr.courses[0].leaders).toEqual(['katrine@vih.dk']);
+    expect(shortYr.courses[0].schedule[0].teachers).toEqual(['katrine@vih.dk']);
+    expect(shortYr.courses[0].subTracks[0].leaders).toEqual(['katrine@vih.dk']);
+    expect(shortYr.sharedWeekFrames['2027-U27'].schedule[0].teachers).toEqual(['katrine@vih.dk']);
   });
 });

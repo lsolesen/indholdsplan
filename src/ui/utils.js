@@ -1,3 +1,5 @@
+import { buildTeacherLookup } from '../domain/ubak-engine.js';
+
 /** @type {ReturnType<typeof setTimeout> | undefined} */
 let toastTimer;
 
@@ -24,22 +26,23 @@ export function escapeHtml(str) {
 
 export function teacherNames(emails, teachersList) {
   if (!emails || emails.length === 0) return '<span class="muted">Ingen lærer tildelt</span>';
-  const byLowId = new Map();
-  const byUpInit = new Map();
-  for (const t of teachersList || []) {
-    if (!t || !t.id) continue;
-    byLowId.set(String(t.id).toLowerCase().trim(), t);
-    if (t.initials) byUpInit.set(String(t.initials).toUpperCase().trim(), t);
-  }
-  return emails
-    .map((e) => {
-      const key = String(e || '').trim();
-      const t = byLowId.get(key.toLowerCase()) || byUpInit.get(key.toUpperCase()) || null;
-      return t
+  const lookup = buildTeacherLookup(teachersList);
+  const seen = new Set();
+  const chips = [];
+  for (const e of emails) {
+    const key = String(e || '').trim();
+    if (!key) continue;
+    const t = lookup.resolve(key);
+    const dedupKey = t ? String(t.id) : key.toLowerCase();
+    if (seen.has(dedupKey)) continue;
+    seen.add(dedupKey);
+    chips.push(
+      t
         ? `<span class="chip">${escapeHtml(t.name)} (${escapeHtml(t.initials)})</span>`
-        : `<span class="chip">${escapeHtml(key)}</span>`;
-    })
-    .join(' ');
+        : `<span class="chip">${escapeHtml(key)}</span>`
+    );
+  }
+  return chips.join(' ');
 }
 
 export function showToast(msg) {

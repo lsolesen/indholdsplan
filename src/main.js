@@ -197,6 +197,7 @@ function parseHash() {
   if (!VALID_VIEWS.includes(view))
     return { view: store.isCalendarOnlyUser() ? 'calendar' : 'pulse', sub: null };
   if (store.isCalendarOnlyUser()) return { view: 'calendar', sub: null };
+  if (view === 'versions' && !store.isAdmin()) return { view: 'pulse', sub: null };
   return { view, sub: sub ? decodeURIComponent(sub) : null };
 }
 
@@ -523,6 +524,8 @@ function renderActiveView({ preserveScroll = true } = {}) {
 
   if (store.isCalendarOnlyUser()) {
     currentView = 'calendar';
+  } else if (currentView === 'versions' && !store.isAdmin()) {
+    currentView = 'pulse';
   }
   const soloNow = currentView === 'calendar' && isCalendarSoloModeActive(store);
   document.querySelector('.app-shell')?.classList.toggle('is-calendar-solo', soloNow);

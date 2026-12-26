@@ -15,6 +15,7 @@ import { formatIsoDate, getIsoWeekNumber } from './calendar-engine.js';
 import { structuredCloneSafe } from './clone-utils.js';
 import { FAGGRUPPER } from './faggrupper.js';
 import { sanitizeRichHtmlPure as sanitizeRichHtml } from './html-whitelist.js';
+import { areTeacherRecordsSamePerson, normalizePersonNameForMatch } from './teacher-dedup.js';
 
 const GROUP_ALIASES = {
   idraet_b1: 'idraet_b1',
@@ -417,6 +418,7 @@ export function normalizeSingleSemesterForImport(
     existingTeachers = [],
     rawTeachers = [],
     archiveUnknownTeachers = true,
+    createUnknownTeachers = true,
     templateFallbackSem = null
   } = {}
 ) {
@@ -436,13 +438,32 @@ export function normalizeSingleSemesterForImport(
   const byEmail = new Map();
   const byInits = new Map();
   const byName = new Map();
+  const byNormName = new Map();
+  const activeFirstExisting = [...(existingTeachers || [])]
+    .filter((t) => t?.id && !t.mergedInto)
+    .sort((a, b) => Number(Boolean(a.archived)) - Number(Boolean(b.archived)));
 
-  for (const t of existingTeachers || []) {
-    if (!t?.id) continue;
+  for (const t of activeFirstExisting) {
     const em = t.id.toLowerCase().trim();
     byEmail.set(em, t);
-    if (t.initials) byInits.set(t.initials.toUpperCase().trim(), t);
-    if (t.name) byName.set(t.name.toLowerCase().trim(), t);
+    if (Array.isArray(t.aliases)) {
+      for (const al of t.aliases) {
+        const alLow = String(al || '')
+          .toLowerCase()
+          .trim();
+        if (alLow && !byEmail.has(alLow)) byEmail.set(alLow, t);
+      }
+    }
+    if (t.initials) {
+      const ini = t.initials.toUpperCase().trim();
+      if (ini && !byInits.has(ini)) byInits.set(ini, t);
+    }
+    if (t.name) {
+      const lowNm = t.name.toLowerCase().trim();
+      if (lowNm && !byName.has(lowNm)) byName.set(lowNm, t);
+      const normNm = normalizePersonNameForMatch(t.name);
+      if (normNm && normNm.length > 3 && !byNormName.has(normNm)) byNormName.set(normNm, t);
+    }
   }
 
   const incomingTeacherHints = new Map();
@@ -467,8 +488,29 @@ export function normalizeSingleSemesterForImport(
     const low = clean.toLowerCase();
     const up = clean.toUpperCase();
 
-    // Tjek eksisterende lærere først
-    const matchExisting = byEmail.get(low) || byInits.get(up) || byName.get(low);
+    const hint = incomingTeacherHints.get(low) || incomingTeacherHints.get(up) || null;
+    const localFromEmail = low.includes('@') ? normalizePersonNameForMatch(low.split('@')[0]) : '';
+
+    // Tjek eksisterende lærere først — både direkte på token OG via hint (navn/initialer) så vi aldrig laver dubletter!
+    let matchExisting =
+      byEmail.get(low) ||
+      byInits.get(up) ||
+      byName.get(low) ||
+      byNormName.get(normalizePersonNameForMatch(clean)) ||
+      (localFromEmail ? byNormName.get(localFromEmail) || byInits.get(localFromEmail.toUpperCase()) : null);
+
+    if (!matchExisting && hint) {
+      const hEmail = String(hint.id || hint.email || '')
+        .toLowerCase()
+        .trim();
+      const hNorm = normalizePersonNameForMatch(hint.name);
+      matchExisting =
+        (hEmail ? byEmail.get(hEmail) : null) ||
+        (hNorm ? byNormName.get(hNorm) : null) ||
+        activeFirstExisting.find((et) => areTeacherRecordsSamePerson(et, hint)) ||
+        null;
+    }
+
     if (matchExisting) {
       matchedExistingEmails.add(matchExisting.id);
       return matchExisting.id;
@@ -476,14 +518,15 @@ export function normalizeSingleSemesterForImport(
 
     // Tjek om vi allerede har oprettet denne historiske lærer under denne import
     for (const at of addedTeachersMap.values()) {
-      if (at.id === low || at.initials === up || at.name.toLowerCase() === low) {
+      if (
+        at.id === low ||
+        at.initials === up ||
+        at.name.toLowerCase() === low ||
+        (hint && areTeacherRecordsSamePerson(at, hint))
+      ) {
         return at.id;
       }
     }
-
-    // Opret ny historisk lærer ud fra hint eller selve tokenet
-    const hint = incomingTeacherHints.get(low) || incomingTeacherHints.get(up) || null;
-    let email = '';
     let name = '';
     let initials = '';
     const employment = hint?.employment === 'timelaerer' ? 'timelaerer' : 'fast';
@@ -499,12 +542,7 @@ export function normalizeSingleSemesterForImport(
             .slice(0, 3) ||
           'HI'
       ).toUpperCase();
-      email = String(hint.id || hint.email || '')
-        .toLowerCase()
-        .trim();
-      if (!email.includes('@')) email = `${slugifyId(initials || name)}.hist@vih.dk`;
     } else if (clean.includes('@')) {
-      email = low;
       const localPart = low.split('@')[0];
       name = localPart
         .split(/[._-]/)
@@ -514,7 +552,6 @@ export function normalizeSingleSemesterForImport(
     } else if (clean.length <= 4 && /^[A-ZÆØÅ0-9]+$/i.test(clean)) {
       initials = up;
       name = `Tidligere underviser (${up})`;
-      email = `${slugifyId(up)}.hist@vih.dk`;
     } else {
       name = clean;
       initials =
@@ -524,27 +561,32 @@ export function normalizeSingleSemesterForImport(
           .join('')
           .slice(0, 3)
           .toUpperCase() || 'HI';
-      email = `${slugifyId(clean)}.hist@vih.dk`;
     }
 
-    // Sikr unikt e-mail ID
-    if (byEmail.has(email)) {
-      matchedExistingEmails.add(email);
-      return email;
+    // Når createUnknownTeachers er slået fra (standard i UI): opret INGEN nye lærere og gem aldrig fremmede e-mails!
+    if (!createUnknownTeachers) {
+      return clean.includes('@') ? initials || name : clean;
     }
 
-    const createdT = {
-      id: email,
-      name,
-      initials,
-      employment,
-      role: 'teacher',
-      archived: Boolean(archiveUnknownTeachers),
-      historicalFromSemester: semId,
-      updatedAt: nowIso
-    };
-    addedTeachersMap.set(email, createdT);
-    return email;
+    // Historisk pladsholder-ID uden @vih.dk (opfinder ALDRIG en e-mailadresse!)
+    const histId = `hist:${slugifyId(initials || name)}`;
+    if (byEmail.has(histId)) {
+      matchedExistingEmails.add(histId);
+      return histId;
+    }
+    if (!addedTeachersMap.has(histId)) {
+      addedTeachersMap.set(histId, {
+        id: histId,
+        name,
+        initials,
+        employment,
+        role: 'teacher',
+        archived: Boolean(archiveUnknownTeachers),
+        historicalFromSemester: semId,
+        updatedAt: nowIso
+      });
+    }
+    return histId;
   };
 
   const resolveTeacherArray = (rawList) => {
@@ -777,7 +819,7 @@ export function normalizeSingleSemesterForImport(
       archived: Boolean(rawOff.archived),
       lastReviewedAt: rawOff.lastReviewedAt || nowIso,
       updatedAt: rawOff.updatedAt || nowIso,
-      updatedBy: rawOff.updatedBy || 'import@vih.dk'
+      updatedBy: resolveTeacherArray(rawOff.updatedBy)[0] || ''
     };
   });
 

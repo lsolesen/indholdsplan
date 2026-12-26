@@ -101,7 +101,12 @@ service cloud.firestore {
     // Korte højskolekurser (Standard-indholdsplan pr. skoleår, fælles ugerammer & enkeltkurser — kun for @vih.dk!)
     match /shortCourseYears/{yearId} {
       allow read: if isVIHUser();
-      allow create, update: if isVIHUser();
+      allow create: if isAdmin()
+        || isBootstrapOpen()
+        || (isVIHUser() && request.resource.data.get('isClosed', false) == false);
+      allow update: if isAdmin()
+        || (isVIHUser()
+            && request.resource.data.get('isClosed', false) == resource.data.get('isClosed', false));
       allow delete: if false;
 
       match /courses/{courseId} {
@@ -115,6 +120,18 @@ service cloud.firestore {
       match /trash/{trashId} {
         allow read, create, update, delete: if isVIHUser();
       }
+
+      match /snapshots/{snapshotId} {
+        allow read: if isVIHUser();
+        allow create, update: if isAdmin();
+        allow delete: if false;
+
+        match /chunks/{chunkId} {
+          allow read: if isVIHUser();
+          allow create, update: if isAdmin();
+          allow delete: if false;
+        }
+      }
     }
 
     match /semesters/{semesterId} {
@@ -126,7 +143,8 @@ service cloud.firestore {
             && request.resource.data.schoolDocs == resource.data.schoolDocs
             && request.resource.data.baseSchedule == resource.data.baseSchedule
             && request.resource.data.approver == resource.data.approver
-            && request.resource.data.approvalDates == resource.data.approvalDates);
+            && request.resource.data.approvalDates == resource.data.approvalDates
+            && request.resource.data.get('isClosed', false) == resource.data.get('isClosed', false));
       allow delete: if false;
 
       match /offerings/{offeringId} {

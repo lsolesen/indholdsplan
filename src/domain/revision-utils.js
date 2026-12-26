@@ -171,6 +171,7 @@ export function buildSemesterCatalogEntry(sem) {
     startDate: sem.startDate || '',
     endDate: sem.endDate || '',
     totalWeeks: sem.totalWeeks || 25,
+    ...(typeof sem.isClosed === 'boolean' ? { isClosed: sem.isClosed } : {}),
     specialWeeksSummary: (sem.specialWeeks || []).map((sw) => ({
       id: sw.id,
       week: sw.week,
@@ -196,6 +197,7 @@ export function buildStubFromCatalogEntry(entry) {
     startDate: entry.startDate || '',
     endDate: entry.endDate || '',
     totalWeeks: entry.totalWeeks || 25,
+    ...(typeof entry.isClosed === 'boolean' ? { isClosed: entry.isClosed } : {}),
     specialWeeks: entry.specialWeeksSummary || [],
     weeks: [],
     offerings: [],

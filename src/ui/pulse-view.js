@@ -16,12 +16,30 @@ import {
 } from '../domain/calendar-engine.js';
 import { getLocalTodayIso, groupDailyAgendaItems, resolveInitialDayFilter } from '../domain/daily-lookup.js';
 import { FAGGRUPPER } from '../domain/faggrupper.js';
+import { evaluateCrossPlanPulseStatus } from '../domain/pulse-status-engine.js';
 import { getSpecialWeeksCoveringIsoRange } from '../domain/special-week-coverage.js';
 import { normalizeSpecialWeekSubTracks } from '../domain/special-week-tracks.js';
-import { calculateCompliance } from '../domain/ubak-engine.js';
+import { buildTeacherLookup, calculateCompliance, teacherTokensMatchUser } from '../domain/ubak-engine.js';
 import { normalizeLinksArray } from './links-helper.js';
+import {
+  bindPulseStatusPanelsEvents,
+  renderCrossPlanUrgentBannerHtml,
+  renderPulseEditorTabHtml,
+  renderPulseMissingTabHtml,
+  renderPulseTopHeaderAndTabsHtml
+} from './pulse-status-panels.js';
 import { selectSpecialWeekInView } from './special-weeks.js';
 import { escapeHtml, fdStr, showToast } from './utils.js';
+
+let activePulseTab = 'week'; // 'week' | 'missing' | 'editor'
+/** @type {'urgent' | 'all'} */
+let nudgeFilterMode = 'urgent';
+
+export function setPulseSubTab(tab) {
+  if (['week', 'missing', 'editor'].includes(tab)) {
+    activePulseTab = tab;
+  }
+}
 
 // Husker valgt fokus-uge & dag-filter pr. semester (starter automatisk på aktuel uge hvis vi er midt i kurset!)
 const focusWeekBySem = new Map();
@@ -89,9 +107,13 @@ export function renderPulseView(container, store) {
     todayWeekNum && weeks.some((w) => w.week === todayWeekNum) && focusWeek !== todayWeekNum
   );
 
+  if (activePulseTab === 'editor' && !isAdmin) activePulseTab = 'week';
+  const teacherLookup = buildTeacherLookup(store.state.teachers);
   const activeOfferings = (sem.offerings || []).filter((o) => !o.archived);
-  const myCourses = activeOfferings.filter((o) => (o.teachers || []).includes(user?.id));
-  const mySpecialWeeks = (sem.specialWeeks || []).filter((sw) => (sw.leaders || []).includes(user?.id));
+  const myCourses = activeOfferings.filter((o) => teacherTokensMatchUser(o.teachers, user, teacherLookup));
+  const mySpecialWeeks = (sem.specialWeeks || []).filter((sw) =>
+    teacherTokensMatchUser(sw.leaders, user, teacherLookup)
+  );
   const blockCounts = calculatePeriodBlockCounts(sem);
 
   // 1. BYG HANDLINGSORIENTERET NÆSTE-SKRIDT KØ (`actionItems`)
@@ -238,9 +260,8 @@ export function renderPulseView(container, store) {
     for (const les of wkLes) {
       const assigned = Array.isArray(les.teachers) ? les.teachers : les.teacher ? [les.teacher] : [];
       const isMine =
-        assigned.includes(user?.id) ||
-        assigned.includes(user?.initials) ||
-        (assigned.length === 0 && (o.teachers || []).includes(user?.id));
+        teacherTokensMatchUser(assigned, user, teacherLookup) ||
+        (assigned.length === 0 && teacherTokensMatchUser(o.teachers, user, teacherLookup));
       if (!isMine) continue;
       const alert = lessonAlerts.get(les.id);
       const isCanc = isLessonEffectivelyCancelled(les, alert);
@@ -277,9 +298,9 @@ export function renderPulseView(container, store) {
     focusWeek
   );
   for (const sw of weekSpecials) {
-    const isSwLeader = (sw.leaders || []).includes(user?.id);
+    const isSwLeader = teacherTokensMatchUser(sw.leaders, user, teacherLookup);
     const subTracks = normalizeSpecialWeekSubTracks(sw.subTracks);
-    const myLedTracks = subTracks.filter((tr) => tr.leaders.includes(user?.id));
+    const myLedTracks = subTracks.filter((tr) => teacherTokensMatchUser(tr.leaders, user, teacherLookup));
     const cDays = buildDateRangeColumns(sw.startDate, sw.endDate);
     const normCommon = cDays ? normalizeScheduleForColumns(sw.schedule || [], cDays) : sw.schedule || [];
     const colIsoMap = new Map((cDays || []).map((cd) => [cd.key, cd.isoDate]));
@@ -325,7 +346,7 @@ export function renderPulseView(container, store) {
     }
 
     for (const tr of subTracks) {
-      const isTrLeader = tr.leaders.includes(user?.id);
+      const isTrLeader = teacherTokensMatchUser(tr.leaders, user, teacherLookup);
       const normTrSched = cDays ? normalizeScheduleForColumns(tr.schedule || [], cDays) : tr.schedule || [];
       for (const mod of normTrSched) {
         if (!mod || mod.type === 'pause') continue;
@@ -364,7 +385,7 @@ export function renderPulseView(container, store) {
   // 3. SAMLET OPGAVE- & HUSKELISTE FOR LÆREREN (Fag-todos + Personlige tjeklistepunkter i Uge X..X+1)
   const myOpenCourseTodos = [];
   for (const o of activeOfferings) {
-    const isMyCourse = (o.teachers || []).includes(user?.id);
+    const isMyCourse = teacherTokensMatchUser(o.teachers, user, teacherLookup);
     for (const td of o.todos || []) {
       if (td.done) continue;
       if (td.owner === user?.id || (!td.owner && isMyCourse)) {
@@ -401,32 +422,52 @@ export function renderPulseView(container, store) {
   }
 
   const todayGroupInWeek = dayGroups.find((g) => g.isToday) || null;
+  const crossStatus = evaluateCrossPlanPulseStatus({
+    semesters: store.getAllSemesters(),
+    shortCourseYears: Object.values(store.getShortCourseYearsMap()),
+    teachersList: store.state.teachers,
+    user,
+    isAdmin,
+    activeSem: sem,
+    focusWeek,
+    nextWeek: nextWkNum,
+    todayIso
+  });
+  if (crossStatus.hasUnloadedOpenPlans) {
+    store.ensureOpenPlansLoadedForPulse();
+  }
 
   container.innerHTML = `
-    <div class="page-head pulse-page-head" style="margin-bottom:.85rem;">
-      <div>
-        <h1>🏠 Min Hverdag — ${escapeHtml(user?.name || '')}</h1>
-        <p class="subtitle">
-          ${escapeHtml(sem.title)} ·
-          ${
-            actionItems.length === 0
-              ? `<span style="color:var(--color-ok-text);font-weight:700;">✓ Alle dine fag og uger er klar</span>`
-              : `<strong>${actionItems.length} ${actionItems.length === 1 ? 'punkt' : 'punkter'}</strong> til planlægning`
-          }
-          ${isAdmin ? ` <span class="badge badge-info" style="margin-left:6px;">Redaktør / Admin</span>` : ''}
-        </p>
-      </div>
-      <div class="head-actions pulse-week-nav">
-        ${canJumpTodayWeek ? `<button type="button" class="btn btn-sm btn-primary" id="pulse-jump-today">📍 I dag (U${todayWeekNum})</button>` : ''}
-        <button type="button" class="btn btn-sm btn-outline" id="pulse-prev-wk" ${!prevWkObj ? 'disabled' : ''}>← ${prevWkObj ? `U${prevWkObj.week}` : ''}</button>
-        <select id="pulse-sel-wk" style="font-weight:700;">
-          ${weeks.map((w) => `<option value="${w.week}" ${w.week === focusWeek ? 'selected' : ''}>Uge ${w.week} — ${escapeHtml(w.title.slice(0, 32))}</option>`).join('')}
-        </select>
-        <button type="button" class="btn btn-sm btn-outline" id="pulse-next-wk" ${!nextWkObj ? 'disabled' : ''}>${nextWkObj ? `U${nextWkObj.week}` : ''} →</button>
-      </div>
-    </div>
+    ${renderPulseTopHeaderAndTabsHtml({
+      store,
+      sem,
+      user,
+      isAdmin,
+      activeTab: activePulseTab,
+      crossStatus,
+      totalOpenTasks,
+      weeks,
+      focusWeek,
+      prevWkObj,
+      nextWkObj,
+      canJumpTodayWeek,
+      todayWeekNum
+    })}
 
-    <div class="pulse-layout">
+    ${
+      activePulseTab === 'missing'
+        ? renderPulseMissingTabHtml(crossStatus)
+        : activePulseTab === 'editor' && isAdmin
+          ? renderPulseEditorTabHtml({
+              crossStatus,
+              sem,
+              blockCounts,
+              compliance: c,
+              upcomingUnconfirmed,
+              nudgeFilterMode
+            })
+          : `<div class="pulse-layout">
+      ${renderCrossPlanUrgentBannerHtml(crossStatus)}
       <!-- 1. HANDLINGSORIENTERET NÆSTE-SKRIDT BOKS (Sammenfoldet på mobil så dagens undervisning står øverst uden støj!) -->
       ${
         actionItems.length > 0
@@ -905,110 +946,22 @@ export function renderPulseView(container, store) {
         </div>
       </div>
 
-      <!-- 3. REDAKTØRENS / ADMINS SKOLEOVERBLIK (Sammenfoldet på mobil så der er nul støj!) -->
-      ${
-        isAdmin && c
-          ? `
-        <details class="card collapsible-card pulse-slot-admin" ${isCompact ? '' : 'open'}>
-          <summary class="collapsible-summary">
-            <div class="summary-left">
-              <span class="summary-title">⚙️ Redaktørens Skoleoverblik & Styringspuls (${escapeHtml(sem.id)})</span>
-              <span class="badge ${c.ubakOk && c.weeklyOk && c.overnightsOk ? 'badge-ok' : 'badge-warn'}">
-                Worst-case UBAK: ${c.worstCaseUbakPct}% · Fastansatte: ${c.fastTeacherPct}%
-              </span>
-              ${c.missingLessons.length > 0 ? `<span class="badge badge-warn">${c.missingLessons.length} fag mangler datoer</span>` : ''}
-            </div>
-            <span class="summary-chevron" aria-hidden="true"><svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="5 7.5 10 12.5 15 7.5"></polyline></svg></span>
-          </summary>
-
-          <div class="collapsible-body">
-            <div class="two-col" style="margin-bottom:1rem;">
-              <div>
-                <h3 style="margin-top:0;">Ubekræftede fællesfag i Uge ${focusWeek}–${nextWkNum} (${upcomingUnconfirmed.length})</h3>
-                ${
-                  upcomingUnconfirmed.length === 0
-                    ? `<p class="small muted">Alle planlagte fællesfag i uge ${focusWeek}–${nextWkNum} er bekræftet ✓</p>`
-                    : `
-                  <div class="rev-list">
-                    ${upcomingUnconfirmed
-                      .map(
-                        ({ wk, offering, lesson }) => `
-                      <div class="rev-row clickable-row pulse-open-course" data-group="${escapeHtml(offering.group)}" data-id="${escapeHtml(offering.id)}" data-lid="${escapeHtml(lesson.id)}">
-                        <div>
-                          <span class="badge badge-warn">U${wk} · ${lesson.status === 'forespurgt' ? '📩 Forespurgt' : '💡 Idé'}</span>
-                          <strong>${escapeHtml(offering.title)}:</strong> ${escapeHtml(lesson.title || '(Dagsorden)')}
-                        </div>
-                        <span class="small muted">${escapeHtml(formatDanishDate(lesson.date))}</span>
-                      </div>
-                    `
-                      )
-                      .join('')}
-                  </div>
-                `
-                }
-              </div>
-
-              <div>
-                <h3 style="margin-top:0;">Skolens samlede status (${c.activeCourseCount} aktive fag)</h3>
-                <div class="alert-list" style="margin-bottom:.65rem;">
-                  <div class="alert-row ${c.ubakOk && c.weeklyOk && c.overnightsOk ? 'ok' : 'warn'}">
-                    Lov- & UBAK: <strong>Worst-case ${c.worstCaseUbakPct}%</strong> · Snit ${c.avgUbakPct}% · ${c.failingWeeks.length === 0 ? 'Alle uger OK' : `${c.failingWeeks.length} uger kræver tjek`}
-                  </div>
-                  <div class="alert-row ${c.missingLessons.length === 0 ? 'ok' : 'warn'}">
-                    Fag på skolen uden oprettede datoer: <strong>${c.missingLessons.length}</strong> af ${c.activeCourseCount}
-                  </div>
-                </div>
-                ${
-                  c.missingLessons.length > 0
-                    ? `
-                  <div class="chip-wrap" style="max-height:125px;overflow-y:auto;">
-                    ${c.missingLessons.map((o) => `<button type="button" class="chip chip-btn pulse-open-course" data-group="${escapeHtml(o.group)}" data-id="${escapeHtml(o.id)}">${escapeHtml(o.title)} (${escapeHtml(o.periodId)})</button>`).join('')}
-                  </div>
-                `
-                    : ''
-                }
-              </div>
-            </div>
-
-            <details style="border-top:1px solid var(--border);padding-top:.75rem;">
-              <summary class="small" style="font-weight:700;cursor:pointer;color:var(--color-brand-700);">📐 Vis faktisk Blok- & Timeregnskab pr. periode (synkronisering af timetal) ▾</summary>
-              <div class="table-wrap" style="margin-top:.6rem;">
-                <table>
-                  <thead>
-                    <tr><th>Periode</th><th>Uger</th><th>Fagblok</th><th>Faktiske gange</th><th>Faktiske timer</th><th></th></tr>
-                  </thead>
-                  <tbody>
-                    ${blockCounts
-                      .filter((b) => b.group !== 'faelles')
-                      .map((b) => {
-                        const g = FAGGRUPPER[b.group] || { label: b.group, color: '#64748b' };
-                        return `
-                        <tr>
-                          <td><strong>${escapeHtml(b.periodName)}</strong> (${escapeHtml(b.periodId)})</td>
-                          <td>Uge ${b.startWeek}–${b.endWeek}</td>
-                          <td><span class="dot" style="background:${g.color}"></span>${escapeHtml(g.label)}</td>
-                          <td><strong>${b.sessions} gange</strong></td>
-                          <td><strong>${b.hours} timer</strong></td>
-                          <td>
-                            <button type="button" class="btn btn-sm btn-outline btn-sync-hrs" data-pid="${escapeHtml(b.periodId)}" data-grp="${escapeHtml(b.group)}" data-hrs="${b.hours}">
-                              Synkronisér ${b.hours} t. til fag
-                            </button>
-                          </td>
-                        </tr>
-                      `;
-                      })
-                      .join('')}
-                  </tbody>
-                </table>
-              </div>
-            </details>
-          </div>
-        </details>
-      `
-          : ''
-      }
-    </div>
+    </div>`
+    }
   `;
+
+  bindPulseStatusPanelsEvents(container, store, {
+    crossStatus,
+    setTab: (nextTab) => {
+      activePulseTab = nextTab;
+      renderPulseView(container, store);
+    },
+    getNudgeFilter: () => nudgeFilterMode,
+    setNudgeFilter: (nextMode) => {
+      nudgeFilterMode = nextMode;
+      renderPulseView(container, store);
+    }
+  });
 
   // Uge-navigation
   container.querySelector('#pulse-jump-today')?.addEventListener('click', () => {

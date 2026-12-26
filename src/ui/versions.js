@@ -1,18 +1,34 @@
 import { cloneSemesterData } from '../domain/calendar-engine.js';
+import { getLocalTodayIso } from '../domain/daily-lookup.js';
 import { FAGGRUPPER } from '../domain/faggrupper.js';
+import { isPlanClosed } from '../domain/pulse-status-engine.js';
+import { summarizeShortCourseYearOverview } from '../domain/short-courses-engine.js';
 import { calculateCompliance } from '../domain/ubak-engine.js';
 import { escapeHtml, fdStr, showToast } from './utils.js';
 
-let pendingImportSession = null; // { candidates, selectedIdx, rawTeachers, overrideId, overrideTitle, archiveUnknownTeachers, switchToImported, confirmOverwrite }
+let pendingImportSession = null;
 let showPasteJsonModal = false;
+let selectedSnapshotPlanKey = ''; // 'long::<semId>' | 'short::<yearId>'
 
 export function renderVersions(container, store) {
+  if (!store.isAdmin()) {
+    container.innerHTML = `
+      <div class="card empty-box" style="margin-top:1.25rem;">
+        🔒 <strong>Kun for Redaktør / Admin:</strong> Lærere kan ikke låse, afslutte, klone eller importere indholdsplaner.
+      </div>
+    `;
+    return;
+  }
+
   const sem = store.getSemester();
-  const c = calculateCompliance(sem, store.state.teachers);
   const diag = store.getStorageDiagnostics();
   const allSemesters = store
     .getAllSemesters()
     .sort((a, b) => (a.startDate || a.id).localeCompare(b.startDate || b.id));
+  const allShortYears = store
+    .getShortCourseYearIdsSorted()
+    .map((yId) => store.getShortCourseYear(yId))
+    .filter(Boolean);
   const trashItems = store.getAllTrashItems();
 
   let previewData = null;
@@ -26,17 +42,50 @@ export function renderVersions(container, store) {
         rawTeachers: pendingImportSession.rawTeachers,
         overrideId: pendingImportSession.overrideId,
         overrideTitle: pendingImportSession.overrideTitle,
-        archiveUnknownTeachers: pendingImportSession.archiveUnknownTeachers
+        archiveUnknownTeachers: pendingImportSession.archiveUnknownTeachers,
+        createUnknownTeachers: Boolean(pendingImportSession.createUnknownTeachers)
       });
     } catch (err) {
       previewError = err.message || 'Kunne ikke analysere indholdsplanen.';
     }
   }
 
+  const validSnapTargets = [
+    ...allSemesters.map((s) => ({
+      key: `long::${s.id}`,
+      kind: 'long',
+      id: s.id,
+      label: `📚 ${s.id} — ${s.title || s.id}`,
+      doc: s
+    })),
+    ...allShortYears.map((yr) => ({
+      key: `short::${yr.id}`,
+      kind: 'short',
+      id: yr.id,
+      label: `☀️ ${yr.id} — ${yr.label || `Korte kurser ${yr.id}`}`,
+      doc: yr
+    }))
+  ];
+  if (!selectedSnapshotPlanKey || !validSnapTargets.some((t) => t.key === selectedSnapshotPlanKey)) {
+    selectedSnapshotPlanKey = `long::${sem.id}`;
+  }
+  const activeSnapTarget =
+    validSnapTargets.find((t) => t.key === selectedSnapshotPlanKey) || validSnapTargets[0];
+  if (activeSnapTarget?.doc?._isStub) {
+    if (activeSnapTarget.kind === 'short') {
+      store.ensureShortCourseYearLoaded(activeSnapTarget.id).then(() => renderVersions(container, store));
+    } else {
+      store.ensureSemesterLoaded(activeSnapTarget.id).then(() => renderVersions(container, store));
+    }
+  }
+  const targetSnapshots = Array.isArray(activeSnapTarget?.doc?.snapshots)
+    ? activeSnapTarget.doc.snapshots
+    : [];
+
   container.innerHTML = `
     <div class="page-head">
       <div>
-        <h1>Godkendelse, Import af Indholdsplaner, Kloning & Backup</h1>
+        <h1>Godkendelse, Import af Indholdsplaner, Kloning &amp; Backup</h1>
         <p class="subtitle">Importér tidligere indholdsplaner enkeltvis uden at røre øvrige data, lås godkendelses-snapshots eller klon til nye semestre.</p>
       </div>
       <div class="head-actions">
@@ -103,17 +152,16 @@ export function renderVersions(container, store) {
       </div>
     </details>
 
-    <!-- NY SEKTION: ISOLERET IMPORT & EKSPORT AF ENKELT INDHOLDSPLAN -->
+    <!-- SAMLET OVERSIGT & IMPORT AF LANGE OG KORTE KURSER -->
     <section class="card single-sem-import-card" style="margin-bottom:1.15rem;">
       <div class="section-head" style="margin-bottom:.6rem;">
         <div>
           <div style="display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;">
-            <h2 style="margin:0;">📚 Importér & Administrér Enkelte Indholdsplaner</h2>
-            <span class="badge badge-info">Isoleret import · Rører intet andet</span>
+            <h2 style="margin:0;">📚 Administrér &amp; Importér Indholdsplaner (Lange &amp; Korte kurser)</h2>
+            <span class="badge badge-info">Kun Redaktør / Admin</span>
           </div>
           <p class="muted small" style="margin:.22rem 0 0;">
-            Indlæs en konverteret historisk indholdsplan (fx <code>E2025</code> eller <code>F2026</code>) som sit eget selvstændige semester.
-            <strong>Dine øvrige indholdsplaner (fx F2027), Årskalenderen og SLKS-Årsplanerne berøres ikke</strong> — og fagets tidligere lektioner bliver samtidig tilgængelige under <em>📖 Sidste års plan</em>!
+            Åbn, eksportér, afslut eller fjern enkelte indholdsplaner. Afsluttede planer skjules fra mangel- og rykkerlister på <em>Min hverdag</em>, men kan altid åbnes og læses.
           </p>
         </div>
         <div class="head-actions">
@@ -122,9 +170,6 @@ export function renderVersions(container, store) {
             <input type="file" id="inp-import-single-sem" accept=".json,application/json" style="display:none;" />
           </label>
           <button type="button" class="btn btn-outline" id="btn-open-paste-sem">📋 Indsæt JSON direkte</button>
-          <button type="button" class="btn btn-outline" id="btn-export-active-sem" title="Eksportér KUN det aktuelt valgte semester (${escapeHtml(sem.id)}) som selvstændig JSON-fil">
-            ⬇ Eksportér kun ${escapeHtml(sem.id)} (.json)
-          </button>
         </div>
       </div>
 
@@ -132,20 +177,23 @@ export function renderVersions(container, store) {
         <table style="font-size:.83rem;">
           <thead>
             <tr>
-              <th style="width:110px;">Kode</th>
+              <th style="width:120px;">Kode / År</th>
+              <th style="width:135px;">Type</th>
               <th>Indholdsplan</th>
-              <th style="width:200px;">Kursusperiode</th>
+              <th style="width:195px;">Periode</th>
               <th style="width:165px;">Status i RAM</th>
-              <th style="width:230px;text-align:right;">Handlinger</th>
+              <th style="width:270px;text-align:right;">Handlinger</th>
             </tr>
           </thead>
           <tbody>
             ${allSemesters
               .map((s) => {
                 const isCur = s.id === store.currentSemesterId;
+                const closed = isPlanClosed(s, getLocalTodayIso());
                 return `
                 <tr style="${isCur ? 'background:#eff6ff;' : ''}">
                   <td><strong>${escapeHtml(s.id)}</strong> ${isCur ? '<span class="badge badge-info">Aktiv</span>' : ''}</td>
+                  <td><span class="chip" style="margin:0;">📚 Langt kursus</span></td>
                   <td><strong>${escapeHtml(s.title || s.id)}</strong></td>
                   <td class="muted">${escapeHtml(s.startDate || '—')} → ${escapeHtml(s.endDate || '—')}</td>
                   <td>
@@ -156,10 +204,42 @@ export function renderVersions(container, store) {
                     }
                   </td>
                   <td style="text-align:right;">
-                    <div style="display:inline-flex;gap:.35rem;align-items:center;">
+                    <div style="display:inline-flex;gap:.32rem;align-items:center;">
                       ${!isCur ? `<button type="button" class="btn btn-sm btn-outline btn-switch-sem-row" data-sid="${escapeHtml(s.id)}">Åbn</button>` : ''}
+                      <button type="button" class="btn btn-sm btn-outline btn-toggle-close-sem-row" data-sid="${escapeHtml(s.id)}" data-closed="${closed ? '1' : '0'}" title="${closed ? 'Genåbn på Min hverdag' : 'Markér som afsluttet på Min hverdag'}">${closed ? '🔓 Genåbn' : '🔒 Afslut'}</button>
                       <button type="button" class="btn btn-sm btn-outline btn-export-sem-row" data-sid="${escapeHtml(s.id)}" title="Download kun ${escapeHtml(s.id)} som JSON">⬇ .json</button>
                       ${allSemesters.length > 1 ? `<button type="button" class="btn btn-sm btn-danger-outline btn-del-sem-row" data-sid="${escapeHtml(s.id)}" title="Fjern kun semesteret ${escapeHtml(s.id)}">🗑</button>` : ''}
+                    </div>
+                  </td>
+                </tr>
+              `;
+              })
+              .join('')}
+
+            ${allShortYears
+              .map((yr) => {
+                const isCurShort = yr.id === store.currentShortYearId;
+                const closed = isPlanClosed(yr, getLocalTodayIso());
+                const cnt = Array.isArray(yr.courses) ? yr.courses.length : Number(yr._coursesCount || 0);
+                return `
+                <tr style="${isCurShort ? 'background:#fffbeb;' : ''}">
+                  <td><strong>${escapeHtml(yr.id)}</strong> ${isCurShort ? '<span class="badge badge-info">Valgt</span>' : ''}</td>
+                  <td><span class="chip" style="margin:0;">☀️ Korte kurser</span></td>
+                  <td><strong>${escapeHtml(yr.label || `Skoleåret ${yr.id}`)}</strong></td>
+                  <td class="muted">Skoleåret ${escapeHtml(yr.id)}</td>
+                  <td>
+                    ${
+                      yr._isStub
+                        ? `<span class="badge badge-neutral">☁️ I hvile (${cnt} kurser)</span>`
+                        : `<span class="badge badge-ok">✓ Indlæst (${cnt} ${cnt === 1 ? 'kursus' : 'kurser'})</span>`
+                    }
+                  </td>
+                  <td style="text-align:right;">
+                    <div style="display:inline-flex;gap:.32rem;align-items:center;">
+                      <button type="button" class="btn btn-sm btn-outline btn-switch-shortyr-row" data-yid="${escapeHtml(yr.id)}">Åbn</button>
+                      <button type="button" class="btn btn-sm btn-outline btn-toggle-close-shortyr-row" data-yid="${escapeHtml(yr.id)}" data-closed="${closed ? '1' : '0'}" title="${closed ? 'Genåbn på Min hverdag' : 'Markér som afsluttet på Min hverdag'}">${closed ? '🔓 Genåbn' : '🔒 Afslut'}</button>
+                      <button type="button" class="btn btn-sm btn-outline btn-export-shortyr-row" data-yid="${escapeHtml(yr.id)}" title="Download kun Korte kurser ${escapeHtml(yr.id)} som JSON">⬇ .json</button>
+                      <button type="button" class="btn btn-sm btn-danger-outline btn-del-shortyr-row" data-yid="${escapeHtml(yr.id)}" title="Fjern kortkursus-skoleåret ${escapeHtml(yr.id)} (sikkerhedskopieres automatisk i Papirkurv)">🗑</button>
                     </div>
                   </td>
                 </tr>
@@ -173,41 +253,55 @@ export function renderVersions(container, store) {
 
     <div class="two-col">
       <section class="card">
-        <h2>Lås godkendt version (Snapshot for ${escapeHtml(sem.id)})</h2>
+        <h2>Lås godkendt version (Snapshot — ${escapeHtml(activeSnapTarget?.id || sem.id)})</h2>
         <p class="muted small">
-          Når forstanderen godkender indholdsplanen (opstart eller slutrevision), fryses en uforanderlig kopi med dato og nøgletal i sit eget snapshot-arkiv.
+          Når forstanderen godkender en indholdsplan (både lange kurser og korte kurser), fryses en uforanderlig kopi med dato og nøgletal i sit eget snapshot-arkiv.
         </p>
         <form id="snap-form" class="stack-form">
+          <label>Vælg indholdsplan (Langt kursus eller Korte kurser)
+            <select id="snap-target-select" name="snapTarget" style="font-weight:700;">
+              ${validSnapTargets
+                .map(
+                  (t) =>
+                    `<option value="${escapeHtml(t.key)}" ${t.key === activeSnapTarget?.key ? 'selected' : ''}>${escapeHtml(t.label)}</option>`
+                )
+                .join('')}
+            </select>
+          </label>
           <label>Versionsnavn
             <input type="text" name="version" value="v1.0 — Opstartsgodkendelse" required />
           </label>
           <label>Godkendelsesnote
             <textarea name="note" rows="2" placeholder="Fx Godkendt af forstander efter bemyndigelse fra bestyrelsen..."></textarea>
           </label>
-          <button type="submit" class="btn btn-primary">🔒 Godkend & lås snapshot nu</button>
+          <button type="submit" class="btn btn-primary">🔒 Godkend &amp; lås snapshot for ${escapeHtml(activeSnapTarget?.id || sem.id)}</button>
         </form>
 
-        <h3 style="margin-top:1.25rem;">Gemte snapshots for ${escapeHtml(sem.id)} (${(sem.snapshots || []).length})</h3>
+        <h3 style="margin-top:1.25rem;">Gemte snapshots for ${escapeHtml(activeSnapTarget?.id || sem.id)} (${targetSnapshots.length})</h3>
         <div class="rev-list">
           ${
-            (sem.snapshots || []).length === 0
-              ? '<p class="muted">Ingen låste snapshots endnu.</p>'
-              : sem.snapshots
-                  .map(
-                    (s) => `
+            targetSnapshots.length === 0
+              ? '<p class="muted">Ingen låste snapshots på denne plan endnu.</p>'
+              : targetSnapshots
+                  .map((s) => {
+                    const metaLine =
+                      activeSnapTarget?.kind === 'short'
+                        ? `Kurser klar til tilsyn: ${s.stats?.readyCount ?? '—'}/${s.stats?.totalCourses ?? s.courseCount ?? '—'} · Fastansatte: ${s.stats?.fastTeacherPct ?? '—'}%`
+                        : `Worst-case UBAK: ${s.stats?.worstCaseUbakPct ?? '—'}% · Snit: ${s.stats?.avgUbakPct ?? '—'}% · Overnatninger: ${s.stats?.totalOvernights ?? '—'}`;
+                    return `
             <div class="rev-row">
               <div>
                 <strong>${escapeHtml(s.version)}</strong> · <span class="muted">${new Date(s.createdAt).toLocaleString('da-DK')}</span>
                 <div class="small">Godkendt af: ${escapeHtml(s.approvedBy)} ${s.note ? `— ${escapeHtml(s.note)}` : ''}</div>
-                <div class="small muted">Worst-case UBAK: ${s.stats?.worstCaseUbakPct ?? '—'}% · Snit: ${s.stats?.avgUbakPct ?? '—'}% · Overnatninger: ${s.stats?.totalOvernights ?? '—'}</div>
+                <div class="small muted">${escapeHtml(metaLine)}</div>
               </div>
               <div style="display:flex;align-items:center;gap:.4rem;flex-shrink:0;">
-                <button type="button" class="btn btn-sm btn-outline btn-download-snap" data-snapid="${escapeHtml(s.id)}" title="Hent og download den komplette frosne indholdsplan for dette snapshot">⬇ JSON</button>
+                <button type="button" class="btn btn-sm btn-outline btn-download-snap" data-snapid="${escapeHtml(s.id)}" data-pkind="${escapeHtml(activeSnapTarget?.kind || 'long')}" data-pid="${escapeHtml(activeSnapTarget?.id || sem.id)}" title="Hent og download den komplette frosne indholdsplan for dette snapshot">⬇ JSON</button>
                 <span class="badge badge-ok">Låst</span>
               </div>
             </div>
-          `
-                  )
+          `;
+                  })
                   .join('')
           }
         </div>
@@ -238,7 +332,7 @@ export function renderVersions(container, store) {
 
         <hr style="margin:1.5rem 0;border:none;border-top:1px solid var(--border);" />
 
-        <h2>Total System-Backup & Gendannelse (Alle semestre + Årskalender)</h2>
+        <h2>Total System-Backup &amp; Gendannelse (Alle semestre + Årskalender)</h2>
         <p class="muted small">
           <em>Bemærk:</em> Brug kun <strong>Indlæs total-backup</strong> herunder, hvis du vil gendanne <u>hele</u> databasen på én gang. Til enkelte gamle indholdsplaner skal du bruge den blå <strong>📥 Importér enkelt indholdsplan</strong> øverst på siden.
         </p>
@@ -267,7 +361,7 @@ export function renderVersions(container, store) {
         <textarea id="inp-paste-sem-json" rows="11" class="full-w" style="font-family:monospace;font-size:.79rem;" placeholder='{ "kind": "vih-single-semester", "semester": { "id": "F2026", "title": "Forårskursus 2026", ... } }'></textarea>
         <div style="display:flex;justify-content:flex-end;gap:.5rem;margin-top:.75rem;">
           <button type="button" class="btn btn-outline" id="btn-cancel-paste-sem">Annullér</button>
-          <button type="button" class="btn btn-primary" id="btn-analyze-paste-sem">Analysér & Vis forhåndsvisning →</button>
+          <button type="button" class="btn btn-primary" id="btn-analyze-paste-sem">Analysér &amp; Vis forhåndsvisning →</button>
         </div>
       </div>
     </div>
@@ -278,7 +372,7 @@ export function renderVersions(container, store) {
     </div>
   `;
 
-  bindVersionsEvents(container, store, sem, c, previewData);
+  bindVersionsEvents(container, store, sem, previewData);
 }
 
 function renderSingleImportPreviewModalHtml(session, previewData, previewError) {
@@ -348,24 +442,24 @@ function renderSingleImportPreviewModalHtml(session, previewData, previewError) 
 
         <div class="imp-summary-grid">
           <div class="imp-stat-box">
-            <span class="small muted">Kursusperiode & Uger</span>
+            <span class="small muted">Kursusperiode &amp; Uger</span>
             <strong>${escapeHtml(sum.startDate)} → ${escapeHtml(sum.endDate)}</strong>
             <span class="small">${sum.weeksCount} kursusuger · ${sum.periodsCount} fagperioder</span>
           </div>
           <div class="imp-stat-box">
-            <span class="small muted">Fag & Lektioner</span>
+            <span class="small muted">Fag &amp; Lektioner</span>
             <strong>${sum.offeringsCount} fag · ${sum.totalLessonsCount} lektioner</strong>
             <span class="small">${sum.filledLessonsCount} udfyldte undervisningsgange</span>
           </div>
           <div class="imp-stat-box">
-            <span class="small muted">Rejser, Temauger & Rammer</span>
+            <span class="small muted">Rejser, Temauger &amp; Rammer</span>
             <strong>${sum.specialWeeksCount} specialuger/dage</strong>
             <span class="small">${sum.docsFilledCount}/5 overordnede rammetekster</span>
           </div>
           <div class="imp-stat-box">
             <span class="small muted">Undervisere i planen</span>
             <strong>${previewData.matchedTeachersCount} genkendt i systemet</strong>
-            <span class="small">${previewData.addedTeachers.length > 0 ? `+ ${previewData.addedTeachers.length} nye historiske lærere` : 'Ingen ukendte lærere'}</span>
+            <span class="small">${previewData.addedTeachers.length > 0 ? `+ ${previewData.addedTeachers.length} arkiverede lærere` : 'Ingen nye lærere oprettes'}</span>
           </div>
         </div>
 
@@ -383,22 +477,15 @@ function renderSingleImportPreviewModalHtml(session, previewData, previewError) 
             .join('')}
         </div>
 
-        ${
-          previewData.addedTeachers.length > 0
-            ? `
-          <div style="background:#f8fafc;border:1px solid var(--border);border-radius:8px;padding:.55rem .75rem;margin-bottom:.7rem;font-size:.8rem;">
-            <strong>Tidligere/nye undervisere fundet i planen (${previewData.addedTeachers.length}):</strong>
-            <div class="chip-wrap" style="margin-top:.3rem;">
-              ${previewData.addedTeachers.map((t) => `<span class="chip" style="margin:0;font-size:.73rem;">${escapeHtml(t.name)} (${escapeHtml(t.initials)})</span>`).join('')}
-            </div>
-            <label class="checkbox-line" style="margin:.45rem 0 0;font-size:.8rem;">
-              <input type="checkbox" id="chk-imp-archive-teachers" ${session.archiveUnknownTeachers ? 'checked' : ''} />
-              <span>Tilføj disse som <em>arkiverede</em> lærere (vises korrekt på det historiske semester, men forstyrrer ikke nutidige lærerlister)</span>
-            </label>
+        <div style="background:#f8fafc;border:1px solid var(--border);border-radius:8px;padding:.55rem .75rem;margin-bottom:.7rem;font-size:.8rem;">
+          <div>
+            <strong>🛡️ E-mail-beskyttelse aktiv:</strong> Kun dine oprettede lærere under <em>👥 Lærere</em> knyttes på med e-mail (${previewData.matchedTeachersCount} genkendt). Der genereres <u>ingen</u> nye e-mails.
           </div>
-        `
-            : ''
-        }
+          <label class="checkbox-line" style="margin:.45rem 0 0;font-size:.8rem;">
+            <input type="checkbox" id="chk-imp-create-unknown" ${session.createUnknownTeachers ? 'checked' : ''} />
+            <span>Opret også ukendte historiske navne fra filen som arkiverede <em>Tidligere</em> undervisere (uden e-mail)</span>
+          </label>
+        </div>
 
         <label class="checkbox-line" style="margin:.4rem 0 .85rem;font-size:.84rem;">
           <input type="checkbox" id="chk-imp-switch-after" ${session.switchToImported ? 'checked' : ''} />
@@ -424,7 +511,7 @@ function renderSingleImportPreviewModalHtml(session, previewData, previewError) 
   `;
 }
 
-function bindVersionsEvents(container, store, sem, c, previewData) {
+function bindVersionsEvents(container, store, sem, previewData) {
   const rerender = () => renderVersions(container, store);
 
   container.querySelectorAll('.btn-restore-trash-item').forEach((btn) => {
@@ -435,7 +522,7 @@ function bindVersionsEvents(container, store, sem, c, previewData) {
     });
   });
 
-  // Asynkron indlæsning af evt. sikkerhedskopierede slettede semestre fra IndexedDB
+  // Asynkron indlæsning af evt. sikkerhedskopierede slettede semestre & korte kurser fra IndexedDB
   const semBackupsHost = container.querySelector('#deleted-sem-backups-host');
   if (semBackupsHost) {
     store.listDeletedSemesterBackups().then((backups) => {
@@ -476,8 +563,29 @@ function bindVersionsEvents(container, store, sem, c, previewData) {
     window.dispatchEvent(new CustomEvent('vih:navigate', { detail: { view: 'calendar', sub: 'aarsplan' } }));
   });
 
-  // === ISOLERET ENKELT-SEMESTER IMPORT & EKSPORT ===
-  const startImportSessionFromText = (rawText) => {
+  // === ISOLERET ENKELT-INDHOLDSPLAN IMPORT & EKSPORT ===
+  const startImportSessionFromText = async (rawText) => {
+    try {
+      const maybeParsed = JSON.parse(rawText);
+      if (maybeParsed?.kind === 'vih-single-short-course-year' && maybeParsed.shortCourseYear?.id) {
+        const yId = maybeParsed.shortCourseYear.id;
+        const already = Boolean(store.getShortCourseYearsMap()?.[yId]);
+        if (
+          already &&
+          !confirm(
+            `Korte kurser for "${yId}" findes allerede. Vil du erstatte dette kortkursus-år med filens indhold?`
+          )
+        ) {
+          return;
+        }
+        await store.importSingleShortCourseYearJson(maybeParsed, { switchToImported: true });
+        showPasteJsonModal = false;
+        showToast(`✓ Importerede Korte kurser "${yId}"!`);
+        return;
+      }
+    } catch {
+      // Fortsæt til almindelig semester-parser for præcis fejlbesked
+    }
     try {
       const { candidates, rawTeachers } = store.parseSingleSemesterCandidates(rawText);
       const first = candidates[0];
@@ -488,6 +596,7 @@ function bindVersionsEvents(container, store, sem, c, previewData) {
         overrideId: first.id,
         overrideTitle: first.title,
         archiveUnknownTeachers: true,
+        createUnknownTeachers: false,
         switchToImported: true,
         confirmOverwrite: false
       };
@@ -502,7 +611,7 @@ function bindVersionsEvents(container, store, sem, c, previewData) {
     const file = e.target.files?.[0];
     if (!file) return;
     const txt = await file.text();
-    startImportSessionFromText(txt);
+    await startImportSessionFromText(txt);
   });
 
   container.querySelector('#btn-open-paste-sem')?.addEventListener('click', () => {
@@ -546,9 +655,6 @@ function bindVersionsEvents(container, store, sem, c, previewData) {
     }
   };
 
-  container
-    .querySelector('#btn-export-active-sem')
-    ?.addEventListener('click', () => triggerSingleExport(sem.id));
   container.querySelectorAll('.btn-export-sem-row').forEach((btn) => {
     btn.addEventListener('click', () => triggerSingleExport(btn.dataset.sid));
   });
@@ -556,6 +662,19 @@ function bindVersionsEvents(container, store, sem, c, previewData) {
     btn.addEventListener('click', async () => {
       await store.setCurrentSemester(btn.dataset.sid);
       showToast(`Skiftede til ${btn.dataset.sid}`);
+    });
+  });
+  container.querySelectorAll('.btn-toggle-close-sem-row').forEach((el) => {
+    el.addEventListener('click', async () => {
+      const btn = /** @type {HTMLElement} */ (el);
+      const sid = btn.dataset.sid || '';
+      const nextClosed = btn.dataset.closed !== '1';
+      await store.setSemesterClosed(sid, nextClosed);
+      showToast(
+        nextClosed
+          ? `🔒 ${sid} er markeret som afsluttet på Min hverdag`
+          : `🔓 ${sid} er genåbnet på Min hverdag`
+      );
     });
   });
   container.querySelectorAll('.btn-del-sem-row').forEach((btn) => {
@@ -571,6 +690,65 @@ function bindVersionsEvents(container, store, sem, c, previewData) {
       } catch (err) {
         showToast(err.message || 'Kunne ikke fjerne semesteret.');
       }
+    });
+  });
+
+  // Handlinger på Korte kurser-rækker
+  container.querySelectorAll('.btn-switch-shortyr-row').forEach((el) => {
+    el.addEventListener('click', async () => {
+      const btn = /** @type {HTMLElement} */ (el);
+      const yid = btn.dataset.yid || '';
+      if (!yid) return;
+      await store.setCurrentShortYear(yid);
+      window.dispatchEvent(
+        new CustomEvent('vih:navigate', { detail: { view: 'shortcourses', sub: 'courses' } })
+      );
+    });
+  });
+  container.querySelectorAll('.btn-toggle-close-shortyr-row').forEach((el) => {
+    el.addEventListener('click', async () => {
+      const btn = /** @type {HTMLElement} */ (el);
+      const yid = btn.dataset.yid || '';
+      const nextClosed = btn.dataset.closed !== '1';
+      await store.setShortCourseYearClosed(yid, nextClosed);
+      showToast(
+        nextClosed
+          ? `🔒 Korte kurser ${yid} er markeret som afsluttet på Min hverdag`
+          : `🔓 Korte kurser ${yid} er genåbnet på Min hverdag`
+      );
+    });
+  });
+  container.querySelectorAll('.btn-export-shortyr-row').forEach((el) => {
+    el.addEventListener('click', async () => {
+      const btn = /** @type {HTMLElement} */ (el);
+      const yid = btn.dataset.yid || '';
+      if (!yid) return;
+      try {
+        const jsonStr = await store.exportSingleShortCourseYearJson(yid);
+        const blob = new Blob([jsonStr], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `vih-kortekurser-${yid.replace(/\//g, '-')}.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+        showToast(`⬇ Eksporterede Korte kurser ${yid} (.json)`);
+      } catch (err) {
+        showToast('Kunne ikke eksportere: ' + (err.message || 'fejl'));
+      }
+    });
+  });
+  container.querySelectorAll('.btn-del-shortyr-row').forEach((el) => {
+    el.addEventListener('click', async () => {
+      const btn = /** @type {HTMLElement} */ (el);
+      const yid = btn.dataset.yid || '';
+      if (!yid) return;
+      const ok = confirm(
+        `Vil du fjerne Korte kurser for "${yid}" fra oversigten?\n\n(En automatisk sikkerhedskopi gemmes under ♻️ Papirkurv, så du altid kan gendanne skoleåret med ét klik).`
+      );
+      if (!ok) return;
+      const deleted = await store.deleteShortCourseYear(yid);
+      if (deleted) showToast(`🗑 Fjernede Korte kurser ${yid} (kan gendannes fra Papirkurv)`);
     });
   });
 
@@ -617,8 +795,9 @@ function bindVersionsEvents(container, store, sem, c, previewData) {
       rerender();
     });
 
-    container.querySelector('#chk-imp-archive-teachers')?.addEventListener('change', (e) => {
-      pendingImportSession.archiveUnknownTeachers = e.target.checked;
+    container.querySelector('#chk-imp-create-unknown')?.addEventListener('change', (e) => {
+      const chk = /** @type {HTMLInputElement} */ (e.target);
+      pendingImportSession.createUnknownTeachers = chk.checked;
       rerender();
     });
 
@@ -642,18 +821,59 @@ function bindVersionsEvents(container, store, sem, c, previewData) {
     });
   }
 
-  // === SNAPSHOTS, KLONING & TOTAL-BACKUP ===
-  container.querySelector('#snap-form')?.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const fd = new FormData(e.target);
-    await store.createApprovedSnapshot(fdStr(fd, 'version').trim(), fdStr(fd, 'note').trim(), c);
-    showToast('🔒 Godkendt snapshot låst i separat arkiv!');
+  // === SNAPSHOTS (LANGE & KORTE KURSER), KLONING & TOTAL-BACKUP ===
+  container.querySelector('#snap-target-select')?.addEventListener('change', (e) => {
+    const sel = /** @type {HTMLSelectElement} */ (e.target);
+    selectedSnapshotPlanKey = sel.value;
+    rerender();
   });
 
-  container.querySelectorAll('.btn-download-snap').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      const snapId = btn.dataset.snapid;
-      const rec = await store.getApprovedSnapshotBlob(sem.id, snapId);
+  container.querySelector('#snap-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const formEl = /** @type {HTMLFormElement} */ (e.target);
+    const fd = new FormData(formEl);
+    const targetKey = fdStr(fd, 'snapTarget') || selectedSnapshotPlanKey || `long::${sem.id}`;
+    const [pKind, pId] = targetKey.split('::');
+    const verLbl = fdStr(fd, 'version').trim();
+    const noteTxt = fdStr(fd, 'note').trim();
+
+    if (pKind === 'short' && pId) {
+      const yrDoc = await store.ensureShortCourseYearLoaded(pId);
+      const ov = summarizeShortCourseYearOverview(
+        yrDoc,
+        store.state.teachers,
+        store.state.semesters,
+        store.getAnnualPlansMap()[pId] || null
+      );
+      await store.createApprovedShortCourseSnapshot(pId, verLbl, noteTxt, {
+        readyCount: ov.readyCount,
+        totalCourses: ov.totalCourses,
+        fastTeacherPct: ov.teacherBreakdown?.fastTeacherPct ?? 100,
+        hourlyTeacherPct: ov.teacherBreakdown?.hourlyTeacherPct ?? 0
+      });
+      showToast(`🔒 Låste godkendt snapshot for Korte kurser ${pId}!`);
+    } else {
+      const targetSemId = pId || sem.id;
+      if (targetSemId !== store.currentSemesterId) {
+        await store.setCurrentSemester(targetSemId);
+      }
+      const targetSem = store.getSemester();
+      const targetComp = calculateCompliance(targetSem, store.state.teachers);
+      await store.createApprovedSnapshot(verLbl, noteTxt, targetComp);
+      showToast(`🔒 Låste godkendt snapshot for ${targetSem.id}!`);
+    }
+  });
+
+  container.querySelectorAll('.btn-download-snap').forEach((el) => {
+    el.addEventListener('click', async () => {
+      const btn = /** @type {HTMLElement} */ (el);
+      const snapId = btn.dataset.snapid || '';
+      const pKind = btn.dataset.pkind || 'long';
+      const pId = btn.dataset.pid || sem.id;
+      const rec =
+        pKind === 'short'
+          ? await store.getApprovedShortCourseSnapshotBlob(pId, snapId)
+          : await store.getApprovedSnapshotBlob(pId, snapId);
       if (!rec) {
         showToast('Kunne ikke finde frosne snapshot-data for denne version.');
         return;
@@ -662,7 +882,7 @@ function bindVersionsEvents(container, store, sem, c, previewData) {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `snapshot-${sem.id}-${snapId}.json`;
+      a.download = `snapshot-${pId.replace(/\//g, '-')}-${snapId}.json`;
       a.click();
       URL.revokeObjectURL(url);
       showToast('⬇ Låst snapshot downloadet');

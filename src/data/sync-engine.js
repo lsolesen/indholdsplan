@@ -964,7 +964,16 @@ export function mergeShortCourseYearGranular(remoteYr, localYr) {
   out.deletedIds = deletedIds;
   out._isStub = false;
 
-  out.departments = [...new Set([...(remoteYr.departments || []), ...(localYr.departments || [])])];
+  const rDeptTs = remoteYr.departmentsUpdatedAt || '';
+  const lDeptTs = localYr.departmentsUpdatedAt || '';
+  if (rDeptTs || lDeptTs) {
+    out.departments = structuredCloneSafe(
+      lDeptTs >= rDeptTs ? localYr.departments || [] : remoteYr.departments || []
+    );
+    out.departmentsUpdatedAt = lDeptTs >= rDeptTs ? lDeptTs : rDeptTs;
+  } else {
+    out.departments = [...new Set([...(remoteYr.departments || []), ...(localYr.departments || [])])];
+  }
 
   const rDocTimes = remoteYr.yearDocsTimestamps || {};
   const lDocTimes = localYr.yearDocsTimestamps || {};

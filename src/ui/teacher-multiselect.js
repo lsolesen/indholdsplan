@@ -5,6 +5,7 @@
  * - Udsender standard `change`-events + skjulte form-inputs, så `FormData.getAll(name)` altid bevarer valgte lærere.
  */
 
+import { buildTeacherLookup } from '../domain/ubak-engine.js';
 import { escapeHtml } from './utils.js';
 
 let globalTmsDocClickBound = false;
@@ -27,21 +28,14 @@ function ensureGlobalOutsideClickGuard() {
 }
 
 function normalizeSelectedTokens(rawIds, teachersList) {
-  const byLowId = new Map();
-  const byUpInit = new Map();
-  for (const t of teachersList || []) {
-    if (!t || !t.id) continue;
-    byLowId.set(String(t.id).toLowerCase().trim(), String(t.id));
-    if (t.initials) byUpInit.set(String(t.initials).toUpperCase().trim(), String(t.id));
-  }
-
+  const lookup = buildTeacherLookup(teachersList);
   const out = [];
   const seen = new Set();
   for (const raw of rawIds || []) {
     const tok = String(raw || '').trim();
     if (!tok) continue;
-    const resolved = byLowId.get(tok.toLowerCase()) || byUpInit.get(tok.toUpperCase()) || tok;
-    if (!seen.has(resolved)) {
+    const resolved = lookup.resolveId(tok);
+    if (resolved && !seen.has(resolved)) {
       seen.add(resolved);
       out.push(resolved);
     }
@@ -61,9 +55,10 @@ function rankTeachersForDropdown(pool, selectedSet, rawQuery) {
     return [...selectedItems, ...activeUnselected];
   }
 
-  const exactInit = [];
-  const prefixInitOrName = [];
-  const substringMatch = [];
+  const activeExact = [];
+  const activePrefix = [];
+  const activeSub = [];
+  const archivedMatches = [];
 
   for (const t of pool) {
     const initLow = String(t.initials || '').toLowerCase();
@@ -71,14 +66,17 @@ function rankTeachersForDropdown(pool, selectedSet, rawQuery) {
     const idLow = String(t.id || '').toLowerCase();
 
     if (initLow === q) {
-      exactInit.push(t);
+      if (t.archived) archivedMatches.push(t);
+      else activeExact.push(t);
     } else if (initLow.startsWith(q) || nameLow.startsWith(q)) {
-      prefixInitOrName.push(t);
+      if (t.archived) archivedMatches.push(t);
+      else activePrefix.push(t);
     } else if (nameLow.includes(q) || initLow.includes(q) || idLow.includes(q)) {
-      substringMatch.push(t);
+      if (t.archived) archivedMatches.push(t);
+      else activeSub.push(t);
     }
   }
-  return [...exactInit, ...prefixInitOrName, ...substringMatch];
+  return [...activeExact, ...activePrefix, ...activeSub, ...archivedMatches];
 }
 
 /**
@@ -103,7 +101,10 @@ export function renderTeacherMultiSelectHtml({
 }) {
   const cleanSelected = normalizeSelectedTokens(selectedIds, teachers);
   const pool = (teachers || []).filter(
-    (t) => t && (!String(t.role || '').startsWith('calendar_') || cleanSelected.includes(String(t.id)))
+    (t) =>
+      t &&
+      !t.mergedInto &&
+      (!String(t.role || '').startsWith('calendar_') || cleanSelected.includes(String(t.id)))
   );
   const tMap = new Map((teachers || []).map((t) => [String(t.id), t]));
   const poolJson = JSON.stringify(
