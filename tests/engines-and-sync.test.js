@@ -98,6 +98,10 @@ import {
   pruneCourseRevisions,
   stampTombstone
 } from '../src/domain/revision-utils.js';
+import {
+  parseScheduleAppJsonToTemplates,
+  suggestScheduleAppImportName
+} from '../src/domain/schedule-app-import.js';
 import { createUniqueScheduleBlockId, healScheduleBlocksArray } from '../src/domain/schedule-block-id.js';
 import {
   computeDayBlocksSideBySideLayout,
@@ -3331,5 +3335,56 @@ describe('28. Tværgående Min Hverdag Statusmotor, Tidsvægtning, Rykkerliste &
     expect(getCalendarTrackItems(calDays['2026-09-04'], 'vih').map((x) => x.title)).toEqual([
       'Restitutionsweekend'
     ]);
+  });
+
+  it('parser gamle Skema-JSON-filer til nye grundskemaer med unikt navn, fagfarver og 0 overskrivning af uger', () => {
+    const existing = ['Grundskema Standard', 'Grundskema Standard (Importeret)'];
+    const legacyJson = {
+      name: 'Grundskema Standard',
+      schedule: [
+        { id: 'dup-id', day: 'Mandag', title: 'Morgensamling', start: '08:00', end: '08:30' },
+        { id: 'dup-id', day: 'tir', title: 'Kompetencefag', start: '09:00', end: '11:30' },
+        { id: 'dup-id', day: 'ons', title: 'Frokost', start: '12:00', end: '12:45' }
+      ],
+      weeks: [{ week: 2, title: 'Gammel ugetitel' }]
+    };
+
+    expect(suggestScheduleAppImportName(legacyJson, existing, 'foraar-p2.json')).toBe(
+      'Grundskema Standard (Importeret 2)'
+    );
+    expect(
+      suggestScheduleAppImportName(
+        { name: 'Skema', schedule: legacyJson.schedule },
+        existing,
+        'foraar_p2.json'
+      )
+    ).toBe('foraar p2');
+
+    const parsed = parseScheduleAppJsonToTemplates(legacyJson, {
+      existingTemplateNames: existing,
+      fileName: 'foraar-p2.json',
+      nowIso: '2026-12-28T10:00:00.000Z'
+    });
+
+    expect(parsed.ignoredWeeksCount).toBe(1);
+    expect(parsed.templates).toHaveLength(1);
+    expect(parsed.templates[0].name).toBe('Grundskema Standard (Importeret 2)');
+    expect(parsed.templates[0].schedule).toHaveLength(3);
+    expect(new Set(parsed.templates[0].schedule.map((b) => b.id)).size).toBe(3);
+    expect(parsed.templates[0].schedule[0]).toMatchObject({
+      day: 'man',
+      type: 'undervisning',
+      ubakPct: 100
+    });
+    expect(parsed.templates[0].schedule[1]).toMatchObject({
+      day: 'tir',
+      type: 'undervisning',
+      ubakPct: 40
+    });
+    expect(parsed.templates[0].schedule[2]).toMatchObject({
+      day: 'ons',
+      type: 'pause',
+      ubakPct: 0
+    });
   });
 });

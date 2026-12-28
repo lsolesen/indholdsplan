@@ -21,6 +21,7 @@ import {
   snapshotsAreEqual,
   stampTombstone
 } from '../domain/revision-utils.js';
+import { parseScheduleAppJsonToTemplates } from '../domain/schedule-app-import.js';
 import { computeContrastTextColor, DISRUPTION_PALETTE } from '../domain/schedule-palette.js';
 import {
   buildSingleSemesterExportPackage,
@@ -3173,115 +3174,33 @@ class IndholdsplanStore {
     this._notify('local');
   }
 
-  async importFromScheduleAppJson(jsonObj) {
+  async importFromScheduleAppJson(jsonObj, options = {}) {
     const sem = this.getSemester();
-    const msgs = [];
-    if (Array.isArray(jsonObj.schedule)) {
-      const enriched = jsonObj.schedule.map((b) => {
-        const t = (b.title || '').toLowerCase();
-        let color = '#64748b',
-          textColor = '#ffffff',
-          type = 'samvaer',
-          ubakPct = 50;
-        if (t.includes('idræt 1')) {
-          color = '#38bdf8';
-          textColor = '#0f172a';
-          type = 'undervisning';
-          ubakPct = 20;
-        } else if (t.includes('idræt 2')) {
-          color = '#2563eb';
-          textColor = '#ffffff';
-          type = 'undervisning';
-          ubakPct = 20;
-        } else if (t.includes('kompetence')) {
-          color = '#22c55e';
-          textColor = '#ffffff';
-          type = 'undervisning';
-          ubakPct = 40;
-        } else if (t.includes('inspiration')) {
-          color = '#eab308';
-          textColor = '#0f172a';
-          type = 'undervisning';
-          ubakPct = 50;
-        } else if (t.includes('dgl')) {
-          color = '#f97316';
-          textColor = '#ffffff';
-          type = 'undervisning';
-          ubakPct = 100;
-        } else if (t.includes('morgensamling')) {
-          color = '#c084fc';
-          textColor = '#ffffff';
-          type = 'undervisning';
-          ubakPct = 100;
-        } else if (t.includes('fællessang')) {
-          color = '#e879f9';
-          textColor = '#ffffff';
-          type = 'undervisning';
-          ubakPct = 60;
-        } else if (t.includes('connected')) {
-          color = '#a855f7';
-          textColor = '#ffffff';
-          type = 'undervisning';
-          ubakPct = 100;
-        } else if (t.includes('rytme') || t.includes('fælles fredag')) {
-          color = '#ec4899';
-          textColor = '#ffffff';
-          type = 'undervisning';
-          ubakPct = 60;
-        } else if (t.includes('højskoleaften')) {
-          color = '#7c3aed';
-          textColor = '#ffffff';
-          type = 'undervisning';
-          ubakPct = 90;
-        } else if (t.includes('fællesmøde')) {
-          color = '#ef4444';
-          textColor = '#ffffff';
-          type = 'undervisning';
-          ubakPct = 100;
-        } else if (t.includes('teammøde')) {
-          color = '#0d9488';
-          textColor = '#ffffff';
-          type = 'samvaer';
-          ubakPct = 100;
-        } else if (t.includes('morgenmad') || t.includes('frokost') || t.includes('aftensmad')) {
-          color = '#e2e8f0';
-          textColor = '#334155';
-          type = 'pause';
-          ubakPct = 0;
-        }
-        return {
-          id: b.id || `imp-${Math.random().toString(36).slice(2, 7)}`,
-          day: b.day,
-          title: b.title,
-          start: b.start,
-          end: b.end,
-          color: b.color || color,
-          textColor: b.textColor || textColor,
-          type: b.type || type,
-          ubakPct: b.ubakPct ?? ubakPct,
-          note: b.note || ''
-        };
-      });
-      await this.saveBaseSchedule(enriched);
-      msgs.push(`Importerede visuelt grundskema "${jsonObj.name || 'Skema'}" (${enriched.length} blokke)`);
+    const tpls = this.ensureScheduleTemplates(sem);
+    const parsed = parseScheduleAppJsonToTemplates(jsonObj, {
+      existingTemplateNames: tpls.map((t) => t.name || ''),
+      preferredName: options.preferredName || '',
+      fileName: options.fileName || ''
+    });
+    if (parsed.templates.length === 0) {
+      return {
+        ok: false,
+        createdTemplates: [],
+        activeTemplateId: null,
+        message: parsed.message
+      };
     }
-    if (Array.isArray(jsonObj.weeks)) {
-      let count = 0;
-      for (const w of jsonObj.weeks) {
-        const wkNum = Number(w.week || w.weekNumber);
-        const existing = (sem.weeks || []).find((x) => x.week === wkNum);
-        if (existing) {
-          if (w.title || w.label) existing.title = w.title || w.label;
-          if (w.notes || w.disruption) existing.notes = w.notes || w.disruption;
-          count++;
-        }
-      }
-      msgs.push(`Opdaterede ${count} uger fra kalenderfil`);
-    }
+    tpls.push(...parsed.templates);
+    sem.metaUpdatedAt = new Date().toISOString();
     this._persistLocal();
     this._markSaved();
     this._notify();
-    return msgs.join(' · ') || 'Filen indeholdt ingen kendte skema- eller ugefelter.';
+    return {
+      ok: true,
+      createdTemplates: parsed.templates,
+      activeTemplateId: parsed.templates[0].id,
+      message: parsed.message
+    };
   }
 
   _markSaved() {
@@ -3313,11 +3232,13 @@ class IndholdsplanStore {
     const tpls = this.ensureScheduleTemplates(sem);
     const tpl = tpls.find((t) => t.id === tplId);
     if (!tpl) return;
+    const nowIso = new Date().toISOString();
     if (newSchedule) tpl.schedule = newSchedule;
     if (newName) tpl.name = newName;
+    tpl.updatedAt = nowIso;
     if (tplId === tpls[0].id && newSchedule) {
       sem.baseSchedule = newSchedule;
-      sem.baseScheduleUpdatedAt = new Date().toISOString();
+      sem.baseScheduleUpdatedAt = nowIso;
       const derived = deriveSlotsFromBaseSchedule(newSchedule);
       for (const k of Object.keys(derived)) {
         if (derived[k].length > 0) sem.scheduleSlots[k] = derived[k];
@@ -3336,6 +3257,7 @@ class IndholdsplanStore {
       id: `tpl-${Date.now()}`,
       name,
       notes: `Klonet fra ${src.name}`,
+      updatedAt: new Date().toISOString(),
       schedule: JSON.parse(JSON.stringify(src.schedule || []))
     };
     tpls.push(created);
@@ -3343,6 +3265,38 @@ class IndholdsplanStore {
     this._markSaved();
     this._notify();
     return created;
+  }
+
+  async deleteScheduleTemplate(tplId) {
+    const sem = this.getSemester();
+    const tpls = this.ensureScheduleTemplates(sem);
+    if (tpls.length <= 1 || !tplId || tplId === tpls[0].id) return null;
+    const target = tpls.find((t) => t.id === tplId);
+    if (!target) return null;
+
+    const affectedWeeks = (sem.weeks || []).filter((w) => w.scheduleTemplateId === tplId).map((w) => w.week);
+
+    const trash = recordTrashItem(sem, {
+      kind: 'schedule_template',
+      title: target.name,
+      subtitle: `${(target.schedule || []).length} skemabrikker`,
+      payload: { template: structuredCloneSafe(target), affectedWeeks },
+      userMeta: this._getUserMeta()
+    });
+    stampTombstone(sem, tplId);
+    sem.scheduleTemplates = tpls.filter((t) => t.id !== tplId);
+    const fallbackTplId = sem.scheduleTemplates[0].id;
+    for (const w of sem.weeks || []) {
+      if (w.scheduleTemplateId === tplId) {
+        w.scheduleTemplateId = fallbackTplId;
+      }
+    }
+    this._recalcAllNormalWeeksStats(sem);
+    sem.metaUpdatedAt = new Date().toISOString();
+    this._persistLocal();
+    this._markSaved();
+    this._notify();
+    return trash;
   }
 
   async assignTemplateToWeekRange(fromWeek, toWeek, tplId) {

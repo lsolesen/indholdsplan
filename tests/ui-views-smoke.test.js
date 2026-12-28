@@ -158,12 +158,14 @@ describe('UI Smoke & Integration Suite: Alle menupunkter, underfaner, modaler, p
     expect(root.innerHTML).toContain('Team');
   });
 
-  it('renderer Oversigt over forløb (overview-flow.js) på både Normaluge, Specialuge (La Santa), Halvår, Fridage & Grundskemaer', () => {
+  it('renderer Oversigt over forløb (overview-flow.js) på både Normaluge, Specialuge (La Santa), Halvår, Fridage & Grundskemaer (inkl. sikker Skema-JSON import)', async () => {
     const root = createTestContainer();
 
     ui.selectOverviewWeekInView(2);
     ui.renderOverviewFlow(root, store, () => {});
     expect(root.innerHTML).toContain('Oversigt over forløb');
+    expect(root.querySelector('#btn-ov-goto-compliance')).toBeNull();
+    expect(root.querySelector('#inp-import-schedule')).toBeNull();
 
     ui.selectOverviewWeekInView(9);
     ui.renderOverviewFlow(root, store, () => {});
@@ -179,12 +181,60 @@ describe('UI Smoke & Integration Suite: Alle menupunkter, underfaner, modaler, p
     expect(filteredMods.map((m) => m.id)).toEqual(['m1', 'm2', 'm3']);
     expect(renderModulePlanFilterPillsHtml(filteredMods, 'test-mpf')).toContain('Undervisning');
 
-    for (const sub of ['halfyear', 'daytypes', 'templates']) {
+    for (const sub of ['halfyear', 'daytypes']) {
       ui.setOverviewSubTab(sub);
       ui.renderOverviewFlow(root, store, () => {});
       expect(root.innerHTML.length).toBeGreaterThan(200);
+      expect(root.querySelector('#inp-import-schedule')).toBeNull();
     }
+
+    ui.setOverviewSubTab('templates');
+    ui.renderOverviewFlow(root, store, () => {});
+    expect(root.querySelector('#inp-import-schedule')).not.toBeNull();
+
+    // Verificér at Skema-JSON-import opretter et NYT grundskema uden at overskrive baseSchedule, eksisterende skemaer eller uger
+    const sem = store.getSemester();
+    const beforeBaseJson = JSON.stringify(sem.baseSchedule);
+    const beforeFirstTplJson = JSON.stringify(store.ensureScheduleTemplates(sem)[0]);
+    const wk2 = sem.weeks.find((w) => w.week === 2);
+    const beforeWk2Title = wk2.title;
+    const beforeWk2Notes = wk2.notes;
+    const beforeTplCount = sem.scheduleTemplates.length;
+
+    const importRes = await store.importFromScheduleAppJson(
+      {
+        name: 'Grundskema Standard',
+        schedule: [
+          { day: 'Mandag', title: 'Idræt 1', start: '08:45', end: '10:15' },
+          { day: 'tir', title: 'Frokost', start: '12:00', end: '12:45' }
+        ],
+        weeks: [{ week: 2, title: 'MÅ ALDRIG OVERSKRIVE', notes: 'MÅ IKKE RØRE NOTER' }]
+      },
+      { fileName: 'gammelt-skema-p2.json' }
+    );
+
+    expect(importRes.ok).toBe(true);
+    expect(sem.scheduleTemplates.length).toBe(beforeTplCount + 1);
+    expect(importRes.createdTemplates[0].name).toBe('Grundskema Standard (Importeret)');
+    expect(importRes.createdTemplates[0].schedule.length).toBe(2);
+    expect(importRes.createdTemplates[0].schedule[0].day).toBe('man');
+    expect(importRes.createdTemplates[0].schedule[0].ubakPct).toBe(20);
+    expect(JSON.stringify(sem.baseSchedule)).toBe(beforeBaseJson);
+    expect(JSON.stringify(sem.scheduleTemplates[0])).toBe(beforeFirstTplJson);
+    expect(wk2.title).toBe(beforeWk2Title);
+    expect(wk2.notes).toBe(beforeWk2Notes);
+
+    // Slet det ekstra importerede grundskema, verificér Papirkurv-gendannelse, og ryd op
+    const trash = await store.deleteScheduleTemplate(importRes.activeTemplateId);
+    expect(trash).toBeTruthy();
+    expect(sem.scheduleTemplates.length).toBe(beforeTplCount);
+    await store.restoreTrashItem(trash.id);
+    expect(sem.scheduleTemplates.length).toBe(beforeTplCount + 1);
+    const cleanupTrash = await store.deleteScheduleTemplate(importRes.activeTemplateId);
+    sem.trashBin = (sem.trashBin || []).filter((t) => t.id !== cleanupTrash?.id);
+
     ui.setOverviewSubTab('weeks');
+    await new Promise((r) => setTimeout(r, 20));
   });
 
   it('renderer Fag & Lektionsplaner (alle 6 faggruppe-faner + enkeltfags-editor + QR-delingsmodal)', async () => {

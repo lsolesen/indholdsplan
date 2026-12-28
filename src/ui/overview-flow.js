@@ -15,6 +15,7 @@ import {
 import { CALENDAR_CATEGORIES } from '../domain/calendar-meta.js';
 import { normalizeCalendarStatus } from '../domain/calendar-status.js';
 import { FAGGRUPPER } from '../domain/faggrupper.js';
+import { suggestScheduleAppImportName } from '../domain/schedule-app-import.js';
 import { getSpecialWeeksCoveringIsoRange } from '../domain/special-week-coverage.js';
 import { summarizeSubTracksHoursAndUbak } from '../domain/special-week-tracks.js';
 import { renderHalfYearCalendar } from './halfyear-calendar.js';
@@ -80,16 +81,6 @@ export function renderOverviewFlow(container, store, _navigateToCourse) {
       </div>
       <div class="head-actions">
         ${renderLivePresenceHostHtml({ semId: sem.id, view: 'overview' })}
-        ${
-          store.isAdmin()
-            ? `
-          <label class="btn btn-outline btn-sm" style="margin:0;cursor:pointer;flex-direction:row;">
-            📥 Importér Skema-JSON
-            <input type="file" id="inp-import-schedule" accept=".json" style="display:none;" />
-          </label>
-        `
-            : ''
-        }
       </div>
     </div>
 
@@ -116,18 +107,6 @@ export function renderOverviewFlow(container, store, _navigateToCourse) {
         new CustomEvent('vih:navigate', { detail: { view: 'overview', sub: flowSubTab } })
       );
     });
-  });
-
-  container.querySelector('#inp-import-schedule')?.addEventListener('change', async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    try {
-      const json = JSON.parse(await file.text());
-      const msg = await store.importFromScheduleAppJson(json);
-      showToast(msg);
-    } catch {
-      showToast('Kunne ikke læse JSON-filen.');
-    }
   });
 
   const body = container.querySelector('#flow-sub-body');
@@ -1531,13 +1510,23 @@ function renderTemplatesView(body, store, sem, templates) {
       <div class="section-head">
         <div>
           <h2>Grundskemaer & Periode-tilknytning</h2>
-          <p class="muted small">Vælg eller opret et grundskema og klik på en periode herunder for at tilknytte det til de uger.</p>
+          <p class="muted small">Vælg, opret eller importér et grundskema og klik på en periode herunder for at tilknytte det til de uger. Import fra den gamle skema-app opretter altid et nyt grundskema uden at overskrive eksisterende skemaer eller uger.</p>
         </div>
         <div class="head-actions">
           <select id="sel-active-tpl">
             ${templates.map((t) => `<option value="${escapeHtml(t.id)}" ${t.id === activeTpl.id ? 'selected' : ''}>${escapeHtml(t.name)}</option>`).join('')}
           </select>
-          <button class="btn btn-primary btn-sm" id="btn-new-tpl">+ Opret ekstra grundskema</button>
+          <button type="button" class="btn btn-outline btn-sm" id="btn-rename-tpl" title="Omdøb det valgte grundskema">✏️ Omdøb</button>
+          ${
+            templates.length > 1 && activeTpl.id !== templates[0].id
+              ? `<button type="button" class="btn btn-danger-outline btn-sm" id="btn-delete-tpl" title="Fjern dette ekstra grundskema (kan gendannes fra Papirkurven)">🗑 Fjern</button>`
+              : ''
+          }
+          <button type="button" class="btn btn-primary btn-sm" id="btn-new-tpl">+ Opret ekstra grundskema</button>
+          <label class="btn btn-outline btn-sm" style="margin:0;cursor:pointer;flex-direction:row;" title="Opretter et nyt grundskema fra en Skema-JSON-fil uden at overskrive eksisterende skemaer eller uger">
+            📥 Importér Skema-JSON
+            <input type="file" id="inp-import-schedule" accept=".json,application/json" style="display:none;" />
+          </label>
         </div>
       </div>
 
@@ -1614,6 +1603,64 @@ function renderTemplatesView(body, store, sem, templates) {
     const created = await store.createScheduleTemplate(name.trim(), activeTpl.id);
     selectedTplId = created.id;
     showToast(`Oprettede "${created.name}"`);
+  });
+
+  body.querySelector('#btn-rename-tpl')?.addEventListener('click', async () => {
+    const nextName = prompt('Nyt navn på grundskemaet:', activeTpl.name);
+    if (!nextName || !nextName.trim() || nextName.trim() === activeTpl.name) return;
+    await store.saveScheduleTemplate(activeTpl.id, null, nextName.trim());
+    showToast(`Omdøbte grundskema til "${nextName.trim()}"`);
+  });
+
+  body.querySelector('#btn-delete-tpl')?.addEventListener('click', async () => {
+    if (
+      !confirm(
+        `Vil du fjerne det ekstra grundskema "${activeTpl.name}"?\n\n(Eventuelle uger på dette skema skifter tilbage til "${templates[0].name}", og skemaet kan gendannes fra Papirkurven).`
+      )
+    ) {
+      return;
+    }
+    const deletedName = activeTpl.name;
+    selectedTplId = templates[0].id;
+    const trash = await store.deleteScheduleTemplate(activeTpl.id);
+    showUndoToast(
+      `🗑 Fjernede grundskemaet "${deletedName}"`,
+      trash ? () => store.restoreTrashItem(trash.id) : null
+    );
+  });
+
+  body.querySelector('#inp-import-schedule')?.addEventListener('change', async (e) => {
+    const inp = /** @type {HTMLInputElement} */ (e.target);
+    const file = inp.files?.[0];
+    if (!file) return;
+    try {
+      const json = JSON.parse(await file.text());
+      const suggested = suggestScheduleAppImportName(
+        json,
+        templates.map((t) => t.name || ''),
+        file.name
+      );
+      const chosenName = prompt(
+        'Navn på det nye importerede grundskema (eksisterende grundskemaer og uger overskrives ikke):',
+        suggested
+      );
+      if (chosenName === null) {
+        inp.value = '';
+        return;
+      }
+      const res = await store.importFromScheduleAppJson(json, {
+        preferredName: chosenName.trim() || suggested,
+        fileName: file.name
+      });
+      if (res.ok && res.activeTemplateId) {
+        selectedTplId = res.activeTemplateId;
+      }
+      showToast(res.message);
+    } catch {
+      showToast('Kunne ikke læse JSON-filen.');
+    } finally {
+      inp.value = '';
+    }
   });
 
   body.querySelectorAll('.btn-assign-range').forEach((btn) => {

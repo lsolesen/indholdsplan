@@ -237,6 +237,21 @@ export const trashAndSharesStoreSlice = {
       } else if (p.scopeKind === 'template' && p.tplId) {
         await this.saveScheduleTemplate(p.tplId, structuredCloneSafe(p.previousSchedule));
       }
+    } else if (entry.kind === 'schedule_template' && sem && p.template?.id) {
+      clearTombstoneForRestore(sem, p.template.id);
+      const tpls = this.ensureScheduleTemplates(sem);
+      if (!tpls.some((t) => t.id === p.template.id)) {
+        tpls.push({ ...structuredCloneSafe(p.template), updatedAt: nowIso });
+      }
+      if (Array.isArray(p.affectedWeeks) && p.affectedWeeks.length > 0) {
+        const affectedSet = new Set(p.affectedWeeks.map(Number));
+        for (const w of sem.weeks || []) {
+          if (affectedSet.has(w.week) && w.kind === 'normal') {
+            w.scheduleTemplateId = p.template.id;
+          }
+        }
+        this._recalcAllNormalWeeksStats(sem);
+      }
     } else if (entry.kind === 'period' && sem && p.id) {
       clearTombstoneForRestore(sem, p.id);
       if (!(sem.periods || []).some((x) => x.id === p.id)) {
