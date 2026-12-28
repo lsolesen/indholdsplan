@@ -10,7 +10,7 @@ import { analyzeOfferingSchedule, isLessonEffectivelyCancelled } from '../domain
 import { FAGGRUPPER } from '../domain/faggrupper.js';
 import { buildTeacherLookup, getEffectiveUbakPct, teacherTokensMatchUser } from '../domain/ubak-engine.js';
 import { bindRichEditors, createRichEditorHtml } from './rich-editor.js';
-import { escapeHtml, showToast, teacherNames } from './utils.js';
+import { escapeHtml, showToast } from './utils.js';
 
 const FAGGRUPPE_TABS = [
   { key: 'all', label: '📚 Alle fag', groups: null },
@@ -24,7 +24,7 @@ const FAGGRUPPE_TABS = [
 const COURSE_VIEW_META = {
   idraet: {
     title: '⛳ Idrætsfag — Idræt 1 & Idræt 2',
-    sub: 'Idræt 1 (Blok 1) og Idræt 2 (Blok 2) i P1, P2 og P3.',
+    sub: 'Idræt 1 og Idræt 2 fordelt på semesterets perioder.',
     groups: ['idraet_b1', 'idraet_b2'],
     defaultGroup: 'idraet_b1',
     defaultPeriod: 'P1'
@@ -69,6 +69,45 @@ const COURSE_VIEW_META = {
 /** @type {Map<string, { sig: string, effUbak: number, activeCount: number, filledCount: number, cancCount: number }>} */
 const rowMetricsMemo = new Map();
 let searchDebounceTimer = null;
+
+const STAR_ICON_SVG =
+  '<svg class="mine-star-ico" viewBox="0 0 24 24" width="15" height="15" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>';
+
+function renderCompactTeacherInitials(emails, teacherLookup) {
+  if (!Array.isArray(emails) || emails.length === 0) {
+    return '<span class="muted">—</span>';
+  }
+  const seen = new Set();
+  const chips = [];
+  for (const raw of emails) {
+    const key = String(raw || '').trim();
+    if (!key) continue;
+    const t = teacherLookup.resolve(key);
+    const dedupKey = t ? String(t.id) : key.toLowerCase();
+    if (seen.has(dedupKey)) continue;
+    seen.add(dedupKey);
+    if (t) {
+      const init = t.initials || t.name.slice(0, 2).toUpperCase();
+      chips.push(
+        `<span class="chip course-init-chip" title="${escapeHtml(t.name)} (${escapeHtml(init)})">${escapeHtml(init)}</span>`
+      );
+    } else {
+      const shortTok = key.includes('@') ? key.split('@')[0].slice(0, 4).toUpperCase() : key;
+      chips.push(
+        `<span class="chip course-init-chip" title="${escapeHtml(key)}">${escapeHtml(shortTok)}</span>`
+      );
+    }
+  }
+  return chips.join(' ');
+}
+
+function renderNonDefaultLanguageBadge(langRaw) {
+  const clean = String(langRaw || '').trim();
+  if (!clean) return ' <span class="badge badge-warn">Sprog mangler</span>';
+  const low = clean.toLowerCase();
+  if (low === 'da' || low === 'dansk' || low === 'danish') return '';
+  return ` <span class="chip" style="margin:0;font-size:.7rem;padding:1px 6px;">${escapeHtml(clean)}</span>`;
+}
 
 function getMemoizedCourseRowMetrics(sem, offering, pObj, isLessonSlotEmpty) {
   const sig = `${sem.id}::${sem.metaUpdatedAt || ''}::${sem.baseScheduleUpdatedAt || ''}::${offering.updatedAt || ''}::${offering.lessonsUpdatedAt || ''}::${(offering.lessons || []).length}`;
@@ -239,8 +278,8 @@ export function renderCourseOverviewList({
         ? `
       <div style="display:flex;gap:.4rem;margin:-.4rem 0 .85rem;flex-wrap:wrap;">
         <button type="button" class="chip chip-btn idraet-tab-btn ${filterState.subBlock === 'all' ? 'is-active-preset' : ''}" data-sb="all">Idræt 1 &amp; 2 samlet</button>
-        <button type="button" class="chip chip-btn idraet-tab-btn ${filterState.subBlock === 'idraet_b1' ? 'is-active-preset' : ''}" data-sb="idraet_b1">Kun Idræt 1 (Blok 1)</button>
-        <button type="button" class="chip chip-btn idraet-tab-btn ${filterState.subBlock === 'idraet_b2' ? 'is-active-preset' : ''}" data-sb="idraet_b2">Kun Idræt 2 (Blok 2)</button>
+        <button type="button" class="chip chip-btn idraet-tab-btn ${filterState.subBlock === 'idraet_b1' ? 'is-active-preset' : ''}" data-sb="idraet_b1">Kun Idræt 1</button>
+        <button type="button" class="chip chip-btn idraet-tab-btn ${filterState.subBlock === 'idraet_b2' ? 'is-active-preset' : ''}" data-sb="idraet_b2">Kun Idræt 2</button>
       </div>
     `
         : ''
@@ -284,8 +323,13 @@ export function renderCourseOverviewList({
 
     <div class="card filter-bar">
       <div class="filter-group">
-        <button class="btn btn-sm ${filterState.mineOnly ? 'btn-primary' : 'btn-outline'}" id="btn-toggle-mine" title="Skift mellem kun dine egne fag og alle skolens fag">
-          ${filterState.mineOnly ? '⭐ Kun mine fag' : '👥 Alle skolens fag'}
+        <button type="button"
+                class="mine-filter-btn ${filterState.mineOnly ? 'is-active' : ''}"
+                id="btn-toggle-mine"
+                aria-pressed="${filterState.mineOnly ? 'true' : 'false'}"
+                title="${filterState.mineOnly ? 'Viser kun dine egne fag — klik for at vise alle skolens fag' : 'Klik for kun at vise dine egne fag'}">
+          ${STAR_ICON_SVG}
+          <span>Kun mine fag</span>
         </button>
 
         ${
@@ -329,7 +373,7 @@ export function renderCourseOverviewList({
             : ''
         }
 
-        <table class="mobile-cards-table">
+        <table class="mobile-cards-table course-oneline-table">
           <thead>
             <tr>
               <th>Fag</th>
@@ -338,13 +382,12 @@ export function renderCourseOverviewList({
               <th>Timer</th>
               <th>UBAK</th>
               <th>Planlagte gange</th>
-              <th></th>
             </tr>
           </thead>
           <tbody>
             ${
               sec.items.length === 0
-                ? '<tr><td colspan="7" class="muted" style="text-align:center;padding:1.1rem;">Ingen fag matcher det valgte filter.</td></tr>'
+                ? `<tr><td colspan="${activeTabKey === 'all' ? 7 : 5}" class="muted" style="text-align:center;padding:1.1rem;">Ingen fag matcher det valgte filter.</td></tr>`
                 : sec.items
                     .map((o) => {
                       const grp = FAGGRUPPER[o.group] || { label: o.group, minUbak: 0, color: '#64748b' };
@@ -354,17 +397,17 @@ export function renderCourseOverviewList({
                         m.effUbak <
                         (activeTabKey !== 'all' ? (gMeta.minUbakPct ?? grp.minUbak) : grp.minUbak);
                       return `
-                <tr class="${o.archived ? 'row-archived' : ''} clickable-row" data-id="${escapeHtml(o.id)}">
-                  <td>
+                <tr class="${o.archived ? 'row-archived' : ''} clickable-row" data-id="${escapeHtml(o.id)}" title="Klik for at åbne ${escapeHtml(o.title)}">
+                  <td class="co-col-title">
                     <strong>${escapeHtml(o.title)}</strong>
-                    ${o.archived ? '<span class="badge badge-warn">Arkiveret</span>' : ''}
-                    <div class="small muted">${escapeHtml(o.language || 'Sprog mangler!')}</div>
+                    ${o.archived ? ' <span class="badge badge-warn">Arkiveret</span>' : ''}
+                    ${renderNonDefaultLanguageBadge(o.language)}
                   </td>
-                  ${activeTabKey === 'all' ? `<td data-col="group"><span class="dot" style="background:${grp.color}"></span>${escapeHtml(grp.label)}</td><td data-col="period">${escapeHtml(o.periodId)}</td>` : ''}
-                  <td data-col="teachers">${teacherNames(o.teachers, store.state.teachers)}</td>
-                  <td data-col="hours">${o.plannedHours} t.</td>
-                  <td data-col="ubak"><span class="badge ${underMin ? 'badge-bad' : 'badge-ok'}">${m.effUbak}% UBAK</span></td>
-                  <td data-col="progress">
+                  ${activeTabKey === 'all' ? `<td data-col="group" class="co-nowrap"><span class="dot" style="background:${grp.color}"></span>${escapeHtml(grp.label)}</td><td data-col="period" class="co-nowrap">${escapeHtml(o.periodId)}</td>` : ''}
+                  <td data-col="teachers" class="co-nowrap">${renderCompactTeacherInitials(o.teachers, teacherLookup)}</td>
+                  <td data-col="hours" class="co-nowrap">${o.plannedHours} t.</td>
+                  <td data-col="ubak" class="co-nowrap"><span class="badge ${underMin ? 'badge-bad' : 'badge-ok'}">${m.effUbak}% UBAK</span></td>
+                  <td data-col="progress" class="co-nowrap">
                     ${
                       m.activeCount > 0
                         ? `<span class="badge ${m.filledCount === m.activeCount ? 'badge-ok' : 'badge-info'}">${m.filledCount}/${m.activeCount} med emne</span>`
@@ -372,7 +415,6 @@ export function renderCourseOverviewList({
                     }
                     ${m.cancCount > 0 ? `<span class="badge badge-bad" style="margin-left:3px;">${m.cancCount} aflyst</span>` : ''}
                   </td>
-                  <td data-col="action"><button class="btn btn-sm btn-outline btn-open-course" data-id="${escapeHtml(o.id)}">Åbn</button></td>
                 </tr>
               `;
                     })
@@ -450,7 +492,7 @@ export function renderCourseOverviewList({
     onRerenderList();
   });
 
-  container.querySelectorAll('.btn-open-course, .clickable-row').forEach((el) => {
+  container.querySelectorAll('.clickable-row').forEach((el) => {
     el.addEventListener('click', (e) => {
       e.stopPropagation();
       window.dispatchEvent(

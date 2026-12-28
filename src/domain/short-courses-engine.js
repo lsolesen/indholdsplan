@@ -1,12 +1,11 @@
 /**
  * Ren domænemotor for Korte Højskolekurser (`src/domain/short-courses-engine.js`).
  *
- * Implementerer lov- og tilskudsreglerne for korte kurser (Højskoleloven § 1, § 12–15 & Tilskudsbekendtgørelsen § 12 & § 17):
+ * Korte kurser hører direkte under det enkelte skoleårs Årsplan (uden ekstra sæson-mellemlag):
+ * - Automatisk synkronisering af korte kurser fra Skolens Årsplan (`annualPlans[yearId]`).
  * - Standard-indholdsplan på skoleårsniveau (`yearDocs`) med valgfri overstyring på det enkelte kursus (`docOverrides`).
- * - Fælles ugeramme (`sharedWeekFrames`) for sideløbende kurser i samme kalenderuge + kursets eget `🌐 Fællesskema` og `🔀 Spor` (fx Familiehøjskole Voksne/Børn).
- * - Eksakt Krydsskema-beregning på 3 dagsafsnit (Formiddag kl. 06–12, Eftermiddag kl. 12–18, Aften kl. 18–24) med krav om ≥ 90 min. (1,5 t.) netto-aktivitet pr. kryds, samt sammentælling af 2 halve ankomst-/afrejsedage til 1,0 hel dag.
- * - UBAK- og modulbeskrivelsestjek (inkl. worst-case spor og 14-timers regel ved > 28 UV-timer).
- * - Fastansatte højskolelærere vs. timelærere samt 10-punkts Ministerie-tjekliste.
+ * - 0, 1 eller flere navngivne Fællesrammer pr. kalenderuge (`sharedWeekFrames[weekKey].frames`), som hvert kursus i ugen kan klikke til/fra.
+ * - Eksakt Krydsskema-beregning, UBAK-tjek, ≥ 25 % fastansat-krav (inkl. eksterne timelærere) og automatisk tværgående Lærerskema pr. uge.
  */
 
 import {
@@ -23,7 +22,7 @@ import {
   buildEffectiveSubTrackSchedule,
   normalizeSpecialWeekSubTracks
 } from './special-week-tracks.js';
-import { calculateTeacherHoursBreakdown } from './ubak-engine.js';
+import { buildTeacherLookup, calculateTeacherHoursBreakdown, teacherTokensMatchUser } from './ubak-engine.js';
 
 export const SHORT_COURSE_DOC_SECTIONS = [
   {
@@ -79,23 +78,30 @@ function inferShortCourseIcon(title) {
   return '☀️';
 }
 
-/**
- * Udleder standard-afdeling (fx "Sommerkurser 2027") ud fra kursets startdato.
- * @param {string} startDate
- * @returns {string}
- */
-export function inferDepartmentFromStartDate(startDate) {
-  if (!startDate || startDate.length < 7) return 'Sommerkurser';
-  const yr = startDate.slice(0, 4);
-  const mo = Number(startDate.slice(5, 7));
-  if (mo >= 5 && mo <= 8) return `Sommerkurser ${yr}`;
-  if (mo >= 9 && mo <= 11) return `Efterårskurser ${yr}`;
-  return `Vinter- & Forårskurser ${yr}`;
+function computeFallbackWeekDates(yearId, weekNum) {
+  const wk = Math.max(1, Math.min(53, Number(weekNum) || 27));
+  const parts = String(yearId || '2026/2027').split('/');
+  const y1 = Number(parts[0]) || 2026;
+  const y2 = Number(parts[1]) || y1 + 1;
+  const targetYear = wk >= 31 ? y1 : y2;
+
+  const jan4 = new Date(Date.UTC(targetYear, 0, 4));
+  const jan4Dow = jan4.getUTCDay() || 7;
+  const week1Mon = new Date(jan4.getTime() - (jan4Dow - 1) * 86400000);
+  const targetMon = new Date(week1Mon.getTime() + (wk - 1) * 7 * 86400000);
+  const satStart = new Date(targetMon.getTime() - 2 * 86400000);
+  const friEnd = new Date(targetMon.getTime() + 4 * 86400000);
+
+  return {
+    startDate: satStart.toISOString().slice(0, 10),
+    endDate: friEnd.toISOString().slice(0, 10)
+  };
 }
 
 /**
  * Nøgle for fælles ugeramme mellem sideløbende korte kurser (fx `2027-U27`).
  * @param {string} startDate
+ * @param {string} [endDate]
  * @returns {string}
  */
 export function computeShortCourseWeekKey(startDate, endDate = '') {
@@ -139,17 +145,142 @@ export function computeShortCourseWeekKey(startDate, endDate = '') {
 }
 
 /**
+ * Udtrækker det korrekte kursus-ugenummer (fx 27 for `2027-U27`, også når ankomstdagen er lørdag i ISO-uge 26).
+ * @param {string} [weekKey]
+ * @param {string} [startDate]
+ * @param {string} [endDate]
+ * @returns {number | null}
+ */
+export function parseShortCourseWeekNumber(weekKey = '', startDate = '', endDate = '') {
+  const key = weekKey || computeShortCourseWeekKey(startDate, endDate);
+  const m = /^\d{4}-U(\d{2})$/.exec(String(key || ''));
+  if (m) return Number(m[1]);
+  if (startDate) return getIsoWeekNumber(startDate) || null;
+  return null;
+}
+
+/**
+ * Normaliserer alle fællesrammer på en uge (understøtter både 0, 1 og flere navngivne fællesrammer samt ældre single-frame format).
+ * @param {any} yearDoc
+ * @param {string} weekKey
+ * @returns {Array<{ id: string, name: string, icon: string, defaultForAll: boolean, schedule: Array<any>, updatedAt: string }>}
+ */
+export function getNormalizedWeekSharedFrames(yearDoc, weekKey) {
+  if (!yearDoc || !weekKey) return [];
+  const rawEntry = yearDoc.sharedWeekFrames?.[weekKey];
+  if (!rawEntry) return [];
+  const deletedIds = yearDoc.deletedIds || {};
+
+  if (Array.isArray(rawEntry.frames)) {
+    return rawEntry.frames
+      .filter((f) => f && f.id && !deletedIds[f.id])
+      .map((f) => ({
+        id: String(f.id),
+        name: String(f.name || 'Fællesramme').trim() || 'Fællesramme',
+        icon: String(f.icon || '🏡').trim() || '🏡',
+        defaultForAll: f.defaultForAll !== false,
+        schedule: Array.isArray(f.schedule) ? f.schedule : [],
+        updatedAt: f.updatedAt || rawEntry.updatedAt || ''
+      }));
+  }
+
+  if (Array.isArray(rawEntry.schedule) && rawEntry.schedule.length > 0 && !deletedIds.default) {
+    const cleanTitle =
+      String(rawEntry.title || 'Fælles ugeramme')
+        .replace(/\s*[—–-]\s*Sommerkurser.*$/i, '')
+        .trim() || 'Fælles ugeramme';
+    return [
+      {
+        id: 'default',
+        name: cleanTitle,
+        icon: '🏡',
+        defaultForAll: true,
+        schedule: rawEntry.schedule,
+        updatedAt: rawEntry.updatedAt || ''
+      }
+    ];
+  }
+  return [];
+}
+
+/**
+ * Afgør om en given fællesramme er slået til på et kort kursus.
+ * @param {any} course
+ * @param {{ id: string, defaultForAll?: boolean }} frame
+ * @returns {boolean}
+ */
+export function isSharedFrameActiveForCourse(course, frame) {
+  if (!course || !frame) return false;
+  if (Array.isArray(course.activeSharedFrameIds)) {
+    return course.activeSharedFrameIds.includes(String(frame.id));
+  }
+  if (course.inheritSharedWeekFrame === false) return false;
+  return frame.defaultForAll !== false;
+}
+
+/**
+ * Returnerer listen af aktive fællesramme-ID'er for et kort kursus i sin uge.
+ * @param {any} course
+ * @param {Array<{ id: string, defaultForAll?: boolean }>} weekFrames
+ * @returns {string[]}
+ */
+export function resolveActiveSharedFrameIdsForCourse(course, weekFrames) {
+  return (weekFrames || []).filter((fr) => isSharedFrameActiveForCourse(course, fr)).map((fr) => fr.id);
+}
+
+/**
+ * Returnerer normaliserede eksterne timelærere oprettet under skoleårets korte kurser.
+ * @param {any} yearDoc
+ */
+export function getNormalizedSeasonExternalTeachers(yearDoc) {
+  const raw = Array.isArray(yearDoc?.externalTeachers) ? yearDoc.externalTeachers : [];
+  const deletedIds = yearDoc?.deletedIds || {};
+  return raw
+    .filter((t) => t && t.id && !t.archived && !deletedIds[t.id])
+    .map((t) => ({
+      id: String(t.id),
+      name: String(t.name || t.initials || 'Ekstern underviser').trim(),
+      initials: String(t.initials || 'EK')
+        .trim()
+        .toUpperCase(),
+      note: String(t.note || '').trim(),
+      employment: 'timelaerer',
+      role: 'teacher',
+      isSeasonExternal: true,
+      archived: false,
+      updatedAt: t.updatedAt || ''
+    }));
+}
+
+/**
+ * Kombinerer skolens faste lærere med skoleårets eksterne timelærere på korte kurser.
+ * @param {Array<any>} [globalTeachers]
+ * @param {any} [yearDoc]
+ */
+export function buildCombinedShortCourseTeachers(globalTeachers = [], yearDoc = null) {
+  const out = [];
+  const seen = new Set();
+  for (const t of [...(globalTeachers || []), ...getNormalizedSeasonExternalTeachers(yearDoc)]) {
+    if (!t || !t.id) continue;
+    const key = String(t.id).toLowerCase().trim();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(t);
+  }
+  return out;
+}
+
+/**
  * Synkroniserer korte kurser (`courseType === 'short'` eller `'medium'`) fra skoleårets Årsplan
  * ind i `shortCourseYearDoc.courses` uden at overskrive eksisterende skemaer eller beskrivelser.
  *
  * @param {import('../types.js').ShortCourseYearDoc} yearDoc
  * @param {any} annualPlanYear
- * @returns {{ updatedYearDoc: import('../types.js').ShortCourseYearDoc, addedCount: number, updatedDatesCount: number }}
+ * @returns {{ updatedYearDoc: import('../types.js').ShortCourseYearDoc, addedCount: number, updatedDatesCount: number, updatedMetaCount: number }}
  */
 export function syncShortCoursesFromAnnualPlan(yearDoc, annualPlanYear) {
   const nextDoc = structuredCloneSafe(yearDoc);
   if (!Array.isArray(nextDoc.courses)) nextDoc.courses = [];
-  if (!Array.isArray(nextDoc.departments)) nextDoc.departments = [];
   const deletedIds = nextDoc.deletedIds || {};
 
   const annualShortList = (annualPlanYear?.courses || []).filter(
@@ -158,15 +289,13 @@ export function syncShortCoursesFromAnnualPlan(yearDoc, annualPlanYear) {
 
   let addedCount = 0;
   let updatedDatesCount = 0;
+  let updatedMetaCount = 0;
 
   for (const ac of annualShortList) {
     const existing = nextDoc.courses.find((sc) => sc.annualCourseId === ac.id || sc.id === `sc-${ac.id}`);
-    const dept = inferDepartmentFromStartDate(ac.startDate);
-    if (!nextDoc.departments.includes(dept)) {
-      nextDoc.departments.push(dept);
-    }
 
     if (existing) {
+      if (!existing.annualCourseId) existing.annualCourseId = ac.id;
       if (
         (ac.startDate && existing.startDate !== ac.startDate) ||
         (ac.endDate && existing.endDate !== ac.endDate)
@@ -175,8 +304,14 @@ export function syncShortCoursesFromAnnualPlan(yearDoc, annualPlanYear) {
         existing.endDate = ac.endDate;
         updatedDatesCount += 1;
       }
-      if (ac.expectedStudents && !existing.expectedStudents) {
-        existing.expectedStudents = Number(ac.expectedStudents || 0);
+      const cleanTitle = String(ac.title || '').trim();
+      if (cleanTitle && existing.title !== cleanTitle) {
+        existing.title = cleanTitle;
+        updatedMetaCount += 1;
+      }
+      if (ac.expectedStudents && Number(existing.expectedStudents || 0) !== Number(ac.expectedStudents)) {
+        existing.expectedStudents = Number(ac.expectedStudents);
+        updatedMetaCount += 1;
       }
       continue;
     }
@@ -188,7 +323,7 @@ export function syncShortCoursesFromAnnualPlan(yearDoc, annualPlanYear) {
     nextDoc.courses.push({
       id: candidateId,
       annualCourseId: ac.id,
-      department: dept,
+      department: '',
       title: String(ac.title || 'Kort kursus').trim(),
       subtitle: '',
       icon: inferShortCourseIcon(ac.title),
@@ -243,7 +378,7 @@ export function syncShortCoursesFromAnnualPlan(yearDoc, annualPlanYear) {
       (a.startDate || '').localeCompare(b.startDate || '') || (a.title || '').localeCompare(b.title || '')
   );
 
-  return { updatedYearDoc: nextDoc, addedCount, updatedDatesCount };
+  return { updatedYearDoc: nextDoc, addedCount, updatedDatesCount, updatedMetaCount };
 }
 
 /**
@@ -251,7 +386,6 @@ export function syncShortCoursesFromAnnualPlan(yearDoc, annualPlanYear) {
  *
  * @param {import('../types.js').ShortCourseYearDoc} yearDoc
  * @param {import('../types.js').ShortCourseDoc} course
- * @returns {Array<{ key: string, title: string, lawRef: string, hint: string, html: string, isOverridden: boolean, hasContent: boolean }>}
  */
 export function resolveEffectiveShortCourseDocs(yearDoc, course) {
   const baseDocs = yearDoc?.yearDocs || {};
@@ -273,13 +407,12 @@ export function resolveEffectiveShortCourseDocs(yearDoc, course) {
 }
 
 /**
- * Sammenfletter den valgfrie `🏡 Fælles ugeramme` (fra sideløbende sommerkurser i samme uge) med kursets eget `🌐 Fællesskema`.
+ * Sammenfletter alle tilvalgte `🏡 Fællesrammer` fra kursets uge med kursets eget `🌐 Fællesskema`.
  *
  * @param {import('../types.js').ShortCourseDoc} course
  * @param {import('../types.js').ShortCourseYearDoc} yearDoc
  * @param {Array<any> | null} [customDays]
  * @param {Array<any> | null} [overrideCourseCommonSchedule]
- * @returns {{ mergedCommon: Array<any>, sharedWeekBlocks: Array<any>, excludedSharedBlocks: Array<any>, weekKey: string }}
  */
 export function buildCourseCommonWithSharedWeekFrame(
   course,
@@ -289,38 +422,61 @@ export function buildCourseCommonWithSharedWeekFrame(
 ) {
   const cols = customDays || buildDateRangeColumns(course?.startDate, course?.endDate);
   const weekKey = computeShortCourseWeekKey(course?.startDate || '', course?.endDate || '');
-  const rawShared =
-    weekKey && yearDoc?.sharedWeekFrames?.[weekKey]?.schedule
-      ? yearDoc.sharedWeekFrames[weekKey].schedule
-      : [];
-  const normShared = cols
-    ? normalizeScheduleForColumns(
-        rawShared.map((b) => ({ ...b })),
-        cols
-      )
-    : rawShared.map((b) => ({ ...b }));
-
+  const weekFrames = getNormalizedWeekSharedFrames(yearDoc, weekKey);
+  const activeFrames = weekFrames.filter((fr) => isSharedFrameActiveForCourse(course, fr));
   const validColKeys = cols ? new Set(cols.map((c) => c.key)) : null;
-  const inRangeShared = validColKeys ? normShared.filter((b) => validColKeys.has(b.day)) : normShared;
-
   const excludedSet = new Set((course?.excludedSharedWeekIds || []).map(String));
-  const inheritShared = course?.inheritSharedWeekFrame !== false && inRangeShared.length > 0;
 
-  const inheritedShared = inheritShared
-    ? inRangeShared
-        .filter((b) => !excludedSet.has(String(b.id)))
-        .map((b) => ({
+  /** @type {Array<any>} */
+  const allActiveFrameBlocks = [];
+  /** @type {Array<any>} */
+  const inheritedShared = [];
+  /** @type {Array<any>} */
+  const excludedSharedBlocks = [];
+
+  for (const fr of activeFrames) {
+    const normShared = cols
+      ? normalizeScheduleForColumns(
+          (fr.schedule || []).map((b) => ({ ...b })),
+          cols
+        )
+      : (fr.schedule || []).map((b) => ({ ...b }));
+    const inRange = validColKeys ? normShared.filter((b) => validColKeys.has(b.day)) : normShared;
+
+    for (const b of inRange) {
+      const compoundId = `${fr.id}::${b.id}`;
+      const isExcl = excludedSet.has(compoundId) || excludedSet.has(String(b.id));
+      allActiveFrameBlocks.push({
+        ...b,
+        _sharedFrameId: fr.id,
+        _sharedFrameName: fr.name,
+        _sharedFrameIcon: fr.icon || '🏡',
+        _compoundSharedId: compoundId
+      });
+
+      if (isExcl) {
+        excludedSharedBlocks.push({
           ...b,
-          id: `inh::wkframe::${b.id}`,
+          id: compoundId,
+          _sharedFrameId: fr.id,
+          _sharedFrameName: fr.name,
+          _sharedFrameIcon: fr.icon || '🏡'
+        });
+      } else {
+        inheritedShared.push({
+          ...b,
+          id: `inh::wkframe::${fr.id}::${b.id}`,
           _isInheritedCommon: true,
           _isFromSharedWeekFrame: true,
-          _commonBlockId: String(b.id)
-        }))
-    : [];
-
-  const excludedSharedBlocks = inheritShared
-    ? inRangeShared.filter((b) => excludedSet.has(String(b.id)))
-    : [];
+          _sharedFrameId: fr.id,
+          _sharedFrameName: fr.name,
+          _sharedFrameIcon: fr.icon || '🏡',
+          _commonBlockId: compoundId,
+          _rawSharedBlockId: String(b.id)
+        });
+      }
+    }
+  }
 
   const rawOwnCommon = Array.isArray(overrideCourseCommonSchedule)
     ? overrideCourseCommonSchedule
@@ -340,9 +496,11 @@ export function buildCourseCommonWithSharedWeekFrame(
 
   return {
     mergedCommon,
-    sharedWeekBlocks: inRangeShared,
+    sharedWeekBlocks: allActiveFrameBlocks,
     excludedSharedBlocks,
-    weekKey
+    weekKey,
+    weekFrames,
+    activeFrameIds: activeFrames.map((f) => f.id)
   };
 }
 
@@ -380,7 +538,7 @@ export function evaluateKrydsskemaForSchedule(effectiveSchedule, dayColumns) {
     let daySamvaerMin = 0;
 
     for (const b of dayBlocks) {
-      if (b.type !== 'undervisning' && b.type !== 'samvaer') continue;
+      if (b.staffOnly || (b.type !== 'undervisning' && b.type !== 'samvaer')) continue;
       const bStart = timeToMinutes(b.start);
       const bEnd = timeToMinutes(b.end);
       if (bEnd <= bStart) continue;
@@ -485,7 +643,8 @@ export function evaluateShortCourseCompliance(course, yearDoc, teachersList = []
   const sDt = parseIsoUtc(course?.startDate || '');
   const eDt = parseIsoUtc(course?.endDate || '');
   const validDates = Boolean(sDt && eDt && eDt >= sDt);
-  const courseDays = validDates ? Math.round((eDt.getTime() - sDt.getTime()) / 86400000) + 1 : 0;
+  const courseDays =
+    validDates && sDt && eDt ? Math.round((eDt.getTime() - sDt.getTime()) / 86400000) + 1 : 0;
 
   const isWholeWeekOrMore = courseDays >= 7;
   const meetsMinDuration = courseDays >= 4 && courseDays <= 13;
@@ -494,7 +653,7 @@ export function evaluateShortCourseCompliance(course, yearDoc, teachersList = []
   const reqDays = isWholeWeekOrMore ? 5 * Math.max(1, Math.floor(courseDays / 7)) : 4;
 
   const customDays = buildDateRangeColumns(course?.startDate, course?.endDate) || [];
-  const { mergedCommon, sharedWeekBlocks, excludedSharedBlocks, weekKey } =
+  const { mergedCommon, sharedWeekBlocks, excludedSharedBlocks, weekKey, weekFrames, activeFrameIds } =
     buildCourseCommonWithSharedWeekFrame(course, yearDoc, customDays);
 
   const subTracks = normalizeSpecialWeekSubTracks(course?.subTracks);
@@ -545,7 +704,7 @@ export function evaluateShortCourseCompliance(course, yearDoc, teachersList = []
 
   const combinedAllBlocks =
     subTracks.length > 0 ? buildCombinedAllTracksSchedule(mergedCommon, subTracks) : mergedCommon;
-  const uvModules = combinedAllBlocks.filter((b) => b && b.type === 'undervisning');
+  const uvModules = combinedAllBlocks.filter((b) => b && !b.staffOnly && b.type === 'undervisning');
   const describedUvModules = uvModules.filter((b) => Boolean(String(b.content || '').trim()));
   const allModulesDescribed = uvModules.length > 0 && describedUvModules.length === uvModules.length;
 
@@ -553,44 +712,72 @@ export function evaluateShortCourseCompliance(course, yearDoc, teachersList = []
   const effectiveDocs = resolveEffectiveShortCourseDocs(yearDoc, course);
   const allFrameworkDocsReady = effectiveDocs.every((d) => d.hasContent);
 
-  const tMap = new Map((teachersList || []).map((t) => [String(t.id).toLowerCase(), t]));
-  const tInitMap = new Map(
-    (teachersList || []).filter((t) => t?.initials).map((t) => [String(t.initials).toUpperCase(), t])
-  );
-  const resolveT = (tok) =>
-    tMap.get(String(tok || '').toLowerCase()) || tInitMap.get(String(tok || '').toUpperCase()) || null;
+  const combinedTeachers = buildCombinedShortCourseTeachers(teachersList, yearDoc);
+  const teacherLookup = buildTeacherLookup(combinedTeachers);
+  const subTrackById = new Map(subTracks.map((tr) => [tr.id, tr]));
+  const pausesByDay = new Map();
+  for (const blk of combinedAllBlocks) {
+    if (blk && blk.type === 'pause') {
+      const arr = pausesByDay.get(blk.day) || [];
+      arr.push([timeToMinutes(blk.start), timeToMinutes(blk.end)]);
+      pausesByDay.set(blk.day, arr);
+    }
+  }
 
   let fastHours = 0;
   let hourlyHours = 0;
   const fallbackLeaders = Array.isArray(course?.leaders) ? course.leaders : [];
 
   for (const m of uvModules) {
-    const dur = Math.max(0, (timeToMinutes(m.end) - timeToMinutes(m.start)) / 60);
+    const mS = timeToMinutes(m.start);
+    const mE = timeToMinutes(m.end);
+    let netMin = Math.max(0, mE - mS);
+    for (const [pS, pE] of pausesByDay.get(m.day) || []) {
+      netMin -= overlapMinutes(mS, mE, pS, pE);
+    }
+    const dur = Math.max(0, netMin) / 60;
     if (dur <= 0) continue;
-    const assigned = Array.isArray(m.teachers) && m.teachers.length > 0 ? m.teachers : fallbackLeaders;
+    const trackLeaders = m._fromSubTrackId ? subTrackById.get(m._fromSubTrackId)?.leaders || [] : [];
+    const assigned =
+      Array.isArray(m.teachers) && m.teachers.length > 0
+        ? m.teachers
+        : trackLeaders.length > 0
+          ? trackLeaders
+          : fallbackLeaders;
     if (assigned.length === 0) {
       fastHours += dur;
       continue;
     }
     const share = dur / assigned.length;
     for (const tid of assigned) {
-      const tObj = resolveT(tid);
+      const tObj = teacherLookup.resolve(tid);
       if (tObj && tObj.employment === 'timelaerer') hourlyHours += share;
       else fastHours += share;
     }
   }
+
+  const allLeaderTokens = [...new Set([...fallbackLeaders, ...subTracks.flatMap((tr) => tr.leaders || [])])];
   const totalEvaluatedModHours = fastHours + hourlyHours;
-  const fastTeacherPct =
-    totalEvaluatedModHours > 0 ? round1((fastHours / totalEvaluatedModHours) * 100) : 100;
+  let fastTeacherPct = 100;
+  if (totalEvaluatedModHours > 0) {
+    fastTeacherPct = round1((fastHours / totalEvaluatedModHours) * 100);
+  } else if (allLeaderTokens.length > 0) {
+    const fastCnt = allLeaderTokens.filter(
+      (tok) => teacherLookup.resolve(tok)?.employment !== 'timelaerer'
+    ).length;
+    fastTeacherPct = round1((fastCnt / allLeaderTokens.length) * 100);
+  }
   const hourlyTeacherPct = round1(100 - fastTeacherPct);
-  const hasAssignedLeaders = fallbackLeaders.length > 0;
+  const hasAssignedLeaders =
+    fallbackLeaders.length > 0 ||
+    (subTracks.length > 0 && subTracks.every((tr) => (tr.leaders || []).length > 0));
   const ownTeachingAtLeast25Pct = fastTeacherPct >= 25;
 
   const approverName = String(course?.approvedBy || yearDoc?.defaultApprover || '').trim();
+  const delegationDate = String(yearDoc?.boardDelegationDate || '').trim();
   const approvedDate = String(course?.approvedDate || '').trim();
   const isApproved = Boolean(approverName && approvedDate);
   const approvedBeforeStart = Boolean(isApproved && (!course?.startDate || approvedDate <= course.startDate));
-
   const familyTracksOk = !course?.isFamilyCourse || subTracks.length >= 2;
 
   const ministryChecklist = [
@@ -600,7 +787,7 @@ export function evaluateShortCourseCompliance(course, yearDoc, teachersList = []
       lawRef: 'Højskoleloven § 14, stk. 1',
       ok: approvedBeforeStart,
       evidence: isApproved
-        ? `Godkendt af ${approverName} den ${formatDanishDate(approvedDate)}${yearDoc?.boardDelegationDate ? ` (bemyndiget af bestyrelsen ${formatDanishDate(yearDoc.boardDelegationDate)})` : ''}${!approvedBeforeStart ? ' — OBS: Dato ligger efter kursusstart!' : ''}.`
+        ? `Godkendt af ${approverName} den ${formatDanishDate(approvedDate)}${delegationDate ? ` (bemyndiget af bestyrelsen ${formatDanishDate(delegationDate)})` : ''}${!approvedBeforeStart ? ' — OBS: Dato ligger efter kursusstart!' : ''}.`
         : 'Mangler godkendelsesdato og godkender på kurset.'
     },
     {
@@ -714,7 +901,13 @@ export function evaluateShortCourseCompliance(course, yearDoc, teachersList = []
       key: 'teachers',
       label: 'Lærere',
       ok: hasAssignedLeaders && ownTeachingAtLeast25Pct,
-      detail: hasAssignedLeaders ? `${fallbackLeaders.length} påsat` : 'Mangler'
+      detail: !hasAssignedLeaders
+        ? 'Mangler'
+        : !ownTeachingAtLeast25Pct
+          ? `${fastTeacherPct}% faste (<25%!)`
+          : hourlyTeacherPct > 0
+            ? `${fastTeacherPct}% faste`
+            : `${allLeaderTokens.length} påsat`
     },
     {
       key: 'approval',
@@ -733,6 +926,9 @@ export function evaluateShortCourseCompliance(course, yearDoc, teachersList = []
     reqHours,
     reqDays,
     weekKey,
+    weekNum: parseShortCourseWeekNumber(weekKey, course?.startDate || '', course?.endDate || ''),
+    weekFrames,
+    activeFrameIds,
     hasSharedWeekBlocks: sharedWeekBlocks.length > 0,
     sharedWeekBlocks,
     excludedSharedBlocks,
@@ -765,8 +961,7 @@ export function evaluateShortCourseCompliance(course, yearDoc, teachersList = []
 }
 
 /**
- * Opsummerer alle korte kurser i et skoleår inkl. samlet fastansat vs. timelærer-andel
- * (både isoleret på korte kurser og kombineret med skoleårets indlæste lange kurser).
+ * Opsummerer alle korte kurser i et skoleår inkl. samlet fastansat vs. timelærer-andel.
  *
  * @param {import('../types.js').ShortCourseYearDoc} yearDoc
  * @param {Array<any>} [teachersList]
@@ -796,7 +991,6 @@ export function summarizeShortCourseYearOverview(
   const shortHourlyPct = shortTotalHours > 0 ? round1((shortHourlyHours / shortTotalHours) * 100) : 0;
   const shortFastPct = round1(100 - shortHourlyPct);
 
-  // Medtag indlæste lange semestre der hører til dette skoleår (fx E2026 + F2027 i 2026/2027)
   let longFastHours = 0;
   let longHourlyHours = 0;
   const linkedSemIds = new Set(
@@ -846,4 +1040,294 @@ export function summarizeShortCourseYearOverview(
     combinedHourlyPct,
     combinedLawOk: combinedHourlyPct <= 25
   };
+}
+
+function shortCourseLabel(title) {
+  return String(title || 'Kursus')
+    .replace(/\s*\([^)]*\)\s*$/g, '')
+    .replace(/\s*[—–-]\s*Uge\s*\d+.*$/i, '')
+    .trim();
+}
+
+/**
+ * Bygger det automatiske, tværgående ugeskema for én underviser (fast eller ekstern) i en kortkursus-uge.
+ *
+ * @param {any} yearDoc
+ * @param {string} weekKey
+ * @param {string} teacherId
+ * @param {Array<any>} [globalTeachers]
+ */
+export function buildShortCourseTeacherWeekSchedule(yearDoc, weekKey, teacherId, globalTeachers = []) {
+  const allTeachers = buildCombinedShortCourseTeachers(globalTeachers, yearDoc);
+  const lookup = buildTeacherLookup(allTeachers);
+  const teacher = lookup.resolve(teacherId) || {
+    id: String(teacherId || ''),
+    name: String(teacherId || 'Underviser'),
+    initials: String(teacherId || 'UV')
+      .slice(0, 2)
+      .toUpperCase(),
+    employment: 'fast',
+    isSeasonExternal: false
+  };
+
+  const weekCourses = (yearDoc?.courses || []).filter(
+    (c) => c && !c.archived && computeShortCourseWeekKey(c.startDate, c.endDate) === weekKey
+  );
+
+  let minStart = '';
+  let maxEnd = '';
+  for (const c of weekCourses) {
+    if (c.startDate && (!minStart || c.startDate < minStart)) minStart = c.startDate;
+    if (c.endDate && (!maxEnd || c.endDate > maxEnd)) maxEnd = c.endDate;
+  }
+  if (!minStart || !maxEnd) {
+    const wk = parseShortCourseWeekNumber(weekKey) || 27;
+    const def = computeFallbackWeekDates(yearDoc?.id || '2026/2027', wk);
+    minStart = def.startDate;
+    maxEnd = def.endDate;
+  }
+
+  const dayColumns = buildDateRangeColumns(minStart, maxEnd) || [];
+  const validColKeys = new Set(dayColumns.map((c) => c.key));
+  const weekFrames = getNormalizedWeekSharedFrames(yearDoc, weekKey);
+
+  /** @type {Array<any>} */
+  const blocks = [];
+  /** @type {Array<any>} */
+  const mealBlocks = [];
+  const coursesInvolvedSet = new Set();
+  const leaderCourseTitles = [];
+
+  for (const fr of weekFrames) {
+    const activeOnCourses = weekCourses.filter((c) => isSharedFrameActiveForCourse(c, fr));
+    const normSched = dayColumns.length
+      ? normalizeScheduleForColumns(
+          (fr.schedule || []).map((b) => ({ ...b })),
+          dayColumns
+        )
+      : (fr.schedule || []).map((b) => ({ ...b }));
+
+    for (const b of normSched) {
+      if (!b || (validColKeys.size > 0 && !validColKeys.has(b.day))) continue;
+      if (b.type === 'pause') {
+        if (activeOnCourses.length > 0 || weekCourses.length === 0) {
+          if (!mealBlocks.some((m) => m.day === b.day && m.start === b.start && m.title === b.title)) {
+            mealBlocks.push({
+              ...b,
+              id: `tmeal::${fr.id}::${b.id}`,
+              _origTitle: b.title || 'Måltid',
+              contextLabel: `${fr.icon || '🍽️'} ${fr.name}`
+            });
+          }
+        }
+        continue;
+      }
+      if (!teacherTokensMatchUser(b.teachers, teacher, lookup)) continue;
+      const nonExcluding = activeOnCourses.filter((c) => {
+        const ex = new Set((c.excludedSharedWeekIds || []).map(String));
+        return !ex.has(`${fr.id}::${b.id}`) && !ex.has(String(b.id));
+      });
+      const ctxLbl =
+        nonExcluding.length > 0
+          ? `${fr.icon || '🏡'} ${fr.name} (${nonExcluding.length} ${nonExcluding.length === 1 ? 'kursus' : 'kurser'})`
+          : `${fr.icon || '🏡'} ${fr.name}`;
+      coursesInvolvedSet.add(fr.name);
+      blocks.push({
+        ...b,
+        id: `tblk::frame::${fr.id}::${b.id}`,
+        title: `${fr.icon || '🏡'} ${b.title || 'Fællesmodul'}`,
+        _origTitle: b.title || 'Fællesmodul',
+        sourceKind: 'shared_frame',
+        frameId: fr.id,
+        contextLabel: ctxLbl
+      });
+    }
+  }
+
+  for (const c of weekCourses) {
+    const shortName = shortCourseLabel(c.title);
+    if (teacherTokensMatchUser(c.leaders, teacher, lookup)) {
+      leaderCourseTitles.push(shortName);
+    }
+    const normOwn = dayColumns.length
+      ? normalizeScheduleForColumns(
+          (c.schedule || []).map((b) => ({ ...b })),
+          dayColumns
+        )
+      : (c.schedule || []).map((b) => ({ ...b }));
+    for (const b of normOwn) {
+      if (!b || b.type === 'pause' || (validColKeys.size > 0 && !validColKeys.has(b.day))) continue;
+      if (!teacherTokensMatchUser(b.teachers, teacher, lookup)) continue;
+      coursesInvolvedSet.add(shortName);
+      blocks.push({
+        ...b,
+        id: `tblk::course::${c.id}::${b.id}`,
+        title: `${c.icon || '☀️'} ${shortName}: ${b.title || 'Modul'}`,
+        _origTitle: b.title || 'Modul',
+        sourceKind: 'course',
+        courseId: c.id,
+        courseTitle: c.title,
+        contextLabel: `${c.icon || '☀️'} ${shortName}`
+      });
+    }
+
+    const tracks = normalizeSpecialWeekSubTracks(c.subTracks);
+    for (const tr of tracks) {
+      if (teacherTokensMatchUser(tr.leaders, teacher, lookup)) {
+        leaderCourseTitles.push(`${shortName} (${tr.name})`);
+      }
+      const normTr = dayColumns.length
+        ? normalizeScheduleForColumns(
+            (tr.schedule || []).map((b) => ({ ...b })),
+            dayColumns
+          )
+        : (tr.schedule || []).map((b) => ({ ...b }));
+      for (const b of normTr) {
+        if (!b || b.type === 'pause' || (validColKeys.size > 0 && !validColKeys.has(b.day))) continue;
+        if (!teacherTokensMatchUser(b.teachers, teacher, lookup)) continue;
+        coursesInvolvedSet.add(`${shortName} (${tr.name})`);
+        blocks.push({
+          ...b,
+          id: `tblk::track::${c.id}::${tr.id}::${b.id}`,
+          color: b.color || tr.color || '#0284c7',
+          title: `${tr.icon || '🎯'} ${shortName} (${tr.name}): ${b.title || 'Modul'}`,
+          _origTitle: b.title || 'Modul',
+          sourceKind: 'subtrack',
+          courseId: c.id,
+          courseTitle: c.title,
+          trackId: tr.id,
+          trackName: tr.name,
+          contextLabel: `${c.icon || '☀️'} ${shortName} · ${tr.icon || '🎯'} ${tr.name}`
+        });
+      }
+    }
+  }
+
+  blocks.sort(
+    (a, b) =>
+      String(a.day || '').localeCompare(String(b.day || '')) ||
+      timeToMinutes(a.start) - timeToMinutes(b.start)
+  );
+
+  /** @type {Array<{ day: string, dayLabel: string, overlapStart: string, overlapEnd: string, blockA: any, blockB: any }>} */
+  const conflicts = [];
+  const colByKey = new Map(dayColumns.map((c) => [c.key, c]));
+  for (let i = 0; i < blocks.length; i++) {
+    for (let j = i + 1; j < blocks.length; j++) {
+      const a = blocks[i];
+      const b = blocks[j];
+      if (a.day !== b.day) continue;
+      const aS = timeToMinutes(a.start);
+      const aE = timeToMinutes(a.end);
+      const bS = timeToMinutes(b.start);
+      const bE = timeToMinutes(b.end);
+      if (aS < bE && bS < aE) {
+        a._hasConflict = true;
+        b._hasConflict = true;
+        const col = colByKey.get(a.day);
+        const dayLabel = col
+          ? `${col.label} ${col.isoDate ? formatDanishDate(col.isoDate) : ''}`.trim()
+          : a.day;
+        conflicts.push({
+          day: a.day,
+          dayLabel,
+          overlapStart: a.start >= b.start ? a.start : b.start,
+          overlapEnd: a.end <= b.end ? a.end : b.end,
+          blockA: a,
+          blockB: b
+        });
+      }
+    }
+  }
+
+  let uvMin = 0;
+  let samvaerMin = 0;
+  let otherMin = 0;
+  for (const b of blocks) {
+    const durMin = Math.max(0, timeToMinutes(b.end) - timeToMinutes(b.start));
+    if (b.type === 'undervisning') uvMin += durMin;
+    else if (b.type === 'samvaer') samvaerMin += durMin;
+    else otherMin += durMin;
+  }
+
+  return {
+    teacher,
+    weekKey,
+    weekNum: parseShortCourseWeekNumber(weekKey, minStart, maxEnd) || 27,
+    minStart,
+    maxEnd,
+    dayColumns,
+    blocks,
+    mealBlocks,
+    conflicts,
+    uvHours: round1(uvMin / 60),
+    samvaerHours: round1(samvaerMin / 60),
+    totalActiveHours: round1((uvMin + samvaerMin + otherMin) / 60),
+    coursesInvolved: [...coursesInvolvedSet],
+    leaderCourseTitles: [...new Set(leaderCourseTitles)]
+  };
+}
+
+/**
+ * Finder alle undervisere (både faste og eksterne), der har timer, lederrolle eller QR-deling i en given kursusuge.
+ * @param {any} yearDoc
+ * @param {string} weekKey
+ * @param {Array<any>} [globalTeachers]
+ */
+export function collectShortCourseWeekActiveTeachers(yearDoc, weekKey, globalTeachers = []) {
+  if (!yearDoc || !weekKey) return [];
+  const allTeachers = buildCombinedShortCourseTeachers(globalTeachers, yearDoc);
+  const lookup = buildTeacherLookup(allTeachers);
+  const candidateIds = new Set();
+
+  const addTok = (tok) => {
+    const t = lookup.resolve(tok);
+    if (t && !t.mergedInto && !String(t.role || '').startsWith('calendar_')) candidateIds.add(String(t.id));
+  };
+
+  for (const fr of getNormalizedWeekSharedFrames(yearDoc, weekKey)) {
+    for (const b of fr.schedule || []) {
+      for (const tok of b?.teachers || []) addTok(tok);
+    }
+  }
+
+  for (const c of yearDoc.courses || []) {
+    if (!c || c.archived || computeShortCourseWeekKey(c.startDate, c.endDate) !== weekKey) continue;
+    for (const tok of c.leaders || []) addTok(tok);
+    for (const b of c.schedule || []) {
+      for (const tok of b?.teachers || []) addTok(tok);
+    }
+    for (const tr of c.subTracks || []) {
+      for (const tok of tr?.leaders || []) addTok(tok);
+      for (const b of tr?.schedule || []) {
+        for (const tok of b?.teachers || []) addTok(tok);
+      }
+    }
+  }
+
+  for (const sk of Object.keys(yearDoc.teacherWeekShares || {})) {
+    if (sk.startsWith(`${weekKey}::`)) {
+      addTok(sk.slice(weekKey.length + 2));
+    }
+  }
+
+  const results = [];
+  for (const tid of candidateIds) {
+    const rep = buildShortCourseTeacherWeekSchedule(yearDoc, weekKey, tid, globalTeachers);
+    results.push({
+      teacher: rep.teacher,
+      moduleCount: rep.blocks.length,
+      uvHours: rep.uvHours,
+      samvaerHours: rep.samvaerHours,
+      totalActiveHours: rep.totalActiveHours,
+      conflictsCount: rep.conflicts.length,
+      report: rep
+    });
+  }
+
+  return results.sort(
+    (a, b) =>
+      Number(b.moduleCount > 0) - Number(a.moduleCount > 0) ||
+      String(a.teacher.name || '').localeCompare(String(b.teacher.name || ''), 'da')
+  );
 }

@@ -96,14 +96,18 @@ import {
   computeDayBlocksSideBySideLayout,
   formatBlockHorizontalStyle
 } from '../src/domain/schedule-layout.js';
-import { computeContrastTextColor } from '../src/domain/schedule-palette.js';
+import {
+  computeContrastTextColor,
+  formatScheduleBlockTypeLabel,
+  SPECIAL_WEEK_PALETTE
+} from '../src/domain/schedule-palette.js';
 import {
   buildScheduleAiPromptText,
   parseSmartScheduleText,
   resolveDayHeaderToKeys,
   serializeScheduleToSmartText
 } from '../src/domain/schedule-text-io.js';
-import { minutesToTime, snap15, timeToMinutes } from '../src/domain/schedule-time.js';
+import { minutesToTime, snap5, snap15, timeToMinutes } from '../src/domain/schedule-time.js';
 import {
   computeDanishHolidaysForYear,
   extractCandidateSemestersFromJson,
@@ -111,8 +115,16 @@ import {
 } from '../src/domain/semester-importer.js';
 import { auditGoLiveReadiness, healSemesterIntegrity } from '../src/domain/semester-integrity.js';
 import {
+  buildCombinedShortCourseTeachers,
+  buildShortCourseTeacherWeekSchedule,
+  collectShortCourseWeekActiveTeachers,
   evaluateKrydsskemaForSchedule,
   evaluateShortCourseCompliance,
+  getNormalizedSeasonExternalTeachers,
+  getNormalizedWeekSharedFrames,
+  isSharedFrameActiveForCourse,
+  parseShortCourseWeekNumber,
+  resolveActiveSharedFrameIdsForCourse,
   resolveEffectiveShortCourseDocs,
   summarizeShortCourseYearOverview
 } from '../src/domain/short-courses-engine.js';
@@ -136,9 +148,11 @@ import {
 import {
   buildPublicCourseShareDoc,
   buildPublicShortCourseShareDoc,
+  buildPublicShortCourseTeacherWeekShareDoc,
   buildPublicSpecialWeekShareDoc,
   buildStudentShareUrl,
   generateRandomShareId,
+  normalizeTeacherWeekShareConfig,
   parseStudentShareHash
 } from '../src/domain/student-share.js';
 import {
@@ -953,6 +967,8 @@ describe('15. Go-Live datareparation, parathedstjek & skematider (v51)', () => {
     expect(minutesToTime(1500)).toBe('24:00');
     expect(snap15(518)).toBe(525);
     expect(snap15(517)).toBe(510);
+    expect(snap5(512)).toBe(510);
+    expect(snap5(513)).toBe(515);
   });
 
   it('reparerer manglende arrays, dublet-IDer og ugyldige UBAK-værdier uden at miste data', () => {
@@ -2599,5 +2615,460 @@ describe('28. Tværgående Min Hverdag Statusmotor, Tidsvægtning, Rykkerliste &
     expect(shortYr.courses[0].schedule[0].teachers).toEqual(['katrine@vih.dk']);
     expect(shortYr.courses[0].subTracks[0].leaders).toEqual(['katrine@vih.dk']);
     expect(shortYr.sharedWeekFrames['2027-U27'].schedule[0].teachers).toEqual(['katrine@vih.dk']);
+  });
+
+  it('har 6 enkle rejse-/temabrikker, nulstiller UBAK på samvær/frivilligt/praktisk/måltid og tæller kun UV + samvær som krydser', () => {
+    expect(SPECIAL_WEEK_PALETTE.map((p) => p.title)).toEqual([
+      'Undervisning',
+      'Pæd. samvær',
+      '🤝 Fællesskab',
+      'Frivillig aktivitet',
+      'Transport / Praktisk',
+      '🔒 Lærermøde / Intern',
+      'Måltid'
+    ]);
+    for (const p of SPECIAL_WEEK_PALETTE) {
+      if (p.type !== 'undervisning') {
+        expect(p.ubakPct).toBe(0);
+      }
+    }
+    expect(formatScheduleBlockTypeLabel('pause')).toBe('Måltid');
+    expect(formatScheduleBlockTypeLabel('frivillig')).toBe('Frivilligt');
+    expect(formatScheduleBlockTypeLabel('praktisk')).toBe('Praktisk');
+    expect(formatScheduleBlockTypeLabel('samvaer')).toBe('Pæd. samvær');
+
+    const dayCols = [{ key: '2027-03-02', label: 'Tirsdag', isoDate: '2027-03-02', weekdayKey: 'tir' }];
+    const sampleBlocks = [
+      {
+        id: '1',
+        day: '2027-03-02',
+        start: '07:00',
+        end: '07:45',
+        title: 'Morgenmad',
+        type: 'pause',
+        ubakPct: 0
+      },
+      {
+        id: '2',
+        day: '2027-03-02',
+        start: '08:00',
+        end: '09:30',
+        title: 'Transport',
+        type: 'praktisk',
+        ubakPct: 0
+      },
+      {
+        id: '3',
+        day: '2027-03-02',
+        start: '10:00',
+        end: '12:00',
+        title: 'Skiundervisning',
+        type: 'undervisning',
+        ubakPct: 40
+      },
+      {
+        id: '4',
+        day: '2027-03-02',
+        start: '14:00',
+        end: '16:00',
+        title: 'Frivillig tur',
+        type: 'frivillig',
+        ubakPct: 0
+      },
+      {
+        id: '5',
+        day: '2027-03-02',
+        start: '19:00',
+        end: '20:30',
+        title: 'Sangaften',
+        type: 'samvaer',
+        ubakPct: 0
+      }
+    ];
+    const stats = computeVisualScheduleStats(sampleBlocks, undefined, null, dayCols);
+    expect(stats.hours).toBe(2);
+    expect(stats.ubakHours).toBe(0.8);
+    expect(stats.samvaerHours).toBe(1.5);
+    expect(stats.daysCount).toBe(1);
+
+    const parsed = parseSmartScheduleText(
+      'Tirsdag\n09:00-10:30 Oplæg | 60%\n14:00-15:30 Volley | frivilligt | Hyggespil\n16:00-17:00 Bus | praktisk\n19:00-20:30 Aftenhygge | samvær',
+      { daysList: [{ key: 'tir', label: 'Tirsdag' }] }
+    );
+    expect(parsed.flatBlocks.map((b) => [b.type, b.ubakPct])).toEqual([
+      ['undervisning', 60],
+      ['frivillig', 0],
+      ['praktisk', 0],
+      ['samvaer', 0]
+    ]);
+  });
+
+  it('understøtter Sæson-baseret Standard-indholdsplan, eksakt Uge 27-nummerering og selektiv arv fra flere Fællesrammer på samme uge', () => {
+    expect(parseShortCourseWeekNumber('', '2027-07-03', '2027-07-09')).toBe(27);
+    expect(parseShortCourseWeekNumber('', '2027-07-10', '2027-07-16')).toBe(28);
+
+    const yearDoc = {
+      id: '2026/2027',
+      label: 'Skoleåret 2026/2027',
+      departments: ['Sommerkurser 2027', 'Vinterkurser 2027'],
+      yearDocs: {
+        purposeAndValues: '<p>Årets grundtekst om livsoplysning og højskolefællesskab.</p>',
+        pedagogicalCommunity: '<p>Fælles samvær på tværs af holdene hele ugen.</p>',
+        opennessAndAdmission: '<p>Kurserne er åbne for alle over 17,5 år.</p>',
+        teachingLanguage: '<p>Undervisningen foregår på dansk.</p>',
+        teacherQualifications: '<p>Varetages af højskolens fastansatte lærere.</p>'
+      },
+      seasonDocs: {
+        'Vinterkurser 2027': {
+          defaultApprover: 'Søren Sinnbeck (Vinter-forstander)',
+          boardDelegationDate: '2026-10-01',
+          docs: {
+            purposeAndValues: '<p>Særlig vinter-standardtekst med fokus på vinterhøjskole og fordybelse.</p>'
+          }
+        }
+      },
+      defaultApprover: 'Søren Steiniche',
+      boardDelegationDate: '2026-06-18',
+      sharedWeekFrames: {
+        '2027-U27': {
+          week: 27,
+          frames: [
+            {
+              id: 'fr-foredrag',
+              name: 'Fælles foredrag',
+              icon: '🎤',
+              defaultForAll: true,
+              schedule: [
+                {
+                  id: 'lec-1',
+                  day: 'd_2027-07-04',
+                  start: '19:30',
+                  end: '21:15',
+                  title: 'Fælles foredrag 1',
+                  type: 'undervisning',
+                  ubakPct: 100,
+                  content: 'Livsoplysende foredrag for alle tre kurser.'
+                }
+              ]
+            },
+            {
+              id: 'fr-meals',
+              name: 'Fælles måltider',
+              icon: '🍽️',
+              defaultForAll: false,
+              schedule: [
+                {
+                  id: 'meal-1',
+                  day: 'd_2027-07-04',
+                  start: '12:00',
+                  end: '13:00',
+                  title: 'Fælles frokost',
+                  type: 'pause',
+                  ubakPct: 0
+                }
+              ]
+            }
+          ]
+        }
+      },
+      courses: []
+    };
+
+    const frames = getNormalizedWeekSharedFrames(yearDoc, '2027-U27');
+    expect(frames).toHaveLength(2);
+
+    const courseA = {
+      id: 'sc-a',
+      department: 'Sommerkurser 2027',
+      title: 'Kursus A',
+      startDate: '2027-07-03',
+      endDate: '2027-07-09',
+      activeSharedFrameIds: ['fr-foredrag', 'fr-meals'],
+      schedule: [
+        {
+          id: 'a1',
+          day: 'd_2027-07-04',
+          start: '10:00',
+          end: '14:00',
+          title: 'Heldagstur',
+          type: 'undervisning',
+          ubakPct: 50,
+          content: 'Tur'
+        }
+      ]
+    };
+
+    const courseC = {
+      id: 'sc-c',
+      department: 'Vinterkurser 2027',
+      title: 'Kursus C',
+      startDate: '2027-07-03',
+      endDate: '2027-07-09',
+      activeSharedFrameIds: ['fr-foredrag'],
+      schedule: [
+        {
+          id: 'c1',
+          day: 'd_2027-07-04',
+          start: '10:00',
+          end: '14:00',
+          title: 'Heldagstur uden fællesfrokost',
+          type: 'undervisning',
+          ubakPct: 50,
+          content: 'Tur'
+        }
+      ]
+    };
+
+    expect(isSharedFrameActiveForCourse(courseA, frames[1])).toBe(true);
+    expect(isSharedFrameActiveForCourse(courseC, frames[1])).toBe(false);
+    expect(resolveActiveSharedFrameIdsForCourse(courseC, frames)).toEqual(['fr-foredrag']);
+
+    const compA = evaluateShortCourseCompliance(courseA, yearDoc, []);
+    const compC = evaluateShortCourseCompliance(courseC, yearDoc, []);
+    expect(compA.primaryKryds.uvHours).toBe(4.8);
+    expect(compC.primaryKryds.uvHours).toBe(5.8);
+
+    const cDocs = resolveEffectiveShortCourseDocs(yearDoc, courseC);
+    expect(cDocs.find((d) => d.key === 'purposeAndValues')?.html).toContain('Årets grundtekst');
+  });
+
+  it('håndterer sæsonens eksterne timelærere i 25%-beregningen, bygger deduplikeret tværgående lærerskema m. overlap-alarm og saniterer login-fri QR-deling', () => {
+    const globalTeachers = [
+      { id: 'dina@vih.dk', name: 'Dina Knudsen', initials: 'DK', employment: 'fast', role: 'teacher' },
+      { id: 'martin@vih.dk', name: 'Martin Olsen', initials: 'MO', employment: 'fast', role: 'teacher' },
+      { id: 'nanna@vih.dk', name: 'Nanna Mikkelsen', initials: 'NM', employment: 'fast', role: 'teacher' }
+    ];
+    const externalTeachers = Array.from({ length: 10 }, (_, idx) => ({
+      id: `ext:sommer-${idx + 1}`,
+      name: idx === 0 ? 'Mads Musik' : `Ekstern Instruktør ${idx + 1}`,
+      initials: idx === 0 ? 'MMU' : `E${idx + 1}`,
+      season: 'Sommerkurser 2027',
+      note: idx === 0 ? 'Musik' : 'Familieidræt',
+      employment: 'timelaerer',
+      isSeasonExternal: true
+    }));
+
+    const yearDoc = {
+      id: '2026/2027',
+      label: 'Skoleåret 2026/2027',
+      departments: ['Sommerkurser 2027'],
+      externalTeachers,
+      teacherWeekShares: {
+        '2027-U27::ext:sommer-1': normalizeTeacherWeekShareConfig({
+          enabled: true,
+          shareId: 'sh_music_u27_test',
+          showMeals: true,
+          message: 'Velkommen i Musikhuset'
+        })
+      },
+      yearDocs: {},
+      sharedWeekFrames: {
+        '2027-U27': {
+          week: 27,
+          frames: [
+            {
+              id: 'fr-common',
+              name: 'Fælles morgensang',
+              icon: '🎵',
+              defaultForAll: true,
+              schedule: [
+                {
+                  id: 'ms-1',
+                  day: 'd_2027-07-05',
+                  start: '08:30',
+                  end: '09:15',
+                  title: 'Morgensamling & Fællessang',
+                  type: 'undervisning',
+                  ubakPct: 100,
+                  teachers: ['ext:sommer-1', 'dina@vih.dk'],
+                  content: 'Fællessang'
+                }
+              ]
+            }
+          ]
+        }
+      },
+      courses: [
+        {
+          id: 'sc-fam',
+          department: 'Sommerkurser 2027',
+          title: 'Familiehøjskole (Uge 27)',
+          icon: '👨‍👩‍👧‍👦',
+          startDate: '2027-07-03',
+          endDate: '2027-07-09',
+          isFamilyCourse: true,
+          leaders: ['dina@vih.dk', 'martin@vih.dk', 'nanna@vih.dk'],
+          schedule: [],
+          subTracks: [
+            {
+              id: 'tr-vok',
+              name: 'Voksne',
+              icon: '🧑',
+              leaders: ['dina@vih.dk'],
+              schedule: [
+                {
+                  id: 'v1',
+                  day: 'd_2027-07-05',
+                  start: '10:00',
+                  end: '12:00',
+                  title: 'Kor & sangglæde',
+                  type: 'undervisning',
+                  ubakPct: 60,
+                  teachers: ['ext:sommer-1']
+                }
+              ]
+            },
+            {
+              id: 'tr-brn',
+              name: 'Børn',
+              icon: '🧒',
+              leaders: ['ext:sommer-2', 'ext:sommer-3', 'ext:sommer-4', 'ext:sommer-5'],
+              schedule: [
+                {
+                  id: 'b1',
+                  day: 'd_2027-07-05',
+                  start: '13:00',
+                  end: '15:00',
+                  title: 'Børneband & leg',
+                  type: 'undervisning',
+                  ubakPct: 50,
+                  teachers: ['ext:sommer-1', 'ext:sommer-2']
+                },
+                {
+                  id: 'b2',
+                  day: 'd_2027-07-06',
+                  start: '09:30',
+                  end: '12:30',
+                  title: 'bold & motorik',
+                  type: 'undervisning',
+                  ubakPct: 50
+                }
+              ]
+            }
+          ]
+        },
+        {
+          id: 'sc-out',
+          department: 'Sommerkurser 2027',
+          title: 'Outdoor (Uge 27)',
+          icon: '🥾',
+          startDate: '2027-07-03',
+          endDate: '2027-07-09',
+          leaders: ['martin@vih.dk'],
+          schedule: [
+            {
+              id: 'o1',
+              day: 'd_2027-07-05',
+              start: '11:00',
+              end: '12:00',
+              title: 'Lejrbålssang i skoven',
+              type: 'undervisning',
+              ubakPct: 70,
+              teachers: ['ext:sommer-1'],
+              songs: '142; 215'
+            }
+          ],
+          subTracks: []
+        }
+      ]
+    };
+
+    expect(getNormalizedSeasonExternalTeachers(yearDoc, 'Sommerkurser 2027')).toHaveLength(10);
+    expect(buildCombinedShortCourseTeachers(globalTeachers, yearDoc, 'Sommerkurser 2027')).toHaveLength(13);
+
+    // 1) 25%-tjek på Familiehøjskole: kun Dina på 0,375 t. morgensang vs. mange eksterne timer -> under 25% faste!
+    const famCompLow = evaluateShortCourseCompliance(yearDoc.courses[0], yearDoc, globalTeachers);
+    expect(famCompLow.fastTeacherPct).toBeLessThan(25);
+    expect(famCompLow.ministryChecklist.find((m) => m.id === 'sc-law-9')?.ok).toBe(false);
+
+    // 2) Tværgående lærerskema for Mads Musik: Fælles morgensang tælles KUN 1 gang + 2 kursus/spor-moduler + 1 overlap kl. 11-12!
+    const musicSched = buildShortCourseTeacherWeekSchedule(
+      yearDoc,
+      '2027-U27',
+      'ext:sommer-1',
+      globalTeachers
+    );
+    expect(musicSched.blocks).toHaveLength(4);
+    expect(musicSched.conflicts).toHaveLength(1);
+    expect(musicSched.conflicts[0].overlapStart).toBe('11:00');
+
+    const activeInWk = collectShortCourseWeekActiveTeachers(yearDoc, '2027-U27', globalTeachers);
+    expect(activeInWk.some((x) => x.teacher.id === 'ext:sommer-1' && x.conflictsCount === 1)).toBe(true);
+
+    // 3) Login-fri QR-deling eksponerer ingen @vih.dk e-mails
+    const pubDoc = buildPublicShortCourseTeacherWeekShareDoc(
+      yearDoc,
+      '2027-U27',
+      'ext:sommer-1',
+      globalTeachers,
+      { shortCode: 'VIH' }
+    );
+    expect(pubDoc?.subKind).toBe('teacher_week');
+    expect(JSON.stringify(pubDoc)).not.toContain('dina@vih.dk');
+    expect(JSON.stringify(pubDoc)).toContain('Mads Musik');
+  });
+
+  it('adskiller Elev-QR og Lærer-QR på temauger, så staffOnly-brikker og teacherNote tæller 0 UV/kryds, skjules for elever og vises for lærere', () => {
+    const sw = {
+      id: 'sw-perf',
+      week: 5,
+      category: 'temauge',
+      title: 'Uge 5 — Performanceuge',
+      startDate: '2027-02-01',
+      endDate: '2027-02-02',
+      studentShare: { enabled: true, shareId: 'sh_stud_perf_test' },
+      staffShare: { enabled: true, shareId: 'sh_staff_perf_test' },
+      schedule: [
+        {
+          id: 'b1',
+          day: '2027-02-01',
+          start: '08:30',
+          end: '10:30',
+          title: 'Brainstorm i grupper',
+          type: 'undervisning',
+          ubakPct: 70,
+          note: 'Salen',
+          teacherNote: 'RT+JK køber rekvisitter'
+        },
+        {
+          id: 'b2',
+          day: '2027-02-01',
+          start: '09:00',
+          end: '09:30',
+          title: 'Lærermøde',
+          type: 'undervisning',
+          ubakPct: 100,
+          staffOnly: true,
+          teacherNote: 'Kaffe på lærerværelset'
+        }
+      ]
+    };
+    const cols = [
+      { key: '2027-02-01', label: 'Mandag', isoDate: '2027-02-01', weekdayKey: 'man' },
+      { key: '2027-02-02', label: 'Tirsdag', isoDate: '2027-02-02', weekdayKey: 'tir' }
+    ];
+    const stats = computeVisualScheduleStats(sw.schedule, undefined, null, cols);
+    // b2 er staffOnly -> må ikke tælle med i UV-timer (kun b1 = 2,0 t.)
+    expect(stats.hours).toBe(2);
+
+    const sem = { id: 'F2027', title: 'Forår 2027' };
+    const studentDoc = buildPublicSpecialWeekShareDoc(
+      sem,
+      sw,
+      [],
+      { shortCode: 'VIH' },
+      { audience: 'student' }
+    );
+    const staffDoc = buildPublicSpecialWeekShareDoc(sem, sw, [], { shortCode: 'VIH' }, { audience: 'staff' });
+
+    expect(studentDoc?.data.isStaffEdition).toBe(false);
+    expect(studentDoc?.data.commonSchedule).toHaveLength(1);
+    expect(JSON.stringify(studentDoc)).not.toContain('Lærermøde');
+    expect(JSON.stringify(studentDoc)).not.toContain('køber rekvisitter');
+
+    expect(staffDoc?.data.isStaffEdition).toBe(true);
+    expect(staffDoc?.data.commonSchedule).toHaveLength(2);
+    expect(JSON.stringify(staffDoc)).toContain('Lærermøde');
+    expect(JSON.stringify(staffDoc)).toContain('køber rekvisitter');
   });
 });

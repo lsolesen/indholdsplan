@@ -6,6 +6,7 @@ import {
   formatDanishDate,
   formatShortDayMonth,
   getWeekDatesMap,
+  isCompleteIsoDate,
   normalizeScheduleForColumns,
   resolveScheduleBlockLink
 } from '../domain/calendar-engine.js';
@@ -19,7 +20,7 @@ import {
   SPECIAL_WEEK_PALETTE,
   TIMELINE_CONFIG
 } from '../domain/schedule-palette.js';
-import { minutesToTime, snap15, timeToMinutes } from '../domain/schedule-time.js';
+import { minutesToTime, snap5, timeToMinutes } from '../domain/schedule-time.js';
 import { stripInheritedBlocksForTrackSave } from '../domain/special-week-tracks.js';
 import { deriveLinkLabel, normalizeLinksArray, renderLinksChipsHtml } from './links-helper.js';
 import { bindPaletteEditorLogic } from './palette-editor.js';
@@ -33,6 +34,7 @@ import {
 } from './schedule-overlays.js';
 import { openBrandedWeekPrint } from './schedule-print.js';
 import { bindMultiSongPickers, renderMultiSongPickerHtml } from './song-picker.js';
+import { bindTeacherMultiSelects, renderTeacherMultiSelectHtml } from './teacher-multiselect.js';
 import { escapeHtml, fdStr, showToast, showUndoToast } from './utils.js';
 
 let activeDragPayload = null;
@@ -106,7 +108,7 @@ function buildEditorBlockHoverHint(b, link, hasOverwrites) {
   if (b._fromSpecialDayId) {
     return `${b._fromSpecialDayTitle}: ${b.title} (${b.start}–${b.end}) — Klik for at redigere forløbets detailplan`;
   }
-  const base = `${b.title} (${b.start}–${b.end})`;
+  const base = `${b.staffOnly ? '🔒 [Kun lærere] ' : ''}${b.title} (${b.start}–${b.end})${(b.teacherNote || '').trim() ? ` — 🔒 Lærernote: ${b.teacherNote.trim()}` : ''}`;
   if (hasOverwrites) {
     const names = [...new Set(b._overwrites.map((o) => o.title))].join(', ');
     return `${base} — Aflyser: ${names}`;
@@ -123,6 +125,143 @@ function buildEditorBlockHoverHint(b, link, hasOverwrites) {
     return `${base} — Klik for at se dagens ${link.items.length} hold (${plannedCnt}/${link.items.length} har emne)`;
   }
   return base;
+}
+
+/** @type {Map<string, { bySig: Record<string, { left: number, top: number }> }>} */
+const savedScheduleScrollMap = new Map();
+/** @type {Map<string, string>} */
+const pendingEditIdByScheduleKey = new Map();
+const VSCHED_PREFS_STORAGE_KEY = 'vih_vsched_editor_prefs_v1';
+/** @type {{ viewLayout: 'list' | 'grid', previewAudience: 'staff' | 'student', showListPauses: boolean }} */
+const persistedVschedViewPrefs = (() => {
+  /** @type {{ viewLayout: 'grid' | 'list', previewAudience: 'staff' | 'student', showListPauses: boolean }} */
+  const defaults = { viewLayout: 'grid', previewAudience: 'staff', showListPauses: true };
+  if (typeof sessionStorage === 'undefined') return defaults;
+  try {
+    const raw = sessionStorage.getItem(VSCHED_PREFS_STORAGE_KEY);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw);
+    return {
+      viewLayout: parsed?.viewLayout === 'list' ? 'list' : 'grid',
+      previewAudience: parsed?.previewAudience === 'student' ? 'student' : 'staff',
+      showListPauses: parsed?.showListPauses !== false
+    };
+  } catch {
+    return defaults;
+  }
+})();
+
+/**
+ * @param {Partial<{ viewLayout: 'grid' | 'list', previewAudience: 'staff' | 'student', showListPauses: boolean }>} patch
+ */
+function updatePersistedVschedPrefs(patch) {
+  Object.assign(persistedVschedViewPrefs, patch);
+  if (typeof sessionStorage === 'undefined') return;
+  try {
+    sessionStorage.setItem(VSCHED_PREFS_STORAGE_KEY, JSON.stringify(persistedVschedViewPrefs));
+  } catch {}
+}
+/** @type {HTMLCanvasElement | null} */
+let emptyDragCanvas = null;
+
+function getTransparentDragCanvas() {
+  if (typeof document === 'undefined') return null;
+  if (emptyDragCanvas && document.body.contains(emptyDragCanvas)) return emptyDragCanvas;
+  const c = document.createElement('canvas');
+  c.width = 1;
+  c.height = 1;
+  c.id = 'vsched-empty-drag-canvas';
+  c.setAttribute('aria-hidden', 'true');
+  c.style.cssText =
+    'position:fixed;left:-9999px;top:-9999px;width:1px;height:1px;opacity:0;pointer-events:none;';
+  document.body.appendChild(c);
+  emptyDragCanvas = c;
+  return c;
+}
+
+/**
+ * @param {HTMLElement} el
+ * @param {HTMLElement} rootContainer
+ */
+function getScrollElementSig(el, rootContainer) {
+  if (el === rootContainer) return '__container__';
+  if (el === rootContainer.parentElement) return '__parent_card__';
+  const stableClasses = (el.getAttribute('class') || '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .filter((c) => !c.startsWith('is-') && c !== 'drag-over' && c !== 'hidden');
+  return `${el.tagName.toLowerCase()}.${stableClasses.join('.')}`;
+}
+
+/**
+ * @param {string} schedKey
+ * @param {HTMLElement} rootContainer
+ * @param {HTMLElement} targetEl
+ */
+function recordSingleScrollOffset(schedKey, rootContainer, targetEl) {
+  if (!schedKey || !rootContainer || !targetEl) return;
+  let entry = savedScheduleScrollMap.get(schedKey);
+  if (!entry) {
+    entry = { bySig: {} };
+    savedScheduleScrollMap.set(schedKey, entry);
+  }
+  const sig = getScrollElementSig(targetEl, rootContainer);
+  entry.bySig[sig] = { left: targetEl.scrollLeft, top: targetEl.scrollTop };
+}
+
+/**
+ * @param {string} schedKey
+ * @param {HTMLElement} rootContainer
+ */
+function captureScheduleScrollState(schedKey, rootContainer) {
+  if (!schedKey || !(rootContainer instanceof HTMLElement)) return;
+  if (!rootContainer.querySelector('[class*="vsched"]')) return;
+  let entry = savedScheduleScrollMap.get(schedKey);
+  if (!entry) {
+    entry = { bySig: {} };
+    savedScheduleScrollMap.set(schedKey, entry);
+  }
+  /** @type {HTMLElement[]} */
+  const candidates = [rootContainer];
+  if (rootContainer.parentElement instanceof HTMLElement) {
+    candidates.push(rootContainer.parentElement);
+  }
+  rootContainer.querySelectorAll('[class]').forEach((node) => {
+    if (node instanceof HTMLElement) candidates.push(node);
+  });
+  for (const el of candidates) {
+    const sig = getScrollElementSig(el, rootContainer);
+    const isScrollable = el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1;
+    if (el.scrollLeft > 0 || el.scrollTop > 0 || (entry.bySig[sig] && isScrollable)) {
+      entry.bySig[sig] = { left: el.scrollLeft, top: el.scrollTop };
+    }
+  }
+}
+
+/**
+ * @param {string} schedKey
+ * @param {HTMLElement} rootContainer
+ */
+function restoreScheduleScrollState(schedKey, rootContainer) {
+  if (!schedKey || !(rootContainer instanceof HTMLElement)) return;
+  const entry = savedScheduleScrollMap.get(schedKey);
+  if (!entry) return;
+  if (Object.keys(entry.bySig).length === 0) return;
+  /** @type {HTMLElement[]} */
+  const candidates = [rootContainer];
+  if (rootContainer.parentElement instanceof HTMLElement) {
+    candidates.push(rootContainer.parentElement);
+  }
+  rootContainer.querySelectorAll('[class]').forEach((node) => {
+    if (node instanceof HTMLElement) candidates.push(node);
+  });
+  for (const el of candidates) {
+    const pos = entry.bySig[getScrollElementSig(el, rootContainer)];
+    if (!pos) continue;
+    if (el.scrollLeft !== pos.left) el.scrollLeft = pos.left;
+    if (el.scrollTop !== pos.top) el.scrollTop = pos.top;
+  }
 }
 
 export function mountVisualScheduleEditor(
@@ -152,12 +291,13 @@ export function mountVisualScheduleEditor(
     onChecklistItemPlaced = null,
     onSaveLinkedLesson = null,
     onBlockMoved = null,
+    onMoveBlockToIsoDate = null,
     onToggleOffDay = null,
     onToggleHolidayTeaching = null,
     onOpenSpecialDay = null,
     onOpenCentralDayTypes = null,
     onNavigateWeek = null,
-    onChange = null,
+    onChange: rawOnChange = null,
     scheduleNotesHtml = '',
     scheduleNoteConfig = null,
     onAfterRender = null,
@@ -186,9 +326,75 @@ export function mountVisualScheduleEditor(
     (schedule || []).map((b) => ({ ...b })),
     customDays
   );
-  let editingId = initialEditBlockId || null;
-  let viewLayout = 'grid'; // 'grid' (standard som nu) | 'list' (dag-for-dag listevisning)
-  let showListPauses = true;
+  const schedScrollKey = [
+    mode || 'default',
+    semester?.id || semesterTitle || '',
+    weekNum ?? '',
+    Array.isArray(customDays) && customDays.length > 0
+      ? `${customDays[0].key}..${customDays[customDays.length - 1].key}`
+      : String(dayCount || 5),
+    title || ''
+  ].join('::');
+  const resumedEditId = pendingEditIdByScheduleKey.get(schedScrollKey) || null;
+  if (resumedEditId) pendingEditIdByScheduleKey.delete(schedScrollKey);
+  let editingId = initialEditBlockId || null || resumedEditId;
+
+  if (container instanceof HTMLElement) {
+    container.addEventListener(
+      'scroll',
+      (ev) => {
+        if (ev.target instanceof HTMLElement) {
+          recordSingleScrollOffset(schedScrollKey, container, ev.target);
+        }
+      },
+      { capture: true, passive: true }
+    );
+  }
+
+  const onChange =
+    typeof rawOnChange === 'function'
+      ? (nextCleanSched) => {
+          captureScheduleScrollState(schedScrollKey, container);
+          if (editingId) {
+            pendingEditIdByScheduleKey.set(schedScrollKey, editingId);
+            queueMicrotask(() => pendingEditIdByScheduleKey.delete(schedScrollKey));
+          } else {
+            pendingEditIdByScheduleKey.delete(schedScrollKey);
+          }
+          const mcBefore = typeof document !== 'undefined' ? document.querySelector('.main-canvas') : null;
+          const winX = typeof window !== 'undefined' ? window.scrollX : 0;
+          const winY = typeof window !== 'undefined' ? window.scrollY : 0;
+          const mcTop = mcBefore instanceof HTMLElement ? mcBefore.scrollTop : 0;
+          const mcLeft = mcBefore instanceof HTMLElement ? mcBefore.scrollLeft : 0;
+          const restoreViewport = () => {
+            const mcAfter = typeof document !== 'undefined' ? document.querySelector('.main-canvas') : null;
+            if (mcAfter instanceof HTMLElement) {
+              if (mcAfter.scrollTop !== mcTop) mcAfter.scrollTop = mcTop;
+              if (mcAfter.scrollLeft !== mcLeft) mcAfter.scrollLeft = mcLeft;
+            }
+            if (typeof window !== 'undefined' && (window.scrollX !== winX || window.scrollY !== winY)) {
+              window.scrollTo(winX, winY);
+            }
+          };
+          const res = rawOnChange(nextCleanSched);
+          restoreViewport();
+          if (res && typeof res.then === 'function') {
+            res
+              .then(() => {
+                restoreViewport();
+                requestAnimationFrame(restoreViewport);
+              })
+              .catch(() => {});
+          } else {
+            requestAnimationFrame(restoreViewport);
+          }
+          return res;
+        }
+      : null;
+  /** @type {'list' | 'grid'} */ let viewLayout = persistedVschedViewPrefs.viewLayout; // 'grid' (standard som nu) | 'list' (dag-for-dag listevisning)
+  let showListPauses = persistedVschedViewPrefs.showListPauses;
+  /** @type {'staff' | 'student'} */
+  /** @type {'staff' | 'student'} */ let previewAudience = persistedVschedViewPrefs.previewAudience;
   let showHousePulseModal = false;
   let showSpecialSongsToggle = false;
   let dayCheckInfoKey = null;
@@ -222,7 +428,7 @@ export function mountVisualScheduleEditor(
       textColor: '#ffffff',
       duration: 60,
       type: 'samvaer',
-      ubakPct: 80
+      ubakPct: 0
     };
   });
 
@@ -345,6 +551,13 @@ export function mountVisualScheduleEditor(
   }
 
   function render() {
+    captureScheduleScrollState(schedScrollKey, container);
+    rawRender();
+    restoreScheduleScrollState(schedScrollKey, container);
+    queueMicrotask(() => restoreScheduleScrollState(schedScrollKey, container));
+  }
+
+  function rawRender() {
     const effBase = mode === 'week_override' ? baseSchedule : null;
     const effWeekObj =
       mode === 'week_override'
@@ -364,6 +577,10 @@ export function mountVisualScheduleEditor(
       effWeekObj
     );
     const annotatedItems = stats.annotated;
+    const hasAnyStaffItems = annotatedItems.some(
+      (b) => !b._isOverwritten && (b.staffOnly || Boolean((b.teacherNote || '').trim()))
+    );
+    // Behold brugerens valgte previewAudience på tværs af ugeskift
     const dayStatusMap = stats.dayStatusMap || {};
 
     // Beregn Viggo-status pr. dag (vises KUN på dage der afviger fra standard-grundskemaet!)
@@ -465,6 +682,16 @@ export function mountVisualScheduleEditor(
             `
                 : ''
             }
+            ${
+              hasAnyStaffItems
+                ? `
+              <div class="seg-group vsched-aud-toggle" role="group" aria-label="Skift mellem lærer- og elevudgave">
+                <button type="button" class="seg-btn btn-vsched-aud ${previewAudience === 'staff' ? 'active' : ''}" data-vaud="staff" title="Vis fuld lærerudgave inkl. 🔒 lærerbrikker og interne noter">🔒 Lærer</button>
+                <button type="button" class="seg-btn btn-vsched-aud ${previewAudience === 'student' ? 'active' : ''}" data-vaud="student" title="Forhåndsvis og print ren elevudgave uden 🔒 lærerbrikker og interne noter">👀 Elev</button>
+              </div>
+            `
+                : ''
+            }
             <div class="seg-group vsched-view-toggle" role="group" aria-label="Skift mellem skema- og listevisning">
               <button type="button" class="seg-btn btn-vsched-layout ${viewLayout === 'grid' ? 'active' : ''}" data-vlayout="grid" title="Vis som klassisk tidsskema">▦ Skema</button>
               <button type="button" class="seg-btn btn-vsched-layout ${viewLayout === 'list' ? 'active' : ''}" data-vlayout="list" title="Vis som overskuelig dag-for-dag liste">☰ Liste</button>
@@ -543,6 +770,8 @@ export function mountVisualScheduleEditor(
         }
       </div>
     `;
+    updatePersistedVschedPrefs({ previewAudience: /** @type {'staff' | 'student'} */ (previewAudience) });
+    updatePersistedVschedPrefs({ viewLayout: /** @type {'list' | 'grid'} */ (viewLayout) });
 
     const hidePalette = viewLayout === 'list' || readOnly;
     palSlot.innerHTML = hidePalette ? '' : renderPaletteHtml();
@@ -564,6 +793,7 @@ export function mountVisualScheduleEditor(
         weekNum,
         mode,
         showPauses: showListPauses,
+        audience: previewAudience,
         readOnly,
         isPresentation: false,
         showCog: Boolean(mode === 'week_override' && onToggleOffDay)
@@ -689,7 +919,11 @@ export function mountVisualScheduleEditor(
               ${days
                 .map((d) => {
                   const dayBlocks = annotatedItems.filter(
-                    (b) => b.day === d.key && !b._isOverwritten && !b._underDisruptionMeal
+                    (b) =>
+                      b.day === d.key &&
+                      !b._isOverwritten &&
+                      !b._underDisruptionMeal &&
+                      (previewAudience !== 'student' || !b.staffOnly)
                   );
                   const dayLayoutMap = computeDayBlocksSideBySideLayout(dayBlocks);
                   const nonPauseBlocks = dayBlocks.filter((b) => b.type !== 'pause');
@@ -756,7 +990,7 @@ export function mountVisualScheduleEditor(
                         const isLockedBlk = Boolean(isProjSd || isInhCommon || readOnly);
                         const isCompact30 = height < 36;
                         return `
-                        <div class="vsched-block ${isPause ? 'is-pause' : ''} ${isCompact30 ? 'is-compact-30' : ''} ${isProjSd ? 'is-projected-specday' : ''} ${isInhCommon ? 'is-inherited-common' : ''} ${blkLayout?.isSideBySide ? 'is-side-by-side' : ''}" ${isLockedBlk ? '' : 'draggable="true"'} data-bid="${escapeHtml(b.id)}" ${isProjSd ? `data-sdid="${escapeHtml(b._fromSpecialDayId)}"` : ''}
+                        <div class="vsched-block ${isPause ? 'is-pause' : ''} ${b.staffOnly ? 'is-staff-only' : ''} ${isCompact30 ? 'is-compact-30' : ''} ${isProjSd ? 'is-projected-specday' : ''} ${isInhCommon ? 'is-inherited-common' : ''} ${blkLayout?.isSideBySide ? 'is-side-by-side' : ''}" ${isLockedBlk ? '' : 'draggable="true"'} data-bid="${escapeHtml(b.id)}" ${isProjSd ? `data-sdid="${escapeHtml(b._fromSpecialDayId)}"` : ''}
                              title="${escapeHtml(hoverHint)}"
                              style="top:${top}px;height:${height}px;${layoutStyle}background:${escapeHtml(b.color || '#2563eb')};color:${escapeHtml(b.textColor || '#fff')};">
                           ${
@@ -764,7 +998,7 @@ export function mountVisualScheduleEditor(
                               ? `
                             <div class="vb-compact-line">
                               <span class="vb-compact-time">${escapeHtml(b.start)}–${escapeHtml(b.end)}</span>
-                              <span class="vb-compact-title">${isInhCommon ? '🌐 ' : isProjSd ? `${escapeHtml(b._fromSpecialDayIcon)} ` : ''}${escapeHtml(b.title)}</span>
+                              <span class="vb-compact-title">${isInhCommon ? '🌐 ' : isProjSd ? `${escapeHtml(b._fromSpecialDayIcon)} ` : ''}${b.staffOnly && !String(b.title || '').startsWith('🔒') ? '🔒 ' : ''}${escapeHtml(b.title)}</span>
                               ${b.type === 'undervisning' ? `<span class="vb-ubak" style="font-size:.65rem;font-weight:500;line-height:1.2;padding:0 4px;">${b.ubakPct ?? 0}%</span>` : ''}
                             </div>
                           `
@@ -773,12 +1007,12 @@ export function mountVisualScheduleEditor(
                               <span>${escapeHtml(b.start)}–${escapeHtml(b.end)}</span>
                               <span style="display:inline-flex;align-items:center;gap:3px;">
                                 ${isInhCommon || b._isCommonInCombined ? '<span class="vb-ubak" title="Fra Fællesskemaet">🌐 Fælles</span>' : ''}
-                                ${!link && !isPause && (b.content || '').trim() ? '<span title="Har modul-indholdsplan">📝</span>' : ''}
+                                ${previewAudience !== 'student' && !b.staffOnly && (b.teacherNote || '').trim() ? `<span title="Intern lærernote: ${escapeHtml(b.teacherNote.trim())}" style="font-size:.66rem;">🔒</span>` : ''}
                                 ${!link && !isPause && normalizeLinksArray(b.links).length > 0 ? `<span title="${normalizeLinksArray(b.links).length} link(s) på modulet">🔗${normalizeLinksArray(b.links).length > 1 ? normalizeLinksArray(b.links).length : ''}</span>` : ''}
                                 ${b.type === 'undervisning' ? `<span class="vb-ubak" style="font-size:.65rem;font-weight:500;line-height:1.2;padding:0 4px;">${b.ubakPct ?? 0}%</span>` : ''}
                               </span>
                             </div>
-                            <div class="vb-title">${isProjSd ? `${escapeHtml(b._fromSpecialDayIcon)} ` : ''}${escapeHtml(b.title)}</div>
+                            <div class="vb-title">${isProjSd ? `${escapeHtml(b._fromSpecialDayIcon)} ` : ''}${b.staffOnly && !String(b.title || '').startsWith('🔒') ? '🔒 ' : ''}${escapeHtml(b.title)}</div>
                             ${overwritesHtml}
                             ${isProjSd && height > 44 ? `<div class="vb-note" style="opacity:.9;">Fra ${escapeHtml(b._fromSpecialDayTitle.replace(/\s*\([^)]*\)\s*$/g, ''))} ↗</div>` : ''}
                             ${!isProjSd && !overwritesHtml && b.note && height > 42 ? `<div class="vb-note">${escapeHtml(b.note)}</div>` : ''}
@@ -946,77 +1180,66 @@ export function mountVisualScheduleEditor(
     const activeBookName = songbookService.getActiveBook().name || 'HSB';
     const hasLinkedContent = Boolean(link);
 
-    // Sange vises KUN på koblede fællesfag med enableSongLog (Fællessang, Morgensamling, Connected, Højskoleaften),
-    // eller som lille valgfri knap på temauge-/rejse-begivenheder (ALDRIG på almindelige fagblokke/grundskema!)
     const existingStandaloneSongs = parseSongsList(b.songs);
-    const canToggleSpecialSongs = (mode === 'special' || b._isDisruption) && b.type !== 'pause' && !link;
-    const showStandaloneSongs =
-      canToggleSpecialSongs && (showSpecialSongsToggle || existingStandaloneSongs.length > 0);
+    const canHaveSpecialSongs = (mode === 'special' || b._isDisruption) && !link;
+    const songsInitiallyOpen =
+      canHaveSpecialSongs && (showSpecialSongsToggle || existingStandaloneSongs.length > 0);
 
-    const scheduleMechanicsFields = `
-      <div class="stack-form">
-        <label>Modultitel i skemaet
-          <input type="text" name="title" value="${escapeHtml(b.title)}" required />
-        </label>
-        <div class="form-grid-3">
+    const currentIso = datesMap?.[b.day] || (isCompleteIsoDate(b.day) ? b.day : '');
+    const useIsoDateInput = Boolean(currentIso);
+
+    const dayOptionsHtml = daysList
+      .map((d) => {
+        const dm = datesMap?.[d.key] ? ` (${formatShortDayMonth(datesMap[d.key])})` : '';
+        return `<option value="${escapeHtml(d.key)}" ${b.day === d.key ? 'selected' : ''}>${escapeHtml(d.label + dm)}</option>`;
+      })
+      .join('');
+
+    const dateTimeFieldsHtml = `
+      <div class="form-grid-3">
+        ${
+          useIsoDateInput
+            ? `
+          <label>Dato
+            <input type="date" name="isoDate" id="vm-iso-date" value="${escapeHtml(currentIso)}" required />
+          </label>
+        `
+            : `
           <label>Dag
-            <select name="day">
-              ${daysList
-                .map((d) => {
-                  const dm = datesMap?.[d.key] ? ` (${formatShortDayMonth(datesMap[d.key])})` : '';
-                  return `<option value="${d.key}" ${b.day === d.key ? 'selected' : ''}>${escapeHtml(d.label + dm)}</option>`;
-                })
-                .join('')}
-            </select>
+            <select name="day" id="vm-day-sel">${dayOptionsHtml}</select>
           </label>
-          <label>Start
-            <input type="time" name="start" value="${escapeHtml(b.start)}" required />
-          </label>
-          <label>Slut
-            <input type="time" name="end" value="${escapeHtml(b.end)}" required />
-          </label>
-        </div>
-        <div class="form-grid">
-          <label>Type
-            <select name="type">
-              <option value="undervisning" ${b.type === 'undervisning' ? 'selected' : ''}>Undervisning</option>
-              <option value="samvaer" ${b.type === 'samvaer' ? 'selected' : ''}>Pæd. samvær</option>
-              <option value="pause" ${b.type === 'pause' ? 'selected' : ''}>Måltid / Pause</option>
-            </select>
-          </label>
-          <label>UBAK %
-            <input type="number" name="ubakPct" min="0" max="100" value="${b.ubakPct ?? 20}" />
-          </label>
-        </div>
+        `
+        }
+        <label>Start
+          <input type="time" name="start" id="vm-start-inp" value="${escapeHtml(b.start)}" required />
+        </label>
+        <label>Slut
+          <input type="time" name="end" id="vm-end-inp" value="${escapeHtml(b.end)}" required />
+        </label>
+      </div>
+    `;
 
-        <div class="color-palette-field">
-          <span class="field-label">Farvepalette (klik for ens farver)</span>
-          <input type="hidden" name="color" id="vm-color-val" value="${escapeHtml((b.color || '#2563eb').toLowerCase())}" />
-          <div class="swatch-grid">
-            ${BLOCK_COLOR_SWATCHES.map((sw) => {
-              const isAct = (b.color || '').toLowerCase() === sw.color.toLowerCase();
-              return `
-                <button type="button" class="color-swatch-btn ${isAct ? 'is-active' : ''}" data-hex="${sw.color}" style="background:${sw.color};color:${sw.textColor};" title="${escapeHtml(sw.label)}">
-                  ${isAct ? '✓' : ''}
-                </button>
-              `;
-            }).join('')}
-            <label class="custom-swatch-lbl" title="Vælg evt. helt egen farve">
-              <span>+</span>
-              <input type="color" id="vm-custom-color" value="${escapeHtml(b.color || '#2563eb')}" />
-            </label>
-          </div>
-        </div>
-
-        <label>Skema-note / lokale (valgfri)
-          <input type="text" name="note" value="${escapeHtml(b.note || '')}" placeholder="Fx Foredragssalen, Hal 1..." />
+    const showStaffOnlyToggle = mode !== 'base' && !hasLinkedContent;
+    const typeAndUbakFieldsHtml = `
+      <div class="vm-type-ubak-grid ${showStaffOnlyToggle ? 'has-staff-toggle' : ''}">
+        <label>Type
+          <select name="type" id="vm-type-sel">
+            <option value="undervisning" ${b.type === 'undervisning' ? 'selected' : ''}>Undervisning</option>
+            <option value="samvaer" ${b.type === 'samvaer' ? 'selected' : ''}>Pæd. samvær</option>
+            <option value="frivillig" ${b.type === 'frivillig' ? 'selected' : ''}>Frivilligt</option>
+            <option value="praktisk" ${b.type === 'praktisk' ? 'selected' : ''}>Praktisk</option>
+            <option value="pause" ${b.type === 'pause' ? 'selected' : ''}>Måltid</option>
+          </select>
+        </label>
+        <label id="vm-ubak-wrap" class="${b.type === 'undervisning' && !b.staffOnly ? '' : 'hidden'}">UBAK %
+          <input type="number" name="ubakPct" id="vm-ubak-inp" min="0" max="100" value="${b.type === 'undervisning' ? (b.ubakPct ?? 50) : 0}" />
         </label>
         ${
-          mode === 'week_override' && b.type !== 'pause' && !hasLinkedContent
+          showStaffOnlyToggle
             ? `
-          <label class="checkbox-line" style="margin:.15rem 0 .25rem;" title="Slået til: aflyser og skjuler overlappende normalfag i denne uge. Slået fra: lægger sig side om side med normalfagene.">
-            <input type="checkbox" name="cancelsNormal" ${b._isDisruption ? 'checked' : ''} />
-            <span>Aflyser overlappende normalfag i denne uge (slå fra for side-om-side)</span>
+          <label class="vm-staffonly-pill ${b.staffOnly ? 'is-on' : ''}" id="vm-staffonly-lbl" title="Slået til: Brikken vises KUN på lærerskemaet og Lærer-QR (skjules helt på Elev-QR og i officielle PDF-indholdsplaner)">
+            <input type="checkbox" name="staffOnly" id="vm-staffonly-chk" ${b.staffOnly ? 'checked' : ''} />
+            <span>🔒 Kun for lærere</span>
           </label>
         `
             : ''
@@ -1024,142 +1247,234 @@ export function mountVisualScheduleEditor(
       </div>
     `;
 
-    return `
-      <div class="modal-card" style="max-width:580px;">
-        <div class="modal-head">
-          <div class="modal-head-text">
-            <h2 style="margin:0;">${escapeHtml(b.title)}${datesMap?.[b.day] ? ` — ${escapeHtml(formatDanishDate(datesMap[b.day]))}` : ''}</h2>
-            <div class="small muted">${escapeHtml(b.start)}–${escapeHtml(b.end)}</div>
-          </div>
-          <button type="button" class="modal-close-corner" id="vm-close" title="Luk">✕</button>
+    const colorSwatchesHtml = `
+      <div class="color-palette-field">
+        <span class="field-label">Farve</span>
+        <input type="hidden" name="color" id="vm-color-val" value="${escapeHtml((b.color || '#2563eb').toLowerCase())}" />
+        <div class="swatch-grid">
+          ${BLOCK_COLOR_SWATCHES.map((sw) => {
+            const isAct = (b.color || '').toLowerCase() === sw.color.toLowerCase();
+            return `
+              <button type="button" class="color-swatch-btn ${isAct ? 'is-active' : ''}" data-hex="${sw.color}" style="background:${sw.color};color:${sw.textColor};" title="${escapeHtml(sw.label)}">
+                ${isAct ? '✓' : ''}
+              </button>
+            `;
+          }).join('')}
         </div>
+      </div>
+    `;
 
-        <form id="vm-form">
-          <!-- HVIS DET ER EN FORSTYRRELSE DER OVERSKRIVER NORMALSKEMAET: VIS TYDELIGT HVAD DEN OVERSKRIVER -->
-          ${
-            b._isDisruption && b._overwrites && b._overwrites.length > 0
-              ? `
-            <div class="overwrites-info-box">
-              <strong>↷ Aflyser i normalskemaet (skjult &amp; tæller 0 t. mens denne brik ligger her):</strong>
-              <div class="chip-wrap" style="margin-top:.35rem;">
-                ${b._overwrites.map((o) => `<span class="chip" style="background:#fee2e2;color:#991b1b;text-decoration:line-through;">${escapeHtml(o.title)} (${escapeHtml(o.start)}–${escapeHtml(o.end)})</span>`).join('')}
-              </div>
+    const overwritesInfoHtml =
+      b._isDisruption && b._overwrites && b._overwrites.length > 0
+        ? `
+          <div class="overwrites-info-box">
+            <strong>↷ Aflyser i normalskemaet (skjult &amp; tæller 0 t. mens denne brik ligger her):</strong>
+            <div class="chip-wrap" style="margin-top:.35rem;">
+              ${b._overwrites.map((o) => `<span class="chip" style="background:#fee2e2;color:#991b1b;text-decoration:line-through;">${escapeHtml(o.title)} (${escapeHtml(o.start)}–${escapeHtml(o.end)})</span>`).join('')}
             </div>
-          `
-              : ''
-          }
+          </div>
+        `
+        : '';
 
-          <!-- 1) 1-TIL-1 FÆLLESFAG (HØJSKOLEAFTEN, FÆLLESSANG, CONNECTED, MORGENSAMLING M.FL.) -->
-          ${
-            link?.kind === 'single'
-              ? (
-                  () => {
-                    const off = link.offering;
-                    const les = link.lesson;
-                    const curStatus = les?.status || 'ide';
-                    const showCourseSongs = Boolean(off.enableSongLog);
-                    return `
+    if (hasLinkedContent) {
+      return `
+        <div class="modal-card" style="max-width:580px;">
+          <div class="modal-head">
+            <div class="modal-head-text">
+              <h2 style="margin:0;">${escapeHtml(b.title)}${currentIso ? ` — ${escapeHtml(formatDanishDate(currentIso))}` : ''}</h2>
+              <div class="small muted">${escapeHtml(b.start)}–${escapeHtml(b.end)}</div>
+            </div>
+            <button type="button" class="modal-close-corner" id="vm-close" title="Luk">✕</button>
+          </div>
+
+          <form id="vm-form">
+            ${overwritesInfoHtml}
+
+            ${
+              link?.kind === 'single'
+                ? (
+                    () => {
+                      const off = link.offering;
+                      const les = link.lesson;
+                      const curStatus = les?.status || 'ide';
+                      const showCourseSongs = Boolean(off.enableSongLog);
+                      return `
+                <div class="linked-lesson-panel" style="margin-top:0;margin-bottom:.85rem;">
+                  <div class="llp-head">
+                    <div>
+                      <span class="badge badge-info">🔗 Indholdsplan · 1-til-1 Fællesfag</span>
+                    </div>
+                    <button type="button" class="btn btn-sm btn-outline btn-jump-offering" data-group="${escapeHtml(off.group)}" data-oid="${escapeHtml(off.id)}">
+                      Åbn hele ${escapeHtml(off.title)} →
+                    </button>
+                  </div>
+
+                  <div class="form-grid" style="grid-template-columns: 1fr 145px;">
+                    <label style="margin-bottom:.45rem;">Planlagt emne på dagen (${escapeHtml(formatDanishDate(link.isoDate))})
+                      <input type="text" name="linkedTitle" value="${escapeHtml(les?.title || '')}" placeholder="Fx Fortælleaften, gæst eller tema..." />
+                    </label>
+                    <label style="margin-bottom:.45rem;">Status
+                      <select name="linkedStatus">
+                        <option value="ide" ${curStatus === 'ide' ? 'selected' : ''}>💡 Idé</option>
+                        <option value="forespurgt" ${curStatus === 'forespurgt' ? 'selected' : ''}>📩 Forespurgt</option>
+                        <option value="bekraeftet" ${curStatus === 'bekraeftet' ? 'selected' : ''}>✅ Bekræftet</option>
+                      </select>
+                    </label>
+                  </div>
+
+                  <label style="margin-bottom:.5rem;">Beskrivelse / indhold
+                    <textarea name="linkedContent" rows="2" placeholder="Kort beskrivelse af indholdet denne gang...">${escapeHtml(les?.content || '')}</textarea>
+                  </label>
+
+                  ${
+                    showCourseSongs
+                      ? renderMultiSongPickerHtml({
+                          pickerId: `vm-linked-songs-${b.id}`,
+                          songsString: les?.songs || '',
+                          editionLabel: activeBookName
+                        })
+                      : ''
+                  }
+                </div>
+              `;
+                    }
+                  )()
+                : ''
+            }
+
+            ${
+              link?.kind === 'parallel'
+                ? `
               <div class="linked-lesson-panel" style="margin-top:0;margin-bottom:.85rem;">
                 <div class="llp-head">
                   <div>
-                    <span class="badge badge-info">🔗 Indholdsplan · 1-til-1 Fællesfag</span>
+                    <span class="badge badge-info">🏠 Hvad sker der i huset? (${link.items.length} parallelle hold)</span>
                   </div>
-                  <button type="button" class="btn btn-sm btn-outline btn-jump-offering" data-group="${escapeHtml(off.group)}" data-oid="${escapeHtml(off.id)}">
-                    Åbn hele ${escapeHtml(off.title)} →
-                  </button>
                 </div>
-
-                <div class="form-grid" style="grid-template-columns: 1fr 145px;">
-                  <label style="margin-bottom:.45rem;">Planlagt emne på dagen (${escapeHtml(formatDanishDate(link.isoDate))})
-                    <input type="text" name="linkedTitle" value="${escapeHtml(les?.title || '')}" placeholder="Fx Fortælleaften, gæst eller tema..." />
-                  </label>
-                  <label style="margin-bottom:.45rem;">Status
-                    <select name="linkedStatus">
-                      <option value="ide" ${curStatus === 'ide' ? 'selected' : ''}>💡 Idé</option>
-                      <option value="forespurgt" ${curStatus === 'forespurgt' ? 'selected' : ''}>📩 Forespurgt</option>
-                      <option value="bekraeftet" ${curStatus === 'bekraeftet' ? 'selected' : ''}>✅ Bekræftet</option>
-                    </select>
-                  </label>
+                <div class="small muted" style="margin-bottom:.45rem;">
+                  Her er alle aktive hold i <strong>${escapeHtml(b.title)}</strong> på ${escapeHtml(formatDanishDate(link.isoDate))}. Du kan skrive eller rette dagens emne direkte ud for hvert hold:
                 </div>
-
-                <label style="margin-bottom:.5rem;">Beskrivelse / indhold
-                  <textarea name="linkedContent" rows="2" placeholder="Kort beskrivelse af indholdet denne gang...">${escapeHtml(les?.content || '')}</textarea>
-                </label>
-
-                ${
-                  showCourseSongs
-                    ? renderMultiSongPickerHtml({
-                        pickerId: `vm-linked-songs-${b.id}`,
-                        songsString: les?.songs || '',
-                        editionLabel: activeBookName
-                      })
-                    : ''
-                }
-              </div>
-            `;
-                  }
-                )()
-              : ''
-          }
-
-          <!-- 2) 1-TIL-MANGE HOLDBLOKKE (DGL, IDRÆT 1, IDRÆT 2, KOMPETENCEFAG, INSPIRATIONSFAG): "HVAD SKER DER I HUSET?" -->
-          ${
-            link?.kind === 'parallel'
-              ? `
-            <div class="linked-lesson-panel" style="margin-top:0;margin-bottom:.85rem;">
-              <div class="llp-head">
-                <div>
-                  <span class="badge badge-info">🏠 Hvad sker der i huset? (${link.items.length} parallelle hold)</span>
-                </div>
-              </div>
-              <div class="small muted" style="margin-bottom:.45rem;">
-                Her er alle aktive hold i <strong>${escapeHtml(b.title)}</strong> på ${escapeHtml(formatDanishDate(link.isoDate))}. Du kan skrive eller rette dagens emne direkte ud for hvert hold:
-              </div>
-              <div class="llp-parallel-list" style="max-height:250px;">
-                ${link.items
-                  .map(({ offering: off, lesson: les }) => {
-                    const inits = (off.teachers || [])
-                      .map((e) => teacherMap.get(e)?.initials || '')
-                      .filter(Boolean)
-                      .join('+');
-                    return `
-                    <div class="llp-parallel-edit-row">
-                      <div class="llp-pe-meta">
-                        <strong>${escapeHtml(off.title)}</strong>
-                        ${inits && !(off.title || '').includes(`(${inits})`) ? `<span class="chip" style="margin:0;font-size:.7rem;">${escapeHtml(inits)}</span>` : ''}
+                <div class="llp-parallel-list" style="max-height:250px;">
+                  ${link.items
+                    .map(({ offering: off, lesson: les }) => {
+                      const inits = (off.teachers || [])
+                        .map((e) => teacherMap.get(e)?.initials || '')
+                        .filter(Boolean)
+                        .join('+');
+                      return `
+                      <div class="llp-parallel-edit-row">
+                        <div class="llp-pe-meta">
+                          <strong>${escapeHtml(off.title)}</strong>
+                          ${inits && !(off.title || '').includes(`(${inits})`) ? `<span class="chip" style="margin:0;font-size:.7rem;">${escapeHtml(inits)}</span>` : ''}
+                        </div>
+                        <input type="text" class="parallel-topic-inp"
+                               data-oid="${escapeHtml(off.id)}"
+                               data-lid="${escapeHtml(les?.id || '')}"
+                               data-orig="${escapeHtml(les?.title || '')}"
+                               value="${escapeHtml(les?.title || '')}"
+                               placeholder="Skriv dagens emne for holdet..." />
+                        <button type="button" class="link-btn btn-jump-offering" data-group="${escapeHtml(off.group)}" data-oid="${escapeHtml(off.id)}">Åbn →</button>
                       </div>
-                      <input type="text" class="parallel-topic-inp"
-                             data-oid="${escapeHtml(off.id)}"
-                             data-lid="${escapeHtml(les?.id || '')}"
-                             data-orig="${escapeHtml(les?.title || '')}"
-                             value="${escapeHtml(les?.title || '')}"
-                             placeholder="Skriv dagens emne for holdet..." />
-                      <button type="button" class="link-btn btn-jump-offering" data-group="${escapeHtml(off.group)}" data-oid="${escapeHtml(off.id)}">Åbn →</button>
-                    </div>
-                  `;
-                  })
-                  .join('')}
-              </div>
-            </div>
-          `
-              : ''
-          }
-
-          <!-- 3) STANDALONE MODUL-INDHOLDSPLAN & LINKS (På alle Rejser, Temauger, Særlige dage & Sær-indslag!) -->
-          ${
-            !hasLinkedContent && b.type !== 'pause' && mode !== 'base'
-              ? (
-                  () => {
-                    const bLinks = normalizeLinksArray(b.links);
-                    return `
-              <div class="linked-lesson-panel" style="margin-top:0;margin-bottom:.85rem;">
-                <div class="llp-head">
-                  <span class="badge badge-info">📋 Indholdsplan & Links for modulet</span>
-                  <button type="button" class="btn btn-sm btn-outline" id="vm-toggle-link-adder">🔗 Tilføj link</button>
+                    `;
+                    })
+                    .join('')}
                 </div>
-                <label style="margin-bottom:.45rem;">Indhold, formål & UBAK-perspektiv i modulet
-                  <textarea name="content" rows="3" placeholder="Skriv kort indholdsplan for dette modul (fx aktiviteter, oplæg, refleksion)...">${escapeHtml(b.content || '')}</textarea>
+              </div>
+            `
+                : ''
+            }
+
+            <details class="collapsible-card" style="border:1px solid var(--border);border-radius:8px;margin-bottom:.5rem;">
+              <summary class="collapsible-summary" style="padding:.55rem .8rem;">
+                <span class="small"><strong>⚙️ Tilpas skemabrik i denne uge</strong> (dato, tidspunkt, farve)</span>
+                <span class="summary-chevron" aria-hidden="true"><svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="5 7.5 10 12.5 15 7.5"></polyline></svg></span>
+              </summary>
+              <div class="collapsible-body stack-form" style="padding:.75rem .85rem;">
+                <label>Modultitel i skemaet
+                  <input type="text" name="title" value="${escapeHtml(b.title)}" required />
                 </label>
+                ${dateTimeFieldsHtml}
+                ${typeAndUbakFieldsHtml}
+                <label>Skemanote / lokale (valgfri)
+                  <input type="text" name="note" value="${escapeHtml(b.note || '')}" placeholder="Fx Foredragssalen, Hal 1..." />
+                </label>
+                ${colorSwatchesHtml}
+              </div>
+            </details>
+
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-top:1rem;gap:.5rem;">
+              <div style="display:flex;gap:.4rem;">
+                <button type="button" class="btn btn-sm btn-danger-outline" id="vm-delete">Slet fra skema</button>
+                <button type="button" class="btn btn-sm btn-outline" id="vm-dup">Duplikér</button>
+              </div>
+              <button type="submit" class="btn btn-primary">Gem ændringer</button>
+            </div>
+          </form>
+        </div>
+      `;
+    }
+
+    const bLinks = normalizeLinksArray(b.links);
+    const hideDescInitially = b.type === 'pause' && !(b.content || '').trim() && bLinks.length === 0;
+    const dayFallbackLbl = daysList.find((d) => d.key === b.day)?.label || '';
+    const subPrefix = currentIso
+      ? `${escapeHtml(formatDanishDate(currentIso))} · `
+      : dayFallbackLbl
+        ? `${escapeHtml(dayFallbackLbl)} · `
+        : '';
+
+    return `
+      <div class="modal-card vm-compact-modal" style="max-width:610px;">
+        <form id="vm-form">
+          <div class="modal-head vm-editable-modal-head">
+            <div class="modal-head-text" style="flex:1;min-width:0;">
+              <input
+                type="text"
+                name="title"
+                class="vm-inline-title-inp"
+                value="${escapeHtml(b.title)}"
+                placeholder="Modultitel..."
+                aria-label="Modultitel"
+                required
+              />
+              <div class="small muted" id="vm-live-sub">${subPrefix}${escapeHtml(b.start)}–${escapeHtml(b.end)}</div>
+            </div>
+            <button type="button" class="modal-close-corner" id="vm-close" title="Luk">✕</button>
+          </div>
+
+          ${overwritesInfoHtml}
+
+          <div class="stack-form">
+            ${dateTimeFieldsHtml}
+            ${typeAndUbakFieldsHtml}
+            ${
+              mode !== 'base' && (teachersList || []).length > 0
+                ? `
+              <div id="vm-teachers-section" class="${b.type === 'pause' ? 'hidden' : ''}">
+                ${renderTeacherMultiSelectHtml({
+                  fieldName: 'blockTeachers',
+                  selectedIds: Array.isArray(b.teachers) ? b.teachers : [],
+                  teachers: teachersList,
+                  label: 'Undervisere på modulet (valgfri)',
+                  placeholder: 'Søg fast eller ekstern lærer...',
+                  compact: true
+                })}
+              </div>
+            `
+                : ''
+            }
+
+            ${
+              mode !== 'base'
+                ? `
+              <div id="vm-desc-section" class="vm-desc-section ${hideDescInitially ? 'hidden' : ''}">
+                <div class="vm-desc-head">
+                  <label for="vm-content-ta" id="vm-desc-label" class="field-label" style="margin:0;">
+                    ${b.type === 'undervisning' ? '📋 Indholdsplan &amp; UBAK-perspektiv' : '📋 Beskrivelse af modulet'}
+                  </label>
+                  <button type="button" class="btn btn-sm btn-outline" id="vm-toggle-link-adder" style="padding:.18rem .52rem;font-size:.76rem;">🔗 Tilføj link</button>
+                </div>
+                <textarea id="vm-content-ta" name="content" rows="2" placeholder="Skriv kort beskrivelse af modulet (fx indhold, aktiviteter, oplæg eller rammer)...">${escapeHtml(b.content || '')}</textarea>
                 <div id="vm-links-wrap" class="les-links-box ${bLinks.length > 0 ? '' : 'hidden'}">
                   <input type="hidden" id="vm-links-json" value="${escapeHtml(JSON.stringify(bLinks))}" />
                   <div class="les-links-chips" id="vm-links-chips">${renderLinksChipsHtml(bLinks)}</div>
@@ -1171,52 +1486,61 @@ export function mountVisualScheduleEditor(
                   </div>
                 </div>
               </div>
-            `;
-                  }
-                )()
-              : ''
-          }
+            `
+                : ''
+            }
 
-          <!-- SKEMABRIK-INDSTILLINGER (Foldet sammen når man klikker på et fag i Uge-for-uge, så indholdet er i centrum!) -->
-          ${
-            hasLinkedContent
-              ? `
-            <details class="collapsible-card" style="border:1px solid var(--border);border-radius:8px;margin-bottom:.5rem;">
-              <summary class="collapsible-summary" style="padding:.55rem .8rem;">
-                <span class="small"><strong>⚙️ Tilpas skemabrik i denne uge</strong> (tidspunkt, dag, farve)</span>
-                <span class="summary-chevron" aria-hidden="true"><svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="5 7.5 10 12.5 15 7.5"></polyline></svg></span>
-              </summary>
-              <div class="collapsible-body" style="padding:.75rem .85rem;">
-                ${scheduleMechanicsFields}
+            ${
+              mode !== 'base'
+                ? `
+              <div class="vm-notes-grid">
+                <label>Skemanote / lokale (for alle)
+                  <input type="text" name="note" value="${escapeHtml(b.note || '')}" placeholder="Fx Foredragssalen, Hal 1..." />
+                </label>
+                <label title="Vises kun for lærere (og på Lærer-QR) — sendes aldrig med på Elev-QR eller officiel PDF">🔒 Intern lærernote (kun lærere)
+                  <input type="text" name="teacherNote" value="${escapeHtml(b.teacherNote || '')}" placeholder="Fx RT+JK køber ind, MO kører bil..." />
+                </label>
               </div>
-            </details>
-          `
-              : scheduleMechanicsFields
-          }
+            `
+                : `
+              <label>Skemanote / lokale (valgfri)
+                <input type="text" name="note" value="${escapeHtml(b.note || '')}" placeholder="Fx Foredragssalen, Hal 1, mødested..." />
+              </label>
+            `
+            }
 
-          ${
-            canToggleSpecialSongs && !showStandaloneSongs
-              ? `
-            <button type="button" class="btn-link-tiny" id="btn-enable-special-songs" style="margin-bottom:.5rem;">
-              + 🎵 Tilføj fællessange til denne begivenhed
-            </button>
-          `
-              : ''
-          }
+            ${colorSwatchesHtml}
 
-          ${
-            showStandaloneSongs
-              ? `
-            <div style="margin-top:.35rem;">
-              ${renderMultiSongPickerHtml({
-                pickerId: `vm-songs-${b.id}`,
-                songsString: b.songs || '',
-                editionLabel: activeBookName
-              })}
-            </div>
-          `
-              : ''
-          }
+            ${
+              canHaveSpecialSongs
+                ? `
+              <div id="vm-songs-section" class="${b.type === 'pause' ? 'hidden' : ''}">
+                <button type="button" class="btn-link-tiny ${songsInitiallyOpen ? 'hidden' : ''}" id="btn-enable-special-songs">
+                  + 🎵 Tilføj fællessange til modulet
+                </button>
+                <div id="vm-standalone-songs-box" class="${songsInitiallyOpen ? '' : 'hidden'}">
+                  ${renderMultiSongPickerHtml({
+                    pickerId: `vm-songs-${b.id}`,
+                    songsString: b.songs || '',
+                    editionLabel: activeBookName
+                  })}
+                </div>
+              </div>
+            `
+                : ''
+            }
+
+            ${
+              mode === 'week_override'
+                ? `
+              <label id="vm-cancels-normal-wrap" class="checkbox-line ${b.type === 'pause' ? 'hidden' : ''}" style="margin:.1rem 0 .2rem;" title="Slået til: aflyser og skjuler overlappende normalfag i denne uge. Slået fra: lægger sig side om side med normalfagene.">
+                <input type="checkbox" name="cancelsNormal" ${b._isDisruption ? 'checked' : ''} />
+                <span>Aflyser overlappende normalfag i denne uge (slå fra for side-om-side)</span>
+              </label>
+            `
+                : ''
+            }
+          </div>
 
           <div style="display:flex;justify-content:space-between;align-items:center;margin-top:1rem;gap:.5rem;">
             <div style="display:flex;gap:.4rem;">
@@ -1231,6 +1555,12 @@ export function mountVisualScheduleEditor(
   }
 
   function clearDragState() {
+    container.querySelectorAll('.vsched-block.is-being-moved').forEach((el) => {
+      el.classList.remove('is-being-moved');
+    });
+    container.querySelectorAll('.drop-ghost').forEach((g) => {
+      g.classList.add('hidden');
+    });
     activeDragPayload = null;
     document.body.classList.remove('is-dragging-vsched');
     container.querySelectorAll('.drop-ghost').forEach((g) => g.classList.add('hidden'));
@@ -1256,9 +1586,16 @@ export function mountVisualScheduleEditor(
         weekNum,
         baseSchedule: effBase,
         layout: viewLayout,
-        showListPauses
+        showListPauses,
+        audience: previewAudience
       });
     };
+    container.querySelectorAll('.btn-vsched-aud').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        previewAudience = /** @type {HTMLElement} */ (btn).dataset.vaud === 'student' ? 'student' : 'staff';
+        render();
+      });
+    });
     container.querySelector('#btn-vsched-print')?.addEventListener('click', doPrint);
     container.querySelector('#vp-print')?.addEventListener('click', doPrint);
 
@@ -1419,6 +1756,7 @@ export function mountVisualScheduleEditor(
     container.querySelectorAll('.btn-vslist-toggle-pauses').forEach((pb) => {
       pb.addEventListener('click', () => {
         showListPauses = !showListPauses;
+        updatePersistedVschedPrefs({ showListPauses });
         render();
       });
     });
@@ -1429,7 +1767,7 @@ export function mountVisualScheduleEditor(
         const dayExisting = items.filter((x) => x.day === dayKey && !x._isOverwritten);
         const lastEnd =
           dayExisting.length > 0 ? Math.max(...dayExisting.map((x) => timeToMinutes(x.end))) : 9 * 60;
-        const startMin = Math.min(22 * 60, Math.max(8 * 60, snap15(lastEnd)));
+        const startMin = Math.min(22 * 60, Math.max(8 * 60, snap5(lastEnd)));
         const newBlk = {
           id: `blk-${Date.now()}`,
           day: dayKey,
@@ -1623,31 +1961,83 @@ export function mountVisualScheduleEditor(
       const grabOffset = payload?.grabOffsetY || 0;
       const relY = Math.max(0, clientY - rect.top - grabOffset);
       const dur = Number(payload?.duration || 90);
-      const rawMin = snap15(startH * 60 + (relY / pxPerHour) * 60);
+      const rawMin = snap5(startH * 60 + (relY / pxPerHour) * 60);
       const maxAllowedStart = Math.max(startH * 60, endH * 60 - Math.min(dur, 60));
       return Math.max(startH * 60, Math.min(maxAllowedStart, rawMin));
     };
 
-    const beginVschedDrag = (e, payload) => {
+    const renderLiveDropGhost = (colEl, ghostEl, clientY) => {
+      if (!(colEl instanceof HTMLElement) || !(ghostEl instanceof HTMLElement) || !activeDragPayload) return;
+      const dur = Number(activeDragPayload.duration || 90);
+      const startMin = computeDroppedStartMin(colEl, clientY, activeDragPayload);
+      const endMin = Math.min(24 * 60, startMin + dur);
+      const top = ((startMin - startH * 60) / 60) * pxPerHour;
+      const height = Math.max(22, ((endMin - startMin) / 60) * pxPerHour - 2);
+      const timeTxt = `${minutesToTime(startMin)}–${minutesToTime(endMin)}`;
+      const titleTxt = String(activeDragPayload.title || '').trim();
+      const bg = activeDragPayload.color || '#2563eb';
+      const fg = activeDragPayload.textColor || '#ffffff';
+      ghostEl.style.top = `${top}px`;
+      ghostEl.style.height = `${height}px`;
+      ghostEl.style.background = bg;
+      ghostEl.style.color = fg;
+      ghostEl.classList.toggle('is-compact-30', height < 36);
+      if (height < 36) {
+        ghostEl.innerHTML = `<div class="vb-compact-line"><span class="vb-compact-time">${escapeHtml(timeTxt)}</span>${titleTxt ? `<span class="vb-compact-title">${escapeHtml(titleTxt)}</span>` : ''}</div>`;
+      } else {
+        ghostEl.innerHTML = `<div class="vb-head"><span>${escapeHtml(timeTxt)}</span></div>${titleTxt ? `<div class="vb-title">${escapeHtml(titleTxt)}</div>` : ''}`;
+      }
+      ghostEl.classList.remove('hidden');
+    };
+
+    const beginVschedDrag = (e, payload, sourceEl = null) => {
       activeDragPayload = payload;
-      e.dataTransfer.effectAllowed = 'copyMove';
-      try {
-        e.dataTransfer.setData('text/plain', JSON.stringify(activeDragPayload));
-      } catch {}
+      if (e.dataTransfer) {
+        e.dataTransfer.effectAllowed = 'copyMove';
+        try {
+          e.dataTransfer.setData('text/plain', JSON.stringify(activeDragPayload));
+        } catch {}
+        if (typeof e.dataTransfer.setDragImage === 'function') {
+          if (payload.kind === 'move') {
+            const emptyCanvas = getTransparentDragCanvas();
+            if (emptyCanvas) e.dataTransfer.setDragImage(emptyCanvas, 0, 0);
+          } else if (sourceEl instanceof HTMLElement) {
+            e.dataTransfer.setDragImage(sourceEl, -10, -22);
+          }
+        }
+      }
+      const startClientY = e.clientY;
       requestAnimationFrame(() => {
-        if (activeDragPayload) document.body.classList.add('is-dragging-vsched');
+        if (!activeDragPayload) return;
+        document.body.classList.add('is-dragging-vsched');
+        if (payload.kind === 'move' && sourceEl instanceof HTMLElement) {
+          sourceEl.classList.add('is-being-moved');
+          const startCol = sourceEl.closest('.vsched-drop-col');
+          const startGhost = startCol?.querySelector('.drop-ghost');
+          if (startCol instanceof HTMLElement && startGhost instanceof HTMLElement) {
+            startCol.classList.add('drag-over');
+            renderLiveDropGhost(startCol, startGhost, startClientY);
+          }
+        }
       });
     };
 
     container.querySelectorAll('.palette-chip').forEach((chip) => {
       chip.addEventListener('dragstart', (e) => {
         const p = allPaletteItems.find((x) => x.id === chip.dataset.pid);
-        beginVschedDrag(e, {
-          kind: 'palette',
-          pid: chip.dataset.pid,
-          duration: p?.duration || 90,
-          grabOffsetY: 10
-        });
+        beginVschedDrag(
+          e,
+          {
+            kind: 'palette',
+            pid: chip.dataset.pid,
+            title: p?.title || '',
+            color: p?.color || '#2563eb',
+            textColor: p?.textColor || '#ffffff',
+            duration: p?.duration || 90,
+            grabOffsetY: 10
+          },
+          chip
+        );
       });
       chip.addEventListener('dragend', clearDragState);
     });
@@ -1685,10 +2075,22 @@ export function mountVisualScheduleEditor(
               return;
             }
             const old = items.find((x) => x.id === blk.dataset.bid);
-            const dur = old ? Math.max(15, timeToMinutes(old.end) - timeToMinutes(old.start)) : 90;
+            const dur = old ? Math.max(5, timeToMinutes(old.end) - timeToMinutes(old.start)) : 90;
             const blkRect = blk.getBoundingClientRect();
             const grabOffsetY = Math.max(0, Math.min(blkRect.height - 6, e.clientY - blkRect.top));
-            beginVschedDrag(e, { kind: 'move', bid: blk.dataset.bid, duration: dur, grabOffsetY });
+            beginVschedDrag(
+              e,
+              {
+                kind: 'move',
+                bid: blk.dataset.bid,
+                title: old?.title || '',
+                color: old?.color || '#2563eb',
+                textColor: old?.textColor || '#ffffff',
+                duration: dur,
+                grabOffsetY
+              },
+              blk
+            );
           });
           blk.addEventListener('dragend', clearDragState);
         }
@@ -1725,6 +2127,9 @@ export function mountVisualScheduleEditor(
           }
         });
         col.classList.add('drag-over');
+        if (ghost instanceof HTMLElement) {
+          renderLiveDropGhost(col, ghost, e.clientY);
+        }
       });
 
       col.addEventListener('dragover', (e) => {
@@ -1733,21 +2138,24 @@ export function mountVisualScheduleEditor(
           e.dataTransfer.dropEffect = activeDragPayload?.kind === 'move' ? 'move' : 'copy';
         }
         if (!col.classList.contains('drag-over')) col.classList.add('drag-over');
+        const clientX = e.clientX;
         const clientY = e.clientY;
         if (rafId) return;
         rafId = requestAnimationFrame(() => {
           rafId = null;
           if (!col.classList.contains('drag-over')) return;
-          const dur = Number(activeDragPayload?.duration || 90);
-          const startMin = computeDroppedStartMin(col, clientY, activeDragPayload);
-          const endMin = Math.min(24 * 60, startMin + dur);
-          const top = ((startMin - startH * 60) / 60) * pxPerHour;
-          const height = Math.max(20, ((endMin - startMin) / 60) * pxPerHour - 2);
-          if (ghost) {
-            ghost.style.top = `${top}px`;
-            ghost.style.height = `${height}px`;
-            ghost.textContent = `${minutesToTime(startMin)}–${minutesToTime(endMin)}`;
-            ghost.classList.remove('hidden');
+          if (ghost instanceof HTMLElement) {
+            renderLiveDropGhost(col, ghost, clientY);
+          }
+          let scroller = col.parentElement;
+          while (scroller && scroller !== container.parentElement) {
+            if (scroller.scrollWidth > scroller.clientWidth + 4) {
+              const sRect = scroller.getBoundingClientRect();
+              if (clientX > sRect.right - 44) scroller.scrollLeft += 16;
+              else if (clientX < sRect.left + 44) scroller.scrollLeft -= 16;
+              break;
+            }
+            scroller = scroller.parentElement;
           }
         });
       });
@@ -1793,17 +2201,18 @@ export function mountVisualScheduleEditor(
           commit([
             ...items,
             {
-              id: `blk-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+              id: `blk-$Date.now()-$Math.random().toString(36).slice(2, 5)`,
               day,
               title: p.title,
               keepOnOffDay: true,
               start: minutesToTime(startMin),
-              end: minutesToTime(Math.max(startMin + 15, endMin)),
+              end: minutesToTime(Math.max(startMin + 5, endMin)),
               color: p.color,
               textColor: p.textColor,
               type: p.type,
               ubakPct: p.ubakPct,
               note: '',
+              ...(p.staffOnly ? { staffOnly: true } : {}),
               ...(p.isDisruption
                 ? { isDisruption: true, parallelWithNormal: false }
                 : mode === 'week_override'
@@ -1819,14 +2228,14 @@ export function mountVisualScheduleEditor(
           const idx = items.findIndex((x) => x.id === payload.bid);
           if (idx === -1) return;
           const old = items[idx];
-          const dur = Math.max(15, timeToMinutes(old.end) - timeToMinutes(old.start));
+          const dur = Math.max(5, timeToMinutes(old.end) - timeToMinutes(old.start));
           const endMin = Math.min(24 * 60, startMin + dur);
           const movedBlock = {
             ...old,
             day,
             keepOnOffDay: true,
             start: minutesToTime(startMin),
-            end: minutesToTime(Math.max(startMin + 15, endMin))
+            end: minutesToTime(Math.max(startMin + 5, endMin))
           };
           const updated = [...items];
           updated[idx] = movedBlock;
@@ -1844,10 +2253,10 @@ export function mountVisualScheduleEditor(
         const relY = Math.max(0, e.clientY - rect.top);
         const startMin = Math.max(
           startH * 60,
-          Math.min(endH * 60 - 30, snap15(startH * 60 + (relY / pxPerHour) * 60))
+          Math.min(endH * 60 - 30, snap5(startH * 60 + (relY / pxPerHour) * 60))
         );
         const newBlk = {
-          id: `blk-${Date.now()}`,
+          id: `blk-$Date.now()`,
           day: col.dataset.day,
           title: mode === 'special' ? 'Ny aktivitet' : 'Nyt indslag',
           keepOnOffDay: true,
@@ -1893,8 +2302,8 @@ export function mountVisualScheduleEditor(
           if (resizeRaf) return;
           resizeRaf = requestAnimationFrame(() => {
             resizeRaf = null;
-            const deltaMin = snap15(((clientY - startY) / pxPerHour) * 60);
-            const newEnd = Math.max(startMin + 15, Math.min(maxEndMin, origEndMin + deltaMin));
+            const deltaMin = snap5(((clientY - startY) / pxPerHour) * 60);
+            const newEnd = Math.max(startMin + 5, Math.min(maxEndMin, origEndMin + deltaMin));
             blkEl.style.height = `${Math.max(24, ((newEnd - startMin) / 60) * pxPerHour - 2)}px`;
             const timeLabelEl = blkEl.querySelector('.vb-head span, .vb-compact-time');
             if (timeLabelEl) timeLabelEl.textContent = `${item.start}–${minutesToTime(newEnd)}`;
@@ -1909,8 +2318,8 @@ export function mountVisualScheduleEditor(
           setTimeout(() => {
             isResizingNow = false;
           }, 80);
-          const deltaMin = snap15(((ev.clientY - startY) / pxPerHour) * 60);
-          const newEnd = Math.max(startMin + 15, Math.min(maxEndMin, origEndMin + deltaMin));
+          const deltaMin = snap5(((ev.clientY - startY) / pxPerHour) * 60);
+          const newEnd = Math.max(startMin + 5, Math.min(maxEndMin, origEndMin + deltaMin));
           const newBlk = { ...item, end: minutesToTime(newEnd) };
           if (typeof onBlockMoved === 'function') {
             onBlockMoved(item, newBlk);
@@ -1931,10 +2340,64 @@ export function mountVisualScheduleEditor(
           : null;
 
       bindMultiSongPickers(container, () => window.__vihSettings?.customSongs || []);
+      bindTeacherMultiSelects(container.querySelector('#vm-form'));
 
-      container.querySelector('#btn-enable-special-songs')?.addEventListener('click', () => {
+      container.querySelector('#btn-enable-special-songs')?.addEventListener('click', (ev) => {
         showSpecialSongsToggle = true;
-        render();
+        /** @type {HTMLElement} */ (ev.currentTarget).classList.add('hidden');
+        const box = container.querySelector('#vm-standalone-songs-box');
+        box?.classList.remove('hidden');
+        /** @type {HTMLInputElement | null} */ (
+          box?.querySelector('input[type="text"], input[type="search"]')
+        )?.focus({ preventScroll: true });
+      });
+
+      const vmTypeSel = /** @type {HTMLSelectElement | null} */ (container.querySelector('#vm-type-sel'));
+      const vmStaffChk = /** @type {HTMLInputElement | null} */ (
+        container.querySelector('#vm-staffonly-chk')
+      );
+      const vmStaffLbl = container.querySelector('#vm-staffonly-lbl');
+      vmStaffChk?.addEventListener('change', () => {
+        vmStaffLbl?.classList.toggle('is-on', vmStaffChk.checked);
+        if (vmStaffChk.checked && vmTypeSel) {
+          if (vmTypeSel.value === 'undervisning' || vmTypeSel.value === 'samvaer') {
+            vmTypeSel.value = 'praktisk';
+          }
+          container.querySelector('#vm-ubak-wrap')?.classList.add('hidden');
+        } else if (vmTypeSel) {
+          vmTypeSel.dispatchEvent(new Event('change'));
+        }
+      });
+      vmTypeSel?.addEventListener('change', () => {
+        const nextType = vmTypeSel.value;
+        if (vmStaffChk?.checked && (nextType === 'undervisning' || nextType === 'samvaer')) {
+          vmStaffChk.checked = false;
+          vmStaffLbl?.classList.remove('is-on');
+        }
+        const isUv = nextType === 'undervisning' && !vmStaffChk?.checked;
+        const isMeal = nextType === 'pause';
+        container.querySelector('#vm-ubak-wrap')?.classList.toggle('hidden', !isUv);
+        const ubakInp = /** @type {HTMLInputElement | null} */ (container.querySelector('#vm-ubak-inp'));
+        if (isUv && ubakInp && Number(ubakInp.value || 0) === 0) {
+          ubakInp.value = '50';
+        }
+        const descSec = container.querySelector('#vm-desc-section');
+        const descLbl = container.querySelector('#vm-desc-label');
+        const descTa = /** @type {HTMLTextAreaElement | null} */ (container.querySelector('#vm-content-ta'));
+        const linksJsonEl = /** @type {HTMLInputElement | null} */ (
+          container.querySelector('#vm-links-json')
+        );
+        if (descLbl) {
+          descLbl.textContent = isUv ? '📋 Indholdsplan & UBAK-perspektiv' : '📋 Beskrivelse af modulet';
+        }
+        if (descSec) {
+          const hasTxt = Boolean((descTa?.value || '').trim());
+          const hasLnks = Boolean(linksJsonEl?.value && linksJsonEl.value !== '[]');
+          descSec.classList.toggle('hidden', isMeal && !hasTxt && !hasLnks);
+        }
+        container.querySelector('#vm-songs-section')?.classList.toggle('hidden', isMeal);
+        container.querySelector('#vm-teachers-section')?.classList.toggle('hidden', isMeal);
+        container.querySelector('#vm-cancels-normal-wrap')?.classList.toggle('hidden', isMeal);
       });
 
       // 🔗 Modul-links i skemabrik-modalen
@@ -1963,7 +2426,7 @@ export function mountVisualScheduleEditor(
         const openVmAdder = () => {
           vmLinksWrap.classList.remove('hidden');
           vmLinkAdder?.classList.remove('hidden');
-          vmUrlInp?.focus();
+          vmUrlInp?.focus({ preventScroll: true });
         };
         const closeVmAdder = () => {
           vmLinkAdder?.classList.add('hidden');
@@ -2024,8 +2487,27 @@ export function mountVisualScheduleEditor(
       container.querySelectorAll('.color-swatch-btn').forEach((btn) => {
         btn.addEventListener('click', () => syncSwatchUi(btn.dataset.hex));
       });
-      container.querySelector('#vm-custom-color')?.addEventListener('input', (e) => {
-        syncSwatchUi(e.target.value);
+      const liveSubEl = container.querySelector('#vm-live-sub');
+      const isoInpEl = /** @type {HTMLInputElement | null} */ (container.querySelector('#vm-iso-date'));
+      const daySelEl = /** @type {HTMLSelectElement | null} */ (container.querySelector('#vm-day-sel'));
+      const startInpEl = /** @type {HTMLInputElement | null} */ (container.querySelector('#vm-start-inp'));
+      const endInpEl = /** @type {HTMLInputElement | null} */ (container.querySelector('#vm-end-inp'));
+      const refreshLiveHeaderSub = () => {
+        if (!liveSubEl) return;
+        const sVal = startInpEl?.value || currentBlock?.start || '';
+        const eVal = endInpEl?.value || currentBlock?.end || '';
+        if (isoInpEl && isCompleteIsoDate(isoInpEl.value)) {
+          liveSubEl.textContent = `${formatDanishDate(isoInpEl.value)} · ${sVal}–${eVal}`;
+        } else if (daySelEl) {
+          const dLbl = days.find((d) => d.key === daySelEl.value)?.label || '';
+          liveSubEl.textContent = dLbl ? `${dLbl} · ${sVal}–${eVal}` : `${sVal}–${eVal}`;
+        } else {
+          liveSubEl.textContent = `${sVal}–${eVal}`;
+        }
+      };
+      [isoInpEl, daySelEl, startInpEl, endInpEl].forEach((el) => {
+        el?.addEventListener('change', refreshLiveHeaderSub);
+        el?.addEventListener('input', refreshLiveHeaderSub);
       });
 
       container.querySelectorAll('.btn-jump-offering').forEach((btn) => {
@@ -2086,26 +2568,51 @@ export function mountVisualScheduleEditor(
 
       container.querySelector('#vm-form')?.addEventListener('submit', async (e) => {
         e.preventDefault();
-        const fd = new FormData(e.target);
-        const color = fdStr(fd, 'color');
-        const r = parseInt(color.slice(1, 3), 16),
-          g = parseInt(color.slice(3, 5), 16),
-          b = parseInt(color.slice(5, 7), 16);
+        const fd = new FormData(/** @type {HTMLFormElement} */ (e.target));
+        const color = fdStr(fd, 'color') || '#2563eb';
+        const r = parseInt(color.slice(1, 3), 16) || 0;
+        const g = parseInt(color.slice(3, 5), 16) || 0;
+        const b = parseInt(color.slice(5, 7), 16) || 0;
         const textColor = r * 0.299 + g * 0.587 + b * 0.114 > 165 ? '#0f172a' : '#ffffff';
 
-        const newDay = fdStr(fd, 'day');
+        const rawOrig = items.find((x) => x.id === editingId) || currentBlock;
+        const rawIso = fd.has('isoDate') ? fdStr(fd, 'isoDate').trim() : '';
+        let newDay = fd.has('day') ? fdStr(fd, 'day') : rawOrig.day;
+        let movedOutsideCurrentRange = false;
+
+        if (rawIso) {
+          if (!isCompleteIsoDate(rawIso)) {
+            showToast('⚠️ Angiv en gyldig dato.');
+            return;
+          }
+          const localMatch = datesMap ? Object.entries(datesMap).find(([, iso]) => iso === rawIso) : null;
+          if (localMatch) {
+            newDay = localMatch[0];
+          } else if (days.some((d) => d.key === rawIso)) {
+            newDay = rawIso;
+          } else {
+            movedOutsideCurrentRange = true;
+          }
+        }
+
         const newStart = fdStr(fd, 'start');
         const newEnd = fdStr(fd, 'end');
-        const songsEl = container.querySelector('#vm-form .les-songs');
+        const songsEl = /** @type {HTMLInputElement | null} */ (
+          container.querySelector('#vm-form .les-songs')
+        );
         const songsFromPicker = songsEl ? songsEl.value : undefined;
 
-        const rawOrig = items.find((x) => x.id === editingId) || currentBlock;
         let blockLinks = rawOrig.links || [];
-        const linksEl = container.querySelector('#vm-links-json');
+        const linksEl = /** @type {HTMLInputElement | null} */ (container.querySelector('#vm-links-json'));
         if (linksEl) {
-          // Hvis brugeren har skrevet et link i feltet men trykkede direkte på "Gem ændringer" uden "Tilføj", tag det med!
-          const pendingUrl = (container.querySelector('#vm-link-url')?.value || '').trim();
-          const pendingLbl = (container.querySelector('#vm-link-lbl')?.value || '').trim();
+          const pendingUrlEl = /** @type {HTMLInputElement | null} */ (
+            container.querySelector('#vm-link-url')
+          );
+          const pendingLblEl = /** @type {HTMLInputElement | null} */ (
+            container.querySelector('#vm-link-lbl')
+          );
+          const pendingUrl = (pendingUrlEl?.value || '').trim();
+          const pendingLbl = (pendingLblEl?.value || '').trim();
           try {
             blockLinks = normalizeLinksArray(JSON.parse(linksEl.value || '[]'));
           } catch {
@@ -2122,32 +2629,81 @@ export function mountVisualScheduleEditor(
             ]);
           }
         }
+
         const contentField = fd.has('content') ? fdStr(fd, 'content') : null;
         const hasCancelsToggle = Boolean(container.querySelector('#vm-form input[name="cancelsNormal"]'));
         const cancelsNormal = fd.get('cancelsNormal') === 'on';
+        const hasStaffToggle = Boolean(container.querySelector('#vm-staffonly-chk'));
+        const staffOnlyVal = hasStaffToggle ? fd.get('staffOnly') === 'on' : Boolean(rawOrig.staffOnly);
+        const teacherNoteVal = fd.has('teacherNote')
+          ? fdStr(fd, 'teacherNote').trim()
+          : rawOrig.teacherNote || '';
+        const chosenType = fdStr(fd, 'type') || 'undervisning';
+        const hasBlockTeacherPicker = Boolean(container.querySelector('#vm-teachers-section'));
+        const pickedBlockTeachers = hasBlockTeacherPicker
+          ? chosenType === 'pause'
+            ? []
+            : fd
+                .getAll('blockTeachers')
+                .map((v) => String(v).trim())
+                .filter(Boolean)
+          : null;
         const updatedBlock = {
           ...rawOrig,
-          title: fdStr(fd, 'title').trim(),
+          title: fdStr(fd, 'title').trim() || rawOrig.title,
           day: newDay,
           start: newStart,
           end: newEnd,
-          type: fdStr(fd, 'type'),
-          ubakPct: Number(fd.get('ubakPct') || 0),
+          type: chosenType,
+          ubakPct: chosenType === 'undervisning' && !staffOnlyVal ? Number(fd.get('ubakPct') || 0) : 0,
+          staffOnly: staffOnlyVal,
+          teacherNote: teacherNoteVal,
           color,
           textColor,
           note: fdStr(fd, 'note').trim(),
+          ...(pickedBlockTeachers !== null ? { teachers: pickedBlockTeachers } : {}),
           ...(hasCancelsToggle ? { isDisruption: cancelsNormal, parallelWithNormal: !cancelsNormal } : {}),
           ...(contentField !== null ? { content: contentField.trim() } : {}),
           links: blockLinks,
           songs: currentLink ? '' : songsFromPicker !== undefined ? songsFromPicker : rawOrig.songs || ''
         };
 
+        if (movedOutsideCurrentRange) {
+          if (typeof onMoveBlockToIsoDate !== 'function') {
+            showToast(`⚠️ Datoen ${formatDanishDate(rawIso)} ligger uden for dette skemas periode.`);
+            return;
+          }
+          const moveRes = await onMoveBlockToIsoDate(updatedBlock, rawIso);
+          if (!moveRes || !moveRes.ok) {
+            showToast(`⚠️ Datoen ${formatDanishDate(rawIso)} ligger uden for semestrets kursusuger.`);
+            return;
+          }
+          if (currentLink?.kind === 'single' && typeof onSaveLinkedLesson === 'function') {
+            await onSaveLinkedLesson(currentLink.offering.id, {
+              lessonId: currentLink.lesson?.id || null,
+              isoDate: rawIso,
+              timeStr: `${newStart}-${newEnd}`,
+              title: fdStr(fd, 'linkedTitle').trim(),
+              content: fdStr(fd, 'linkedContent').trim(),
+              status: fdStr(fd, 'linkedStatus') || 'ide',
+              ...(songsFromPicker !== undefined ? { songs: songsFromPicker } : {})
+            });
+          }
+          const remainingList = items.filter((x) => x.id !== editingId);
+          editingId = null;
+          commit(remainingList);
+          showToast(
+            `✓ Flyttede "${updatedBlock.title}" til ${formatDanishDate(rawIso)}${moveRes.targetLabel ? ` (${moveRes.targetLabel})` : ''}`
+          );
+          return;
+        }
+
         const updatedList = items.map((x) => (x.id === editingId ? updatedBlock : x));
         editingId = null;
 
-        // 1) Gem 1-til-1 Fællesfag direkte ned i indholdsplanen
         if (currentLink?.kind === 'single' && typeof onSaveLinkedLesson === 'function') {
-          const targetIsoDate = datesMap && datesMap[newDay] ? datesMap[newDay] : currentLink.isoDate;
+          const targetIsoDate =
+            rawIso || (datesMap && datesMap[newDay] ? datesMap[newDay] : currentLink.isoDate);
           await onSaveLinkedLesson(currentLink.offering.id, {
             lessonId: currentLink.lesson?.id || null,
             isoDate: targetIsoDate,
@@ -2157,12 +2713,12 @@ export function mountVisualScheduleEditor(
             status: fdStr(fd, 'linkedStatus') || 'ide',
             ...(songsFromPicker !== undefined ? { songs: songsFromPicker } : {})
           });
-        }
-        // 2) Gem eventuelle hurtig-rettede emner på 1-til-Mange parallelle hold (fx DGL eller Idræt 1)!
-        else if (currentLink?.kind === 'parallel' && typeof onSaveLinkedLesson === 'function') {
-          const targetIsoDate = datesMap && datesMap[newDay] ? datesMap[newDay] : currentLink.isoDate;
+        } else if (currentLink?.kind === 'parallel' && typeof onSaveLinkedLesson === 'function') {
+          const targetIsoDate =
+            rawIso || (datesMap && datesMap[newDay] ? datesMap[newDay] : currentLink.isoDate);
           const inputs = [...container.querySelectorAll('.parallel-topic-inp')];
-          for (const inp of inputs) {
+          for (const el of inputs) {
+            const inp = /** @type {HTMLInputElement} */ (el);
             const newVal = inp.value.trim();
             const origVal = (inp.dataset.orig || '').trim();
             if (newVal !== origVal) {

@@ -1,7 +1,7 @@
 import { evaluateLawChecklistReport } from '../domain/law-checklist.js';
 import { calculateCompliance } from '../domain/ubak-engine.js';
 import { renderPrintView } from './print-view.js';
-import { escapeHtml, showToast } from './utils.js';
+import { escapeHtml, fdStr, showToast } from './utils.js';
 
 let complianceSubTab = 'checklist'; // 'checklist' | 'pdf'
 
@@ -15,9 +15,19 @@ export function renderDashboard(container, store, _navigateToCourse) {
 
   if (complianceSubTab === 'pdf') {
     container.innerHTML = `
+      <div class="page-head no-print">
+        <div>
+          <h1>⚖️ Lovkrav, UBAK &amp; Tilsyn — ${escapeHtml(sem.title)}</h1>
+          <p class="subtitle">Samlet PDF-indholdsplan med Tilsynsoverblik &amp; Lovpligtig Tjekliste forrest, efterfulgt af værdigrundlag, skemaer, uger og alle fag.</p>
+        </div>
+        <div class="head-actions">
+          <button type="button" class="btn btn-primary" id="btn-dash-do-print">🖨 Udskriv / Gem samlet PDF</button>
+        </div>
+      </div>
       <div class="subtabs no-print" role="tablist" aria-label="Lovkrav og Samlet PDF">
         <button type="button" class="subtab-btn comp-mode-tab" data-cmode="checklist">⚖️ Lovkrav, UBAK &amp; Tjekliste</button>
         <button type="button" class="subtab-btn comp-mode-tab active" data-cmode="pdf">🖨 Samlet PDF-indholdsplan (${escapeHtml(sem.id)})</button>
+        <button type="button" class="subtab-btn" id="btn-goto-aarsplan" style="margin-left:auto;">📜 Skolens Årsplan (Lange &amp; Korte kurser) →</button>
       </div>
       <div id="comp-pdf-host"></div>
     `;
@@ -27,9 +37,16 @@ export function renderDashboard(container, store, _navigateToCourse) {
         renderDashboard(container, store, _navigateToCourse);
       });
     });
-    renderPrintView(container.querySelector('#comp-pdf-host'), store);
+    container.querySelector('#btn-goto-aarsplan')?.addEventListener('click', () => {
+      window.dispatchEvent(
+        new CustomEvent('vih:navigate', { detail: { view: 'calendar', sub: 'aarsplan' } })
+      );
+    });
+    container.querySelector('#btn-dash-do-print')?.addEventListener('click', () => window.print());
+    renderPrintView(container.querySelector('#comp-pdf-host'), store, { hidePageHead: true });
     return;
   }
+
   const c = calculateCompliance(sem, store.state.teachers);
   const flyttedage = sem.flyttedage || [];
   const lawReport = evaluateLawChecklistReport(sem, c);
@@ -37,19 +54,16 @@ export function renderDashboard(container, store, _navigateToCourse) {
   const sec2 = lawReport.section2;
 
   container.innerHTML = `
+    <div class="page-head">
+      <div>
+        <h1>⚖️ Lovkrav, UBAK &amp; Tilsyn — ${escapeHtml(sem.title)}</h1>
+        <p class="subtitle">Kernen i indholdsplanen over for tilsynet — tjeklisten herunder indsættes automatisk som Sektion 1 forrest i den samlede PDF-indholdsplan.</p>
+      </div>
+    </div>
     <div class="subtabs" role="tablist" aria-label="Lovkrav og Samlet PDF">
       <button type="button" class="subtab-btn comp-mode-tab active" data-cmode="checklist">⚖️ Lovkrav, UBAK &amp; Tjekliste</button>
       ${isAdmin ? `<button type="button" class="subtab-btn comp-mode-tab" data-cmode="pdf">🖨 Samlet PDF-indholdsplan (${escapeHtml(sem.id)})</button>` : ''}
-    </div>
-    <div class="page-head">
-      <div>
-        <h1>⚖️ Lovkrav, UBAK & Tilsyn — ${escapeHtml(sem.title)}</h1>
-        <p class="subtitle">Kernen i indholdsplanen over for tilsynet — tjeklisten herunder indsættes automatisk som Sektion 1 forrest i den samlede PDF-indholdsplan.</p>
-      </div>
-      <div class="head-actions">
-        <button class="btn btn-outline" id="btn-goto-aarsplan">📜 Skolens Årsplan (Lange & Korte kurser) →</button>
-        <button class="btn btn-primary" id="btn-goto-print">🖨 Samlet PDF til tilsyn</button>
-      </div>
+      <button type="button" class="subtab-btn" id="btn-goto-aarsplan" style="margin-left:auto;">📜 Skolens Årsplan (Lange &amp; Korte kurser) →</button>
     </div>
 
     <!-- 4 hoved-KPI'er -->
@@ -61,7 +75,7 @@ export function renderDashboard(container, store, _navigateToCourse) {
       </div>
 
       <div class="kpi-card ${c.weeklyOk ? 'status-ok' : 'status-bad'}">
-        <div class="kpi-label">Ugekrav & Flyttedage (${c.flyttedageCount}/4 brugt)</div>
+        <div class="kpi-label">Ugekrav &amp; Flyttedage (${c.flyttedageCount}/4 brugt)</div>
         <div class="kpi-value">${c.failingWeeks.length === 0 ? `OK (${c.weekReports.length}/${c.weekReports.length})` : `${c.failingWeeks.length} advarsler`}</div>
         <div class="kpi-sub">Gns. pr. uge: <strong>${c.avgWeeklyHours} t.</strong> (heraf ${c.avgWeeklyUbakHours} t. UBAK)</div>
       </div>
@@ -155,41 +169,41 @@ export function renderDashboard(container, store, _navigateToCourse) {
       <div class="collapsible-body">
         <p class="muted small" style="margin-top:0;">Højst <strong>4 flyttedage pr. skoleår</strong> (kurser ≥ 12 uger). Parrer én <strong>reduceret uge (4 dage / 17 t.)</strong> med én <strong>forøget uge (6 dage / 25 t.)</strong>.</p>
 
-      ${
-        flyttedage.length > 0
-          ? `
-        <div class="rev-list" style="margin-bottom:.75rem;">
-          ${flyttedage
-            .map(
-              (fd) => `
-            <div class="rev-row">
-              <div>
-                <strong>Uge ${fd.fromWeek} (4 dage / 17 t.) → Uge ${fd.toWeek} (6 dage / 25 t.)</strong>
-                ${fd.note ? `<div class="small muted">${escapeHtml(fd.note)}</div>` : ''}
+        ${
+          flyttedage.length > 0
+            ? `
+          <div class="rev-list" style="margin-bottom:.75rem;">
+            ${flyttedage
+              .map(
+                (fd) => `
+              <div class="rev-row">
+                <div>
+                  <strong>Uge ${fd.fromWeek} (4 dage / 17 t.) → Uge ${fd.toWeek} (6 dage / 25 t.)</strong>
+                  ${fd.note ? `<div class="small muted">${escapeHtml(fd.note)}</div>` : ''}
+                </div>
+                <button type="button" class="btn btn-sm btn-danger-outline btn-del-flyt" data-id="${escapeHtml(fd.id)}">Fjern</button>
               </div>
-              <button type="button" class="btn btn-sm btn-danger-outline btn-del-flyt" data-id="${escapeHtml(fd.id)}">Fjern</button>
-            </div>
-          `
-            )
-            .join('')}
-        </div>
-      `
-          : '<p class="small muted">Ingen flyttedage registreret endnu.</p>'
-      }
+            `
+              )
+              .join('')}
+          </div>
+        `
+            : '<p class="small muted">Ingen flyttedage registreret endnu.</p>'
+        }
 
-      <form id="add-flyt-form" class="inline-form" style="padding-top:.6rem;border-top:1px solid var(--border);">
-        <select name="fromWeek" required>
-          <option value="">Fra uge (4d / 17t)...</option>
-          ${(sem.weeks || []).map((w) => `<option value="${w.week}">Uge ${w.week}: ${escapeHtml(w.title.slice(0, 28))}</option>`).join('')}
-        </select>
-        <span>→</span>
-        <select name="toWeek" required>
-          <option value="">Til uge (6d / 25t)...</option>
-          ${(sem.weeks || []).map((w) => `<option value="${w.week}">Uge ${w.week}: ${escapeHtml(w.title.slice(0, 28))}</option>`).join('')}
-        </select>
-        <input type="text" name="note" placeholder="Begrundelse (fx Restitutionsfredag → La Santa)" style="flex:1;min-width:200px;" />
-        <button type="submit" class="btn btn-primary btn-sm">+ Registrér flyttedag</button>
-      </form>
+        <form id="add-flyt-form" class="inline-form" style="padding-top:.6rem;border-top:1px solid var(--border);">
+          <select name="fromWeek" required>
+            <option value="">Fra uge (4d / 17t)...</option>
+            ${(sem.weeks || []).map((w) => `<option value="${w.week}">Uge ${w.week}: ${escapeHtml(w.title.slice(0, 28))}</option>`).join('')}
+          </select>
+          <span>→</span>
+          <select name="toWeek" required>
+            <option value="">Til uge (6d / 25t)...</option>
+            ${(sem.weeks || []).map((w) => `<option value="${w.week}">Uge ${w.week}: ${escapeHtml(w.title.slice(0, 28))}</option>`).join('')}
+          </select>
+          <input type="text" name="note" placeholder="Begrundelse (fx Restitutionsfredag → La Santa)" style="flex:1;min-width:200px;" />
+          <button type="submit" class="btn btn-primary btn-sm">+ Registrér flyttedag</button>
+        </form>
       </div>
     </details>
 
@@ -197,9 +211,9 @@ export function renderDashboard(container, store, _navigateToCourse) {
     <section class="card" style="margin-bottom:1.15rem;">
       <div class="section-head">
         <div>
-          <h2 style="margin:0;">📋 Uge-for-uge dokumentation: Undervisningstimer, UBAK & Aktivitetsdage (Uge 1–${c.weekReports.length})</h2>
+          <h2 style="margin:0;">📋 Uge-for-uge dokumentation: Undervisningstimer, UBAK &amp; Aktivitetsdage (Uge 1–${c.weekReports.length})</h2>
           <p class="muted small" style="margin:.2rem 0 0;">
-            Samlet dokumentation for at samtlige uger opfylder lovkravet om undervisningstimer (jf. § 14 & § 12 stk. 4) og at hovedsigtet (UBAK ≥ 50 %) er opfyldt både i gennemsnit (<strong>${c.avgUbakPct.toFixed(1).replace('.', ',')}%</strong>) og for en worst-case elevkombination (<strong>${c.worstCaseUbakPct.toFixed(1).replace('.', ',')}%</strong>).
+            Samlet dokumentation for at samtlige uger opfylder lovkravet om undervisningstimer (jf. § 14 &amp; § 12 stk. 4) og at hovedsigtet (UBAK ≥ 50 %) er opfyldt både i gennemsnit (<strong>${c.avgUbakPct.toFixed(1).replace('.', ',')}%</strong>) og for en worst-case elevkombination (<strong>${c.worstCaseUbakPct.toFixed(1).replace('.', ',')}%</strong>).
           </p>
         </div>
         <div class="head-actions">
@@ -211,7 +225,7 @@ export function renderDashboard(container, store, _navigateToCourse) {
         <table>
           <thead>
             <tr>
-              <th>Uge & Datoer</th>
+              <th>Uge &amp; Datoer</th>
               <th>Type</th>
               <th>Forløb / Overskrift</th>
               <th>Dage (Krav)</th>
@@ -262,7 +276,7 @@ export function renderDashboard(container, store, _navigateToCourse) {
               <td>${c.avgWeeklyUbakHours} t./uge</td>
               <td>${c.avgUbakPct}%</td>
               <td>${c.worstCaseUbakPct}%</td>
-              <td colspan="3">Lovkrav: ≥ 21 t./uge & ≥ 50 % UBAK over kurset</td>
+              <td colspan="3">Lovkrav: ≥ 21 t./uge &amp; ≥ 50 % UBAK over kurset</td>
             </tr>
             <tr style="background:#eff6ff;font-weight:800;">
               <td colspan="4">SAMLET DOKUMENTATION FOR HELE KURSET (${escapeHtml(sem.id)})</td>
@@ -277,7 +291,6 @@ export function renderDashboard(container, store, _navigateToCourse) {
         </table>
       </div>
     </section>
-
   `;
 
   container.querySelector('#btn-print-ubak-weeks')?.addEventListener('click', () => {
@@ -287,7 +300,7 @@ export function renderDashboard(container, store, _navigateToCourse) {
       return;
     }
     w.document.write(`<!doctype html><html lang="da"><head><meta charset="UTF-8" />
-      <title>Uge- & UBAK-dokumentation — ${escapeHtml(sem.title)}</title>
+      <title>Uge- &amp; UBAK-dokumentation — ${escapeHtml(sem.title)}</title>
       <style>
         @page { size: A4 portrait; margin: 11mm; }
         body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #0f172a; margin: 0; font-size: 11.5px; }
@@ -303,16 +316,16 @@ export function renderDashboard(container, store, _navigateToCourse) {
         tfoot td { border-top: 2px solid #1e3a8a; font-weight: 700; background: #f8fafc; }
         @media print { .no-print { display: none !important; } .sheet { margin: 0; max-width: none; padding: 0; } }
       </style></head><body>
-      <div class="bar no-print"><span>Uge- & UBAK-dokumentation: ${escapeHtml(sem.title)}</span><button onclick="window.print()">🖨 Udskriv / Gem PDF</button></div>
+      <div class="bar no-print"><span>Uge- &amp; UBAK-dokumentation: ${escapeHtml(sem.title)}</span><button onclick="window.print()">🖨 Udskriv / Gem PDF</button></div>
       <div class="sheet">
         <div class="hdr">
-          <div style="font-size:10px;font-weight:800;letter-spacing:1.4px;color:#1d4ed8;">VEJLE IDRÆTSHØJSKOLE · LOV- & UBAK-DOKUMENTATION</div>
-          <h1>Undervisningstimer, Aktivitetsdage & UBAK pr. uge — ${escapeHtml(sem.title)}</h1>
+          <div style="font-size:10px;font-weight:800;letter-spacing:1.4px;color:#1d4ed8;">VEJLE IDRÆTSHØJSKOLE · LOV- &amp; UBAK-DOKUMENTATION</div>
+          <h1>Undervisningstimer, Aktivitetsdage &amp; UBAK pr. uge — ${escapeHtml(sem.title)}</h1>
           <div style="color:#475569;">Kursusperiode: ${escapeHtml(sem.startDate)} til ${escapeHtml(sem.endDate)} (${c.weekReports.length} uger / ${c.totalCourseDays} dage)</div>
         </div>
         <div class="summary-box">
           <strong>Samlet konklusion:</strong> Kurset har i alt <strong>${c.totalStudentHours} undervisningstimer</strong> (gennemsnit <strong>${c.avgWeeklyHours} t./uge</strong> mod lovkravet på min. 21 t./uge).
-          Undervisning af bred almen karakter (UBAK) udgør i gennemsnit <strong>${c.avgUbakPct}% (${c.avgStudentUbakHours} t.)</strong> — og selv for en elev med den lavest mulige UBAK-fagkombination (worst-case) udgør UBAK <strong>${c.worstCaseUbakPct}%</strong>, hvilket dokumenterer, at mere end halvdelen af undervisningen på kurset opfylder hovedsigtet (jf. Højskolelovens § 1 & § 14).
+          Undervisning af bred almen karakter (UBAK) udgør i gennemsnit <strong>${c.avgUbakPct}% (${c.avgStudentUbakHours} t.)</strong> — og selv for en elev med den lavest mulige UBAK-fagkombination (worst-case) udgør UBAK <strong>${c.worstCaseUbakPct}%</strong>, hvilket dokumenterer, at mere end halvdelen af undervisningen på kurset opfylder hovedsigtet (jf. Højskolelovens § 1 &amp; § 14).
         </div>
         <table>
           <thead>
@@ -372,25 +385,25 @@ export function renderDashboard(container, store, _navigateToCourse) {
       renderDashboard(container, store, _navigateToCourse);
     });
   });
-  container.querySelector('#btn-goto-print')?.addEventListener('click', () => {
-    complianceSubTab = 'pdf';
-    renderDashboard(container, store, _navigateToCourse);
-  });
 
-  container.querySelectorAll('.law-note-inp').forEach((inp) => {
-    let t = null;
-    inp.addEventListener('input', (e) => {
+  container.querySelectorAll('.law-note-inp').forEach((el) => {
+    const inp = /** @type {HTMLInputElement} */ (el);
+    /** @type {ReturnType<typeof setTimeout> | undefined} */
+    let t;
+    inp.addEventListener('input', () => {
       clearTimeout(t);
-      t = setTimeout(() => store.updateLawChecklistNote(e.target.dataset.id, e.target.value), 450);
+      t = setTimeout(() => store.updateLawChecklistNote(inp.dataset.id, inp.value), 450);
     });
-    inp.addEventListener('change', (e) => store.updateLawChecklistNote(e.target.dataset.id, e.target.value));
+    inp.addEventListener('change', () => store.updateLawChecklistNote(inp.dataset.id, inp.value));
   });
 
-  container.querySelectorAll('.law-chk').forEach((chk) => {
-    chk.addEventListener('change', (e) => store.toggleLawChecklist(e.target.dataset.id));
+  container.querySelectorAll('.law-chk').forEach((el) => {
+    const chk = /** @type {HTMLInputElement} */ (el);
+    chk.addEventListener('change', () => store.toggleLawChecklist(chk.dataset.id));
   });
 
-  container.querySelectorAll('.law-jump').forEach((btn) => {
+  container.querySelectorAll('.law-jump').forEach((el) => {
+    const btn = /** @type {HTMLElement} */ (el);
     btn.addEventListener('click', (e) => {
       e.preventDefault();
       window.dispatchEvent(new CustomEvent('vih:navigate', { detail: { view: btn.dataset.view } }));
@@ -399,18 +412,19 @@ export function renderDashboard(container, store, _navigateToCourse) {
 
   container.querySelector('#add-flyt-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const fd = new FormData(e.target);
+    const fd = new FormData(/** @type {HTMLFormElement} */ (e.target));
     const fromW = Number(fd.get('fromWeek'));
     const toW = Number(fd.get('toWeek'));
     if (fromW === toW) {
       showToast('En flyttedag skal gå mellem to forskellige kursusuger.');
       return;
     }
-    await store.addFlyttedag(fromW, toW, fd.get('note'));
+    await store.addFlyttedag(fromW, toW, fdStr(fd, 'note'));
     showToast(`Flyttedag registreret: Uge ${fromW} → Uge ${toW}`);
   });
 
-  container.querySelectorAll('.btn-del-flyt').forEach((btn) => {
+  container.querySelectorAll('.btn-del-flyt').forEach((el) => {
+    const btn = /** @type {HTMLElement} */ (el);
     btn.addEventListener('click', () => store.deleteFlyttedag(btn.dataset.id));
   });
 }

@@ -262,7 +262,7 @@ function inferStyleAndDefaultsFromTitle(rawTitle, startMin, paletteItems, mode) 
         color: p.color,
         textColor: p.textColor || '#ffffff',
         type: p.type || 'undervisning',
-        ubakPct: Number(p.ubakPct ?? (p.type === 'pause' ? 0 : 50)),
+        ubakPct: (p.type || 'undervisning') === 'undervisning' ? Number(p.ubakPct ?? 50) : 0,
         isDisruption: Boolean(p.isDisruption)
       };
     }
@@ -328,7 +328,7 @@ function inferStyleAndDefaultsFromTitle(rawTitle, startMin, paletteItems, mode) 
       color: '#0d9488',
       textColor: '#ffffff',
       type: 'samvaer',
-      ubakPct: 80,
+      ubakPct: 0,
       isDisruption: mode === 'week_override'
     };
   }
@@ -551,6 +551,8 @@ export function parseSmartScheduleText(rawText, opts = {}) {
       let color = inferred.color;
       let textColor = inferred.textColor;
       let note = '';
+      let teacherNote = '';
+      let staffOnly = false;
       let teachers = [];
       const links = [];
       const descParts = [];
@@ -563,20 +565,39 @@ export function parseSmartScheduleText(rawText, opts = {}) {
           seg.match(/^(?:ubak\s*[:=]?\s*)?(\d{1,3})\s*%$/i) || seg.match(/^ubak\s*[:=]\s*(\d{1,3})$/i);
         if (pctMatch) {
           ubakPct = Math.max(0, Math.min(100, Number(pctMatch[1])));
-          if (modType === 'pause' && ubakPct > 0) modType = 'undervisning';
+          if (modType !== 'undervisning' && ubakPct > 0) modType = 'undervisning';
           continue;
         }
 
         // Type-nøgleord
-        if (/^(pause|måltid|maltid|fri)$/i.test(sLow)) {
+        if (/^(pause|måltid|maltid)$/i.test(sLow)) {
           modType = 'pause';
           ubakPct = 0;
           color = '#e2e8f0';
           textColor = '#334155';
           continue;
         }
-        if (/^(samvær|samvaer|pæd\.?\s*samvær|paed\.?\s*samvaer)$/i.test(sLow)) {
+        if (/^(praktisk|transport|logistik)$/i.test(sLow)) {
+          modType = 'praktisk';
+          ubakPct = 0;
+          color = '#64748b';
+          textColor = '#ffffff';
+          continue;
+        }
+        if (/^(frivillig|frivilligt|fri)$/i.test(sLow)) {
+          modType = 'frivillig';
+          ubakPct = 0;
+          color = '#16a34a';
+          textColor = '#ffffff';
+          continue;
+        }
+        if (/^(samvær|samvaer|pæd\.?\s*samvær|paed\.?\s*samvaer|fællesskab)$/i.test(sLow)) {
           modType = 'samvaer';
+          ubakPct = 0;
+          if (color === '#2563eb' || color === '#0284c7') {
+            color = '#7c3aed';
+            textColor = '#ffffff';
+          }
           continue;
         }
         if (/^(uv|undervisning)$/i.test(sLow)) {
@@ -588,6 +609,23 @@ export function parseSmartScheduleText(rawText, opts = {}) {
         if (seg.startsWith('@') || /^(?:lærere?|undervisere?)\s*:/i.test(seg)) {
           const rawT = seg.replace(/^(?:lærere?|undervisere?)\s*:\s*/i, '');
           teachers = [...new Set([...teachers, ...resolveTeacherTokens(rawT, teachersList)])];
+          continue;
+        }
+
+        // Kun for lærere (`kun lærere` / `lærermøde` / `intern`)
+        if (/^(?:🔒\s*)?(?:kun\s+lærere?|kun\s+laerere?|intern|staff)$/i.test(seg)) {
+          staffOnly = true;
+          if (modType === 'undervisning' || modType === 'samvaer') modType = 'praktisk';
+          ubakPct = 0;
+          continue;
+        }
+
+        // Intern lærernote (`🔒 ...` eller `Lærernote: ...`)
+        if (seg.startsWith('🔒') || /^(?:lærernote|laerernote|intern\s+note)\s*:/i.test(seg)) {
+          teacherNote = seg
+            .replace(/^🔒\s*/, '')
+            .replace(/^(?:lærernote|laerernote|intern\s+note)\s*:\s*/i, '')
+            .trim();
           continue;
         }
 
@@ -630,8 +668,10 @@ export function parseSmartScheduleText(rawText, opts = {}) {
             targetTrack && modType !== 'pause' && inferred.color === '#2563eb' ? targetTrack.color : color,
           textColor,
           type: modType,
-          ubakPct: modType === 'pause' ? 0 : ubakPct,
+          ubakPct: modType === 'undervisning' ? ubakPct : 0,
           note,
+          ...(staffOnly ? { staffOnly: true } : {}),
+          ...(teacherNote ? { teacherNote } : {}),
           ...(teachers.length > 0 ? { teachers } : {}),
           ...(content ? { content } : {}),
           ...(links.length > 0 ? { links } : {}),
@@ -693,11 +733,15 @@ export function parseSmartScheduleText(rawText, opts = {}) {
 function formatBlockLineForExport(b, teacherMap) {
   const parts = [`${b.start}-${b.end} ${b.title}`];
   if (b.type === 'pause') {
-    if (!/\b(morgenmad|frokost|aftensmad|pause)\b/i.test(b.title || '')) {
-      parts.push('pause');
+    if (!/\b(morgenmad|frokost|aftensmad|pause|måltid)\b/i.test(b.title || '')) {
+      parts.push('måltid');
     }
   } else if (b.type === 'samvaer') {
     parts.push('samvær');
+  } else if (b.type === 'frivillig') {
+    parts.push('frivilligt');
+  } else if (b.type === 'praktisk') {
+    parts.push('praktisk');
   } else {
     parts.push(`${b.ubakPct ?? 50}%`);
   }
@@ -708,8 +752,14 @@ function formatBlockLineForExport(b, teacherMap) {
       .filter(Boolean);
     if (inits.length > 0) parts.push(`@${inits.join(',')}`);
   }
+  if (b.staffOnly) {
+    parts.push('kun lærere');
+  }
   if ((b.note || '').trim()) {
     parts.push(`📍 ${b.note.trim()}`);
+  }
+  if ((b.teacherNote || '').trim()) {
+    parts.push(`🔒 ${b.teacherNote.trim()}`);
   }
   if ((b.content || '').trim()) {
     parts.push(b.content.trim().replace(/\s*\n+\s*/g, ' '));
@@ -821,8 +871,8 @@ export function buildScheduleAiPromptText({
     '2. Skriv ét modul pr. linje under dagen i formatet:',
     '   HH:MM-HH:MM Titel | Valgfrie detaljer adskilt af |',
     '3. Brug kun relevante detaljer efter | (i valgfri rækkefølge):',
-    '   - UBAK-procent for undervisning: fx "50%" eller "100%" (udelad på måltider/pauser)',
-    '   - Type hvis det IKKE er undervisning: skriv "pause" ved måltider/pauser/indkvartering, eller "samvær" ved rent socialt samvær',
+    '   - UBAK-procent KUN for undervisning: fx "50%" eller "100%" (skriv aldrig UBAK-% på samvær, frivilligt, praktisk eller måltider)',
+    '   - Type hvis det IKKE er undervisning: skriv "samvær" (pæd. samvær), "frivilligt", "praktisk" (transport/logistik) eller "måltid"',
     '   - Lærer-initialer med @: fx "@SO,TG" (kun hvis lærere fremgår)',
     '   - Lokale med 📍: fx "📍 Foredragssalen" (kun hvis lokale fremgår)',
     '   - Kort pædagogisk indholdsbeskrivelse på 1 sætning til indholdsplanen (meget gerne på undervisningsmoduler)',

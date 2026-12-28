@@ -1,3 +1,4 @@
+import { formatScheduleBlockTypeLabel } from '../domain/schedule-palette.js';
 /**
  * Officiel A4/PDF-udskrift af Indholdsplan for Korte Højskolekurser (`src/ui/short-course-print.js`).
  */
@@ -7,7 +8,11 @@ import {
   formatShortDayMonth,
   formatSpecialDateTimeSpan
 } from '../domain/calendar-engine.js';
-import { evaluateShortCourseCompliance, SHORT_COURSE_DOC_SECTIONS } from '../domain/short-courses-engine.js';
+import {
+  buildCombinedShortCourseTeachers,
+  evaluateShortCourseCompliance,
+  SHORT_COURSE_DOC_SECTIONS
+} from '../domain/short-courses-engine.js';
 import {
   buildCombinedAllTracksSchedule,
   normalizeSpecialWeekSubTracks
@@ -18,6 +23,7 @@ import { renderStaticVisualScheduleHtml } from './schedule-print.js';
 import { escapeHtml, showToast } from './utils.js';
 
 function renderSingleCourseMinistryPrintHtml(course, yearDoc, teachersList, includeYearDocsInline = false) {
+  teachersList = buildCombinedShortCourseTeachers(teachersList, yearDoc);
   const comp = evaluateShortCourseCompliance(course, yearDoc, teachersList);
   const tMap = new Map((teachersList || []).map((t) => [t.id, t]));
   const leadersTxt =
@@ -25,14 +31,14 @@ function renderSingleCourseMinistryPrintHtml(course, yearDoc, teachersList, incl
   const subTracks = normalizeSpecialWeekSubTracks(course.subTracks);
   const allBlocks =
     subTracks.length > 0 ? buildCombinedAllTracksSchedule(comp.mergedCommon, subTracks) : comp.mergedCommon;
-  const nonPause = allBlocks.filter((b) => b && b.type !== 'pause');
+  const nonPause = allBlocks.filter((b) => b && !b.staffOnly && b.type !== 'pause' && b.type !== 'praktisk');
   const colMap = new Map(comp.customDays.map((c) => [c.key, c]));
 
   return `
     <article class="sc-print-course">
       <div class="sc-course-hdr">
         <div>
-          <div class="kicker">${escapeHtml(course.department || yearDoc.label)} · KORT HØJSKOLEKURSUS</div>
+          <div class="kicker">${escapeHtml(yearDoc.label)} · KORT HØJSKOLEKURSUS</div>
           <h2>${escapeHtml(course.icon || '☀️')} ${escapeHtml(course.title)}</h2>
           <div class="meta">
             <strong>Periode:</strong> ${escapeHtml(formatSpecialDateTimeSpan(course))} (${comp.courseDays} kursusdøgn = ${String(comp.subsidyWeeks).replace('.', ',')} tilskudsuge) ·
@@ -76,6 +82,7 @@ function renderSingleCourseMinistryPrintHtml(course, yearDoc, teachersList, incl
           ${
             tr.schedule.length > 0
               ? renderStaticVisualScheduleHtml(tr.schedule, {
+                  audience: 'student',
                   dayCount: comp.customDays.length || 7,
                   customDays: comp.customDays,
                   travelMeta: {
@@ -160,7 +167,7 @@ function renderSingleCourseMinistryPrintHtml(course, yearDoc, teachersList, incl
                 const scopeTxt = m._fromSubTrackId
                   ? `${m._fromSubTrackIcon || ''} ${m._fromSubTrackName}`
                   : m._isFromSharedWeekFrame
-                    ? 'Fælles ugeramme'
+                    ? `${m._sharedFrameIcon || '🏡'} ${m._sharedFrameName || 'Fællesramme'}`
                     : subTracks.length > 0
                       ? 'Fællesskema'
                       : '';
@@ -173,7 +180,7 @@ function renderSingleCourseMinistryPrintHtml(course, yearDoc, teachersList, incl
                   <td><strong>${escapeHtml(dTxt)}</strong><br/>${escapeHtml(m.start)}–${escapeHtml(m.end)}</td>
                   <td><strong>${escapeHtml(dispTitle)}</strong>${scopeTxt ? `<br/><span class="meta">${escapeHtml(scopeTxt)}</span>` : ''}${inits ? `<br/><span class="meta">Lærer: ${escapeHtml(inits)}</span>` : ''}</td>
                   <td>${escapeHtml(m.content || '—')}</td>
-                  <td>${m.type === 'undervisning' ? `<strong>UV (${m.ubakPct ?? 0}%)</strong>` : 'Pæd. samvær'}</td>
+                  <td>${m.type === 'undervisning' ? `<strong>UV (${m.ubakPct ?? 0}%)</strong>` : escapeHtml(formatScheduleBlockTypeLabel(m.type))}</td>
                 </tr>
               `;
               })

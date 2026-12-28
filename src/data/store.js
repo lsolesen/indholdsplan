@@ -52,7 +52,11 @@ import {
 } from '../domain/semester-importer.js';
 import { healSemesterIntegrity } from '../domain/semester-integrity.js';
 import {
-  inferDepartmentFromStartDate,
+  buildCombinedShortCourseTeachers,
+  computeShortCourseWeekKey,
+  getNormalizedWeekSharedFrames,
+  parseShortCourseWeekNumber,
+  resolveActiveSharedFrameIdsForCourse,
   syncShortCoursesFromAnnualPlan
 } from '../domain/short-courses-engine.js';
 import { inferPrimaryWeekForDateRange } from '../domain/special-week-dates.js';
@@ -64,11 +68,13 @@ import {
 import {
   buildPublicCourseShareDoc,
   buildPublicShortCourseShareDoc,
+  buildPublicShortCourseTeacherWeekShareDoc,
   buildPublicSpecialWeekShareDoc,
   generateRandomShareId,
   normalizeCourseShareConfig,
   normalizeShortCourseSharesMap,
-  normalizeSpecialWeekShareConfig
+  normalizeSpecialWeekShareConfig,
+  normalizeTeacherWeekShareConfig
 } from '../domain/student-share.js';
 import { clearTombstoneForRestore, recordTrashItem, stripTrashPayloadsForDoc } from '../domain/trash-bin.js';
 import { firebaseConfig, USE_FIREBASE } from '../firebase-config.js';
@@ -1952,6 +1958,11 @@ class IndholdsplanStore {
     return didChange || touchedSemesters.length > 0 || touchedShortYears.length > 0;
   }
 
+  _sanitizeShortCourseTeachers(rawList, yrDoc = null, { allowPlainInitials = false } = {}) {
+    const pool = buildCombinedShortCourseTeachers(this.state?.teachers || [], yrDoc);
+    return sanitizeCanonicalTeacherTokens(rawList, pool, { allowPlainInitials });
+  }
+
   _sanitizeTeacherEmails(rawList, { allowPlainInitials = false } = {}) {
     return sanitizeCanonicalTeacherTokens(rawList, this.state?.teachers || [], { allowPlainInitials });
   }
@@ -1990,7 +2001,8 @@ class IndholdsplanStore {
               if (o?.studentShare?.enabled) this._syncPublicShareForOfferingObj(semObj, o);
             }
             for (const sw of semObj.specialWeeks || []) {
-              if (sw?.studentShare?.enabled) this._syncPublicShareForSpecialWeekObj(semObj, sw);
+              if (sw?.studentShare?.enabled || sw?.staffShare?.enabled)
+                this._syncPublicShareForSpecialWeekObj(semObj, sw);
             }
             if (this.mode === 'firebase' && this.db && this.authStatus === 'ready') {
               await this._saveWholeSemesterToFirestore(semObj);
@@ -2285,7 +2297,7 @@ class IndholdsplanStore {
     delete cleanYr._deleted;
     for (const sc of cleanYr.courses || []) {
       if (sc && Array.isArray(sc.leaders)) {
-        sc.leaders = this._sanitizeTeacherEmails(sc.leaders, { allowPlainInitials: true });
+        sc.leaders = this._sanitizeShortCourseTeachers(sc.leaders, cleanYr, { allowPlainInitials: true });
       }
     }
 
@@ -3170,7 +3182,7 @@ class IndholdsplanStore {
 
     const nextSw = { ...prevSw, ...updates, updatedAt: nowIso };
     const nextFt = { ...(prevSw.fieldTimestamps || {}) };
-    for (const fk of ['purpose', 'scheduleNotes', 'internalNotes', 'links', 'studentShare']) {
+    for (const fk of ['purpose', 'scheduleNotes', 'internalNotes', 'links', 'studentShare', 'staffShare']) {
       if (fk in updates) nextFt[fk] = nowIso;
     }
     if (
@@ -3301,6 +3313,9 @@ class IndholdsplanStore {
     this._persistLocal({ kind: 'special_week', entityId: swId, alsoSyncSemMeta: true });
     if (target?.studentShare?.shareId) {
       this._publishOrUnpublishPublicShareDoc(target.studentShare.shareId, false, null);
+    }
+    if (target?.staffShare?.shareId) {
+      this._publishOrUnpublishPublicShareDoc(target.staffShare.shareId, false, null);
     }
     this._markSaved();
     this._notify('local');
@@ -4498,6 +4513,84 @@ class IndholdsplanStore {
     }));
   }
 
+  async moveScheduleBlockToIsoDate({
+    targetIso = '',
+    updatedBlock = null,
+    preferSpecial = false,
+    excludeSwId = ''
+  } = {}) {
+    const sem = this.getSemester();
+    if (!sem || !updatedBlock || !/^\d{4}-\d{2}-\d{2}$/.test(targetIso)) {
+      return { ok: false, reason: 'invalid_date' };
+    }
+
+    const newBlkId = `blk-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
+    const cleanClone = (extra) => {
+      const copy = { ...structuredCloneSafe(updatedBlock), id: newBlkId, keepOnOffDay: true, ...extra };
+      delete copy._isOverwritten;
+      delete copy._overwrites;
+      delete copy._isDisruption;
+      delete copy._mealOverlapMin;
+      delete copy._underDisruptionMeal;
+      return copy;
+    };
+
+    const swCandidates = (sem.specialWeeks || [])
+      .filter((sw) => sw && sw.id !== excludeSwId && sw.startDate && sw.endDate)
+      .sort((a, b) => Number(a.category === 'saerlig_dag') - Number(b.category === 'saerlig_dag'));
+
+    let swHit = null;
+    for (const sw of swCandidates) {
+      const cols = buildDateRangeColumns(sw.startDate, sw.endDate) || [];
+      const col = cols.find((c) => c.isoDate === targetIso);
+      if (col) {
+        swHit = { sw, colKey: col.key };
+        break;
+      }
+    }
+
+    let wkHit = null;
+    for (const w of sem.weeks || []) {
+      const wMap = getWeekDatesMap(sem, w.week) || {};
+      const entry = Object.entries(wMap).find(([, iso]) => iso === targetIso);
+      if (entry) {
+        wkHit = { weekObj: w, dayKey: entry[0] };
+        break;
+      }
+    }
+
+    const isWeekendDay = wkHit && (wkHit.dayKey === 'lor' || wkHit.dayKey === 'son');
+    if (swHit && (preferSpecial || !wkHit || wkHit.weekObj.kind !== 'normal' || isWeekendDay)) {
+      const placed = cleanClone({ day: swHit.colKey });
+      await this.updateSpecialWeek(swHit.sw.id, { schedule: [...(swHit.sw.schedule || []), placed] }, true);
+      return {
+        ok: true,
+        targetLabel: swHit.sw.title,
+        weekNum: swHit.sw.week
+      };
+    }
+
+    if (wkHit && !isWeekendDay) {
+      const tpl = this.getTemplateForWeek(sem, wkHit.weekObj);
+      const baseBlocks = Array.isArray(wkHit.weekObj.overrideSchedule)
+        ? structuredCloneSafe(wkHit.weekObj.overrideSchedule)
+        : structuredCloneSafe(tpl?.schedule || []);
+      const placed = cleanClone({
+        day: wkHit.dayKey,
+        isDisruption: updatedBlock.isDisruption ?? true,
+        parallelWithNormal: updatedBlock.parallelWithNormal ?? false
+      });
+      await this.saveWeekOverrideSchedule(wkHit.weekObj.week, [...baseBlocks, placed], true);
+      return {
+        ok: true,
+        targetLabel: `Uge ${wkHit.weekObj.week}`,
+        weekNum: wkHit.weekObj.week
+      };
+    }
+
+    return { ok: false, reason: 'outside_semester' };
+  }
+
   async saveDisruptionPalette(newPaletteList) {
     const cleaned = (newPaletteList || [])
       .filter((x) => x && String(x.title || '').trim())
@@ -4510,8 +4603,10 @@ class IndholdsplanStore {
           textColor: computeContrastTextColor(color),
           duration: Math.max(15, Math.min(600, Number(x.duration) || 90)),
           defaultStart: x.defaultStart || '10:00',
-          type: ['undervisning', 'samvaer', 'pause'].includes(x.type) ? x.type : 'samvaer',
-          ubakPct: Math.max(0, Math.min(100, Number(x.ubakPct ?? 80))),
+          type: ['undervisning', 'samvaer', 'frivillig', 'praktisk', 'pause'].includes(x.type)
+            ? x.type
+            : 'samvaer',
+          ubakPct: x.type === 'undervisning' ? Math.max(0, Math.min(100, Number(x.ubakPct ?? 50))) : 0,
           quickOnOffDay: Boolean(x.quickOnOffDay)
         };
       });
@@ -5781,6 +5876,7 @@ class IndholdsplanStore {
     const map = this.getAnnualPlansMap();
     const yr = Number(startYearNum) || 2028;
     const id = `${yr}/${yr + 1}`;
+    if (this._deletedShortYearIds) this._deletedShortYearIds.delete(id);
     if (map[id] && !map[id]._deleted) return map[id];
     map[id] = buildEmptySchoolYearPlan(yr);
     this._persistLocal({ kind: 'annual_plans', entityId: id });
@@ -5845,6 +5941,10 @@ class IndholdsplanStore {
     target.updatedAt = nowIso;
     plan.updatedAt = nowIso;
     this._persistLocal({ kind: 'annual_plans', entityId: yearId });
+    if (!proposalId && (created.courseType === 'short' || created.courseType === 'medium')) {
+      await this.ensureShortCourseYearLoaded(yearId);
+      this._autoSyncShortYearWithAnnualPlan(yearId);
+    }
     this._markSaved();
     this._notify();
     return created;
@@ -5860,6 +5960,9 @@ class IndholdsplanStore {
     target.updatedAt = nowIso;
     plan.updatedAt = nowIso;
     this._persistLocal({ kind: 'annual_plans', entityId: yearId });
+    if (!proposalId) {
+      this._autoSyncShortYearWithAnnualPlan(yearId);
+    }
     this._markSaved();
     if (!silent) this._notify();
   }
@@ -5882,6 +5985,16 @@ class IndholdsplanStore {
       : null;
     stampTombstone(plan, courseId, nowIso);
     target.courses = target.courses.filter((c) => c.id !== courseId);
+    if (!proposalId && removed && (removed.courseType === 'short' || removed.courseType === 'medium')) {
+      const yrDoc = this.state?.shortCourseYears?.[yearId];
+      const linkedSc =
+        yrDoc && !yrDoc._isStub
+          ? (yrDoc.courses || []).find((sc) => sc.annualCourseId === courseId || sc.id === `sc-${courseId}`)
+          : null;
+      if (linkedSc) {
+        await this.deleteShortCourse(linkedSc.id, yearId, { skipAnnualSync: true });
+      }
+    }
     target.updatedAt = nowIso;
     plan.updatedAt = nowIso;
     this._persistLocal({ kind: 'annual_plans', entityId: yearId });
@@ -5975,6 +6088,7 @@ class IndholdsplanStore {
     plan.courses = JSON.parse(JSON.stringify(prop.courses || []));
     plan.updatedAt = nowIso;
     this._persistLocal({ kind: 'annual_plans', entityId: yearId });
+    this._autoSyncShortYearWithAnnualPlan(yearId);
     this._markSaved();
     this._notify();
     return true;
@@ -6320,6 +6434,20 @@ class IndholdsplanStore {
         );
       } else if (p.scopeKind === 'short_course' && p.courseId) {
         await this.updateShortCourse(p.courseId, { schedule: structuredCloneSafe(p.previousSchedule) }, true);
+      } else if (p.scopeKind === 'short_week_named_frame' && p.yearId && p.weekKey && p.frame) {
+        clearTombstoneForRestore(this.getShortCourseYear(p.yearId), p.frame.id);
+        await this.saveShortCourseWeekNamedFrame(
+          p.yearId,
+          p.weekKey,
+          {
+            frameId: p.frame.id,
+            name: p.frame.name,
+            icon: p.frame.icon || '🏡',
+            defaultForAll: p.frame.defaultForAll !== false,
+            schedule: structuredCloneSafe(p.previousSchedule)
+          },
+          true
+        );
       } else if (p.scopeKind === 'short_week_frame' && p.yearId && p.weekKey) {
         await this.saveShortCourseSharedWeekFrame(
           p.yearId,
@@ -6515,15 +6643,26 @@ class IndholdsplanStore {
   }
 
   _syncPublicShareForSpecialWeekObj(sem, sw) {
-    if (!sem || !sw || !sw.studentShare?.shareId) return;
-    const cfg = normalizeSpecialWeekShareConfig(sw.studentShare);
-    if (!cfg.enabled) {
-      this._publishOrUnpublishPublicShareDoc(cfg.shareId, false, null);
-      return;
+    if (!sem || !sw) return;
+    const teachers = this.state?.teachers || [];
+    const settings = this.getSettings();
+    if (sw.studentShare?.shareId) {
+      const sCfg = normalizeSpecialWeekShareConfig(sw.studentShare);
+      if (!sCfg.enabled) {
+        this._publishOrUnpublishPublicShareDoc(sCfg.shareId, false, null);
+      } else {
+        const pubDoc = buildPublicSpecialWeekShareDoc(sem, sw, teachers, settings, { audience: 'student' });
+        if (pubDoc) this._publishOrUnpublishPublicShareDoc(sCfg.shareId, true, pubDoc);
+      }
     }
-    const pubDoc = buildPublicSpecialWeekShareDoc(sem, sw, this.state?.teachers || [], this.getSettings());
-    if (pubDoc) {
-      this._publishOrUnpublishPublicShareDoc(cfg.shareId, true, pubDoc);
+    if (sw.staffShare?.shareId) {
+      const tCfg = normalizeSpecialWeekShareConfig(sw.staffShare);
+      if (!tCfg.enabled) {
+        this._publishOrUnpublishPublicShareDoc(tCfg.shareId, false, null);
+      } else {
+        const staffDoc = buildPublicSpecialWeekShareDoc(sem, sw, teachers, settings, { audience: 'staff' });
+        if (staffDoc) this._publishOrUnpublishPublicShareDoc(tCfg.shareId, true, staffDoc);
+      }
     }
   }
 
@@ -6564,6 +6703,40 @@ class IndholdsplanStore {
     }
 
     await this.updateSpecialWeek(swId, { studentShare: nextCfg }, false);
+    return nextCfg;
+  }
+
+  /**
+   * Gemmer og publicerer separat login-fri Lærer-QR (`staffShare`) for en Rejseuge / Temauge / Særlig dag.
+   */
+  async saveSpecialWeekStaffShareConfig(swId, configPatch = {}, { regenerateToken = false } = {}) {
+    const sem = this.getSemester();
+    const sw = (sem?.specialWeeks || []).find((s) => s.id === swId);
+    if (!sem || !sw) return null;
+
+    const defaultBase = sw.staffShare || {
+      showDescriptions: true,
+      showTeachers: true,
+      showWeekLinks: true,
+      showScheduleNotes: true,
+      showPauses: true
+    };
+    const prevCfg = normalizeSpecialWeekShareConfig(defaultBase);
+    const oldShareId = prevCfg.shareId;
+    const nextShareId = regenerateToken || !oldShareId ? generateRandomShareId() : oldShareId;
+
+    const nextCfg = normalizeSpecialWeekShareConfig({
+      ...prevCfg,
+      ...configPatch,
+      shareId: nextShareId,
+      updatedAt: new Date().toISOString()
+    });
+
+    if (regenerateToken && oldShareId && oldShareId !== nextShareId) {
+      await this._publishOrUnpublishPublicShareDoc(oldShareId, false, null);
+    }
+
+    await this.updateSpecialWeek(swId, { staffShare: nextCfg }, false);
     return nextCfg;
   }
 
@@ -6664,9 +6837,18 @@ class IndholdsplanStore {
       for (const sem of allSems || []) {
         for (const sw of sem.specialWeeks || []) {
           if (sw?.studentShare?.enabled && sw?.studentShare?.shareId === shareId) {
-            const built = buildPublicSpecialWeekShareDoc(sem, sw, teachers, settings);
+            const built = buildPublicSpecialWeekShareDoc(sem, sw, teachers, settings, {
+              audience: 'student'
+            });
             if (built) await idbStorage.putRecord('publicShares', built);
             return built;
+          }
+          if (sw?.staffShare?.enabled && sw?.staffShare?.shareId === shareId) {
+            const builtStaff = buildPublicSpecialWeekShareDoc(sem, sw, teachers, settings, {
+              audience: 'staff'
+            });
+            if (builtStaff) await idbStorage.putRecord('publicShares', builtStaff);
+            return builtStaff;
           }
         }
         for (const off of sem.offerings || []) {
@@ -6764,11 +6946,28 @@ class IndholdsplanStore {
     return map[first];
   }
 
+  _autoSyncShortYearWithAnnualPlan(yearId, { persist = true } = {}) {
+    const ap = this.getAnnualPlansMap()?.[yearId];
+    const yrDoc = this.state?.shortCourseYears?.[yearId];
+    if (!ap || !yrDoc || yrDoc._isStub) return false;
+    const { updatedYearDoc, addedCount, updatedDatesCount, updatedMetaCount } =
+      syncShortCoursesFromAnnualPlan(yrDoc, ap);
+    if (addedCount === 0 && updatedDatesCount === 0 && !updatedMetaCount) return false;
+    this.state.shortCourseYears[yearId] = updatedYearDoc;
+    if (persist) {
+      this._persistShortCourseYear(yearId, null, null, true);
+    }
+    return true;
+  }
+
   async ensureShortCourseYearLoaded(yearId) {
     if (!yearId) return null;
     const map = this.getShortCourseYearsMap();
     const cur = map[yearId];
-    if (cur && !cur._isStub) return cur;
+    if (cur && !cur._isStub) {
+      this._autoSyncShortYearWithAnnualPlan(yearId);
+      return this.state.shortCourseYears[yearId];
+    }
 
     let loaded = await idbStorage.getRecord('shortCourseYears', yearId);
     if (!loaded || loaded._isStub) {
@@ -6788,7 +6987,8 @@ class IndholdsplanStore {
     if (this.mode === 'firebase' && this.db && this.authStatus === 'ready' && !this.isCalendarOnlyUser()) {
       await this._loadShortCourseYearFromFirestore(yearId);
     }
-    return map[yearId];
+    this._autoSyncShortYearWithAnnualPlan(yearId);
+    return this.state.shortCourseYears[yearId];
   }
 
   async setCurrentShortYear(yearId) {
@@ -7007,6 +7207,149 @@ class IndholdsplanStore {
     }
   }
 
+  _syncPublicTeacherSharesForShortYear(yrDoc, onlyWeekKey = '') {
+    if (!yrDoc || !yrDoc.teacherWeekShares) return;
+    const globalTeachers = this.state?.teachers || [];
+    const settings = this.getSettings();
+    for (const [shareKey, rawCfg] of Object.entries(yrDoc.teacherWeekShares)) {
+      const sepIdx = shareKey.indexOf('::');
+      if (sepIdx === -1) continue;
+      const wkKey = shareKey.slice(0, sepIdx);
+      const tid = shareKey.slice(sepIdx + 2);
+      if (onlyWeekKey && wkKey !== onlyWeekKey) continue;
+      const cfg = normalizeTeacherWeekShareConfig(rawCfg);
+      if (!cfg.shareId) continue;
+      if (!cfg.enabled) {
+        this._publishOrUnpublishPublicShareDoc(cfg.shareId, false, null);
+      } else {
+        const pubDoc = buildPublicShortCourseTeacherWeekShareDoc(yrDoc, wkKey, tid, globalTeachers, settings);
+        if (pubDoc) this._publishOrUnpublishPublicShareDoc(cfg.shareId, true, pubDoc);
+      }
+    }
+  }
+
+  async addShortCourseExternalTeacher(
+    yearId = this.currentShortYearId,
+    /** @type {Record<string, any>} */ teacherData = {}
+  ) {
+    const yrDoc = this.getShortCourseYear(yearId);
+    const cleanName = String(teacherData.name || '').trim();
+    const cleanInits = String(teacherData.initials || '')
+      .trim()
+      .toUpperCase();
+    if (!yrDoc || !cleanName || !cleanInits) return null;
+    const nowIso = new Date().toISOString();
+    const slug =
+      cleanName
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '')
+        .slice(0, 18) || 'ext';
+    const created = {
+      id: `ext:${slug}-${Math.random().toString(36).slice(2, 6)}`,
+      name: cleanName,
+      initials: cleanInits,
+      season: String(teacherData.season || '').trim(),
+      note: String(teacherData.note || '').trim(),
+      employment: /** @type {const} */ ('timelaerer'),
+      isSeasonExternal: true,
+      archived: false,
+      updatedAt: nowIso
+    };
+    if (!Array.isArray(yrDoc.externalTeachers)) yrDoc.externalTeachers = [];
+    yrDoc.externalTeachers.push(created);
+    yrDoc.metaUpdatedAt = nowIso;
+    this._persistShortCourseYear(yearId);
+    this._markSaved();
+    this._notify('local');
+    return created;
+  }
+
+  async updateShortCourseExternalTeacher(yearId, teacherId, /** @type {Record<string, any>} */ updates = {}) {
+    const yrDoc = this.getShortCourseYear(yearId);
+    if (!yrDoc || !Array.isArray(yrDoc.externalTeachers)) return null;
+    const idx = yrDoc.externalTeachers.findIndex((t) => t && t.id === teacherId);
+    if (idx === -1) return null;
+    const prev = yrDoc.externalTeachers[idx];
+    const nowIso = new Date().toISOString();
+    const updated = {
+      ...prev,
+      ...(typeof updates.name === 'string' && updates.name.trim() ? { name: updates.name.trim() } : {}),
+      ...(typeof updates.initials === 'string' && updates.initials.trim()
+        ? { initials: updates.initials.trim().toUpperCase() }
+        : {}),
+      ...(updates.season !== undefined ? { season: String(updates.season || '').trim() } : {}),
+      ...(updates.note !== undefined ? { note: String(updates.note || '').trim() } : {}),
+      employment: /** @type {const} */ ('timelaerer'),
+      isSeasonExternal: true,
+      updatedAt: nowIso
+    };
+    yrDoc.externalTeachers[idx] = updated;
+    yrDoc.metaUpdatedAt = nowIso;
+    this._persistShortCourseYear(yearId);
+    for (const sc of yrDoc.courses || []) {
+      this._syncPublicSharesForShortCourseObj(yrDoc, sc);
+    }
+    this._syncPublicTeacherSharesForShortYear(yrDoc);
+    this._markSaved();
+    this._notify('local');
+    return updated;
+  }
+
+  async deleteShortCourseExternalTeacher(yearId, teacherId) {
+    const yrDoc = this.getShortCourseYear(yearId);
+    if (!yrDoc || !teacherId || !Array.isArray(yrDoc.externalTeachers)) return false;
+    const nowIso = new Date().toISOString();
+    stampTombstone(yrDoc, teacherId, nowIso);
+    yrDoc.externalTeachers = yrDoc.externalTeachers.filter((t) => t && t.id !== teacherId);
+    if (yrDoc.teacherWeekShares) {
+      for (const [sk, cfg] of Object.entries(yrDoc.teacherWeekShares)) {
+        if (sk.endsWith(`::${teacherId}`) && cfg?.shareId) {
+          this._publishOrUnpublishPublicShareDoc(cfg.shareId, false, null);
+          delete yrDoc.teacherWeekShares[sk];
+        }
+      }
+    }
+    yrDoc.metaUpdatedAt = nowIso;
+    this._persistShortCourseYear(yearId);
+    this._markSaved();
+    this._notify('local');
+    return true;
+  }
+
+  async saveShortCourseTeacherWeekShare(
+    yearId,
+    weekKey,
+    teacherId,
+    /** @type {Record<string, any>} */ configPatch = {},
+    { regenerateToken = false } = {}
+  ) {
+    const yrDoc = this.getShortCourseYear(yearId);
+    if (!yrDoc || !weekKey || !teacherId) return null;
+    if (!yrDoc.teacherWeekShares) yrDoc.teacherWeekShares = {};
+    const shareKey = `${weekKey}::${teacherId}`;
+    const prev = normalizeTeacherWeekShareConfig(yrDoc.teacherWeekShares[shareKey]);
+    const oldShareId = prev.shareId;
+    const nextShareId = regenerateToken || !oldShareId ? generateRandomShareId() : oldShareId;
+    const nowIso = new Date().toISOString();
+    const nextCfg = normalizeTeacherWeekShareConfig({
+      ...prev,
+      ...configPatch,
+      shareId: nextShareId,
+      updatedAt: nowIso
+    });
+    if (regenerateToken && oldShareId && oldShareId !== nextShareId) {
+      await this._publishOrUnpublishPublicShareDoc(oldShareId, false, null);
+    }
+    yrDoc.teacherWeekShares[shareKey] = nextCfg;
+    yrDoc.metaUpdatedAt = nowIso;
+    this._persistShortCourseYear(yearId);
+    this._syncPublicTeacherSharesForShortYear(yrDoc, weekKey);
+    this._markSaved();
+    this._notify('local');
+    return nextCfg;
+  }
+
   _syncPublicSharesForShortCourseObj(yrDoc, course) {
     if (!yrDoc || !course) return;
     const shares = normalizeShortCourseSharesMap(course.shares);
@@ -7102,6 +7445,28 @@ class IndholdsplanStore {
     yrDoc.departments = nextDepts;
     yrDoc.departmentsUpdatedAt = nowIso;
     yrDoc.metaUpdatedAt = nowIso;
+    if (yrDoc.seasonDocs?.[cleanOld]) {
+      if (!yrDoc.seasonDocs[cleanNew]) {
+        yrDoc.seasonDocs[cleanNew] = { ...yrDoc.seasonDocs[cleanOld], updatedAt: nowIso };
+      }
+      delete yrDoc.seasonDocs[cleanOld];
+    }
+    if (Array.isArray(yrDoc.externalTeachers)) {
+      for (const ext of yrDoc.externalTeachers) {
+        if (ext && ext.season === cleanOld) {
+          ext.season = cleanNew;
+          ext.updatedAt = nowIso;
+        }
+      }
+    }
+    if (Array.isArray(yrDoc.plannedWeeks)) {
+      for (const pw of yrDoc.plannedWeeks) {
+        if (pw && pw.season === cleanOld) {
+          pw.season = cleanNew;
+          pw.updatedAt = nowIso;
+        }
+      }
+    }
 
     let touchedCourses = false;
     for (const c of yrDoc.courses || []) {
@@ -7153,6 +7518,35 @@ class IndholdsplanStore {
     yrDoc.departments = remaining;
     yrDoc.departmentsUpdatedAt = nowIso;
     yrDoc.metaUpdatedAt = nowIso;
+    if (Array.isArray(yrDoc.externalTeachers)) {
+      for (const ext of yrDoc.externalTeachers) {
+        if (ext && ext.season === cleanTarget) {
+          ext.season = cleanFallback;
+          ext.updatedAt = nowIso;
+        }
+      }
+    }
+    if (yrDoc.seasonDocs?.[cleanTarget]) {
+      if (cleanFallback && !yrDoc.seasonDocs[cleanFallback]) {
+        yrDoc.seasonDocs[cleanFallback] = { ...yrDoc.seasonDocs[cleanTarget], updatedAt: nowIso };
+      }
+      delete yrDoc.seasonDocs[cleanTarget];
+    }
+    if (Array.isArray(yrDoc.plannedWeeks)) {
+      if (cleanFallback) {
+        for (const pw of yrDoc.plannedWeeks) {
+          if (pw && pw.season === cleanTarget) {
+            pw.season = cleanFallback;
+            pw.updatedAt = nowIso;
+          }
+        }
+      } else {
+        for (const pw of yrDoc.plannedWeeks) {
+          if (pw && pw.season === cleanTarget) stampTombstone(yrDoc, pw.id, nowIso);
+        }
+        yrDoc.plannedWeeks = yrDoc.plannedWeeks.filter((pw) => pw && pw.season !== cleanTarget);
+      }
+    }
 
     this._persistShortCourseYear(yearId, null, null, touchedCourses);
     this._markSaved();
@@ -7160,62 +7554,246 @@ class IndholdsplanStore {
     return true;
   }
 
-  async saveShortCourseSharedWeekFrame(
+  async addShortCoursePlannedWeek(yearId, /** @type {Record<string, any>} */ opts = {}) {
+    const yrDoc = this.getShortCourseYear(yearId);
+    if (!yrDoc) return null;
+    const startDate = String(opts.startDate || '').trim();
+    const endDate = String(opts.endDate || startDate).trim();
+    const season = String(opts.season || '').trim();
+    const weekKey = computeShortCourseWeekKey(startDate, endDate);
+    if (!weekKey) return null;
+    const weekNum = parseShortCourseWeekNumber(weekKey, startDate, endDate) || 27;
+    const nowIso = new Date().toISOString();
+
+    if (!Array.isArray(yrDoc.departments)) yrDoc.departments = [];
+    if (season && !yrDoc.departments.includes(season)) {
+      yrDoc.departments.push(season);
+      yrDoc.departmentsUpdatedAt = nowIso;
+    }
+    if (!Array.isArray(yrDoc.plannedWeeks)) yrDoc.plannedWeeks = [];
+
+    const existing = yrDoc.plannedWeeks.find((pw) => pw && pw.season === season && pw.weekKey === weekKey);
+    if (existing) {
+      existing.startDate = startDate;
+      existing.endDate = endDate;
+      existing.weekNum = weekNum;
+      existing.updatedAt = nowIso;
+      this._persistShortCourseYear(yearId);
+      this._markSaved();
+      this._notify('local');
+      return existing;
+    }
+
+    const created = {
+      id: `scwk-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      weekKey,
+      weekNum,
+      season,
+      startDate,
+      endDate,
+      updatedAt: nowIso
+    };
+    yrDoc.plannedWeeks.push(created);
+    yrDoc.metaUpdatedAt = nowIso;
+    this._persistShortCourseYear(yearId);
+    this._markSaved();
+    this._notify('local');
+    return created;
+  }
+
+  async deleteShortCoursePlannedWeek(yearId, plannedWeekId) {
+    const yrDoc = this.getShortCourseYear(yearId);
+    if (!yrDoc || !plannedWeekId || !Array.isArray(yrDoc.plannedWeeks)) return false;
+    const nowIso = new Date().toISOString();
+    stampTombstone(yrDoc, plannedWeekId, nowIso);
+    yrDoc.plannedWeeks = yrDoc.plannedWeeks.filter((pw) => pw && pw.id !== plannedWeekId);
+    yrDoc.metaUpdatedAt = nowIso;
+    this._persistShortCourseYear(yearId);
+    this._markSaved();
+    this._notify('local');
+    return true;
+  }
+
+  async saveShortCourseWeekNamedFrame(
     yearId,
     weekKey,
-    /** @type {{ week?: number | string, title?: string, schedule?: any[] }} */ {
-      week,
-      title,
-      schedule
-    } = {},
+    /** @type {Record<string, any>} */ opts = {},
     silent = false
   ) {
     const yrDoc = this.getShortCourseYear(yearId);
-    if (!yrDoc || !weekKey) return;
+    if (!yrDoc || !weekKey) return null;
     if (!yrDoc.sharedWeekFrames) yrDoc.sharedWeekFrames = {};
-    const prev = yrDoc.sharedWeekFrames[weekKey] || {
-      week: Number(week || 27),
-      title: `Fælles ugeramme (${weekKey})`,
-      schedule: []
-    };
+
     const nowIso = new Date().toISOString();
-    yrDoc.sharedWeekFrames[weekKey] = {
-      ...prev,
-      ...(week !== undefined ? { week: Number(week) } : {}),
-      ...(title !== undefined ? { title: String(title).trim() || prev.title } : {}),
-      ...(schedule !== undefined
-        ? {
-            schedule: stampScheduleBlocksAndRecordRemovals(
-              yrDoc,
-              prev.schedule,
-              stripInheritedBlocksForTrackSave(schedule),
-              nowIso
-            )
-          }
-        : {}),
+    const curFrames = getNormalizedWeekSharedFrames(yrDoc, weekKey);
+    const reqId = String(opts.frameId || '').trim();
+    const idx = reqId ? curFrames.findIndex((f) => f.id === reqId) : -1;
+    const prevFrame =
+      idx !== -1
+        ? curFrames[idx]
+        : {
+            id: reqId || `wfr-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+            name: String(opts.name || 'Fællesramme').trim() || 'Fællesramme',
+            icon: String(opts.icon || '🏡').trim() || '🏡',
+            defaultForAll:
+              opts.defaultForAll !== undefined ? Boolean(opts.defaultForAll) : curFrames.length === 0,
+            schedule: [],
+            updatedAt: nowIso
+          };
+
+    const nextSchedule = Array.isArray(opts.schedule)
+      ? stampScheduleBlocksAndRecordRemovals(
+          yrDoc,
+          prevFrame.schedule,
+          stripInheritedBlocksForTrackSave(opts.schedule),
+          nowIso
+        )
+      : prevFrame.schedule;
+
+    const savedFrame = {
+      ...prevFrame,
+      ...(opts.name !== undefined ? { name: String(opts.name).trim() || prevFrame.name } : {}),
+      ...(opts.icon !== undefined ? { icon: String(opts.icon).trim() || prevFrame.icon } : {}),
+      ...(opts.defaultForAll !== undefined ? { defaultForAll: Boolean(opts.defaultForAll) } : {}),
+      schedule: nextSchedule,
       updatedAt: nowIso
     };
+
+    const nextFrames =
+      idx !== -1 ? curFrames.map((f, i) => (i === idx ? savedFrame : f)) : [...curFrames, savedFrame];
+    const wkNum = Number(opts.week || parseShortCourseWeekNumber(weekKey) || 27);
+
+    yrDoc.sharedWeekFrames[weekKey] = {
+      week: wkNum,
+      frames: nextFrames,
+      updatedAt: nowIso
+    };
+
     this._persistShortCourseYear(yearId);
     for (const sc of yrDoc.courses || []) {
-      if (sc.inheritSharedWeekFrame !== false) {
-        this._syncPublicSharesForShortCourseObj(yrDoc, sc);
-      }
+      this._syncPublicSharesForShortCourseObj(yrDoc, sc);
     }
+    this._syncPublicTeacherSharesForShortYear(yrDoc, weekKey);
     this._markSaved();
     if (!silent) this._notify('local');
+    return savedFrame;
+  }
+
+  async deleteShortCourseWeekNamedFrame(yearId, weekKey, frameId) {
+    const yrDoc = this.getShortCourseYear(yearId);
+    if (!yrDoc || !weekKey || !frameId) return null;
+    const curFrames = getNormalizedWeekSharedFrames(yrDoc, weekKey);
+    const target = curFrames.find((f) => f.id === frameId);
+    if (!target) return null;
+
+    const nowIso = new Date().toISOString();
+    const sem = this.getSemester();
+    const trash = sem
+      ? recordTrashItem(sem, {
+          kind: 'schedule_blocks',
+          title: `Fællesramme: ${target.name}`,
+          subtitle: `Korte kurser ${yearId} (${weekKey})`,
+          payload: {
+            scopeKind: 'short_week_named_frame',
+            yearId,
+            weekKey,
+            frame: structuredCloneSafe(target),
+            previousSchedule: structuredCloneSafe(target.schedule || [])
+          },
+          userMeta: this._getUserMeta()
+        })
+      : null;
+
+    stampTombstone(yrDoc, frameId, nowIso);
+    const remaining = curFrames.filter((f) => f.id !== frameId);
+    yrDoc.sharedWeekFrames[weekKey] = {
+      week: parseShortCourseWeekNumber(weekKey) || 27,
+      frames: remaining,
+      updatedAt: nowIso
+    };
+
+    let touchedCourses = false;
+    for (const sc of yrDoc.courses || []) {
+      if (Array.isArray(sc.activeSharedFrameIds) && sc.activeSharedFrameIds.includes(frameId)) {
+        sc.activeSharedFrameIds = sc.activeSharedFrameIds.filter((id) => id !== frameId);
+        sc.fieldTimestamps = { ...(sc.fieldTimestamps || {}), meta: nowIso };
+        sc.updatedAt = nowIso;
+        touchedCourses = true;
+      }
+      this._syncPublicSharesForShortCourseObj(yrDoc, sc);
+    }
+
+    this._syncPublicTeacherSharesForShortYear(yrDoc, weekKey);
+    this._persistShortCourseYear(yearId, null, null, touchedCourses);
+    if (trash) this._persistLocal({ kind: 'semester_meta' });
+    this._markSaved();
+    this._notify('local');
+    return { trash, frame: target };
+  }
+
+  async toggleShortCourseSharedFrame(
+    courseId,
+    weekKey,
+    frameId,
+    /** @type {boolean | undefined} */ forceActive = undefined,
+    yearId = this.currentShortYearId
+  ) {
+    const yrDoc = this.getShortCourseYear(yearId);
+    const course = (yrDoc?.courses || []).find((c) => c.id === courseId);
+    if (!yrDoc || !course || !weekKey || !frameId) return null;
+
+    const weekFrames = getNormalizedWeekSharedFrames(yrDoc, weekKey);
+    const curActive = resolveActiveSharedFrameIdsForCourse(course, weekFrames);
+    const nextOn = forceActive !== undefined ? Boolean(forceActive) : !curActive.includes(frameId);
+    const nextIds = nextOn ? [...new Set([...curActive, frameId])] : curActive.filter((id) => id !== frameId);
+
+    return this.updateShortCourse(
+      courseId,
+      {
+        activeSharedFrameIds: nextIds,
+        inheritSharedWeekFrame: nextIds.length > 0
+      },
+      false,
+      yearId
+    );
+  }
+
+  async saveShortCourseSharedWeekFrame(
+    yearId,
+    weekKey,
+    /** @type {Record<string, any>} */ opts = {},
+    silent = false
+  ) {
+    const yrDoc = this.getShortCourseYear(yearId);
+    const curFrames = getNormalizedWeekSharedFrames(yrDoc, weekKey);
+    const targetId = curFrames[0]?.id || 'default';
+    return this.saveShortCourseWeekNamedFrame(
+      yearId,
+      weekKey,
+      {
+        frameId: targetId,
+        ...(opts.title !== undefined ? { name: opts.title } : {}),
+        ...(opts.week !== undefined ? { week: opts.week } : {}),
+        ...(opts.schedule !== undefined ? { schedule: opts.schedule } : {})
+      },
+      silent
+    );
   }
 
   async addShortCourse(yearId = this.currentShortYearId, courseData = {}) {
+    const yrDocForSanitize = this.getShortCourseYear(yearId);
     if (courseData && Array.isArray(courseData.leaders)) {
-      courseData = { ...courseData, leaders: this._sanitizeTeacherEmails(courseData.leaders) };
+      courseData = {
+        ...courseData,
+        leaders: this._sanitizeShortCourseTeachers(courseData.leaders, yrDocForSanitize)
+      };
     }
     const yrDoc = this.getShortCourseYear(yearId);
     if (!yrDoc) return null;
     const nowIso = new Date().toISOString();
     const sDate = courseData.startDate || `${yearId.slice(-4)}-07-03`;
     const eDate = courseData.endDate || `${yearId.slice(-4)}-07-09`;
-    const dept = courseData.department || inferDepartmentFromStartDate(sDate);
-    if (!yrDoc.departments.includes(dept)) yrDoc.departments.push(dept);
+    const dept = String(courseData.department || '').trim();
 
     const isFam = Boolean(courseData.isFamilyCourse || /familie/i.test(courseData.title || ''));
     const created = {
@@ -7282,8 +7860,9 @@ class IndholdsplanStore {
   }
 
   async updateShortCourse(courseId, updates, silent = false, yearId = this.currentShortYearId) {
+    const yrDocForSanitize = this.getShortCourseYear(yearId);
     if (updates && Array.isArray(updates.leaders)) {
-      updates = { ...updates, leaders: this._sanitizeTeacherEmails(updates.leaders) };
+      updates = { ...updates, leaders: this._sanitizeShortCourseTeachers(updates.leaders, yrDocForSanitize) };
     }
     const yrDoc = this.getShortCourseYear(yearId);
     const idx = (yrDoc?.courses || []).findIndex((c) => c.id === courseId);
@@ -7305,7 +7884,10 @@ class IndholdsplanStore {
       'leaders' in cleanUpdates ||
       'approvedBy' in cleanUpdates ||
       'approvedDate' in cleanUpdates ||
-      'isFamilyCourse' in cleanUpdates
+      'isFamilyCourse' in cleanUpdates ||
+      'activeSharedFrameIds' in cleanUpdates ||
+      'inheritSharedWeekFrame' in cleanUpdates ||
+      'excludedSharedWeekIds' in cleanUpdates
     ) {
       nextFt.meta = nowIso;
     }
@@ -7345,14 +7927,39 @@ class IndholdsplanStore {
     };
     yrDoc.courses[idx] = updated;
     yrDoc.courses.sort((a, b) => (a.startDate || '').localeCompare(b.startDate || ''));
+    if (updated.annualCourseId && (this.isAdmin() || this.mode !== 'firebase')) {
+      const ap = this.getAnnualPlansMap()?.[yearId];
+      const apIdx = (ap?.courses || []).findIndex((ac) => ac.id === updated.annualCourseId);
+      if (ap && apIdx !== -1) {
+        const curAc = ap.courses[apIdx];
+        if (
+          curAc.title !== updated.title ||
+          curAc.startDate !== updated.startDate ||
+          curAc.endDate !== updated.endDate ||
+          Number(curAc.expectedStudents || 0) !== Number(updated.expectedStudents || 0)
+        ) {
+          ap.courses[apIdx] = {
+            ...curAc,
+            title: updated.title,
+            startDate: updated.startDate,
+            endDate: updated.endDate,
+            expectedStudents: Number(updated.expectedStudents || curAc.expectedStudents || 0),
+            updatedAt: nowIso
+          };
+          ap.updatedAt = nowIso;
+          this._persistLocal({ kind: 'annual_plans', entityId: yearId });
+        }
+      }
+    }
     this._persistShortCourseYear(yearId, courseId);
     this._syncPublicSharesForShortCourseObj(yrDoc, updated);
+    this._syncPublicTeacherSharesForShortYear(yrDoc);
     this._markSaved();
     if (!silent) this._notify('local');
     return updated;
   }
 
-  async deleteShortCourse(courseId, yearId = this.currentShortYearId) {
+  async deleteShortCourse(courseId, yearId = this.currentShortYearId, { skipAnnualSync = false } = {}) {
     const yrDoc = this.getShortCourseYear(yearId);
     const target = (yrDoc?.courses || []).find((c) => c.id === courseId);
     if (!yrDoc || !target) return null;
@@ -7377,6 +7984,17 @@ class IndholdsplanStore {
 
     stampTombstone(yrDoc, courseId);
     yrDoc.courses = (yrDoc.courses || []).filter((c) => c.id !== courseId);
+    if (!skipAnnualSync && target.annualCourseId && (this.isAdmin() || this.mode !== 'firebase')) {
+      const ap = this.getAnnualPlansMap()?.[yearId];
+      if (ap && Array.isArray(ap.courses) && ap.courses.some((ac) => ac.id === target.annualCourseId)) {
+        const nowIso = new Date().toISOString();
+        stampTombstone(ap, target.annualCourseId, nowIso);
+        ap.courses = ap.courses.filter((ac) => ac.id !== target.annualCourseId);
+        ap.updatedAt = nowIso;
+        this._persistLocal({ kind: 'annual_plans', entityId: yearId });
+      }
+    }
+    this._syncPublicTeacherSharesForShortYear(yrDoc);
     this._persistShortCourseYear(yearId, null, courseId);
     if (trash) this._persistLocal({ kind: 'semester_meta' });
     this._markSaved();
@@ -7389,7 +8007,9 @@ class IndholdsplanStore {
    * @param {{ name?: string, icon?: string, color?: string, leaders?: string[] }} [opts]
    */
   async addShortCourseSubTrack(courseId, { name = '', icon = '🎯', color = '#0284c7', leaders = [] } = {}) {
-    leaders = Array.isArray(leaders) ? this._sanitizeTeacherEmails(leaders) : [];
+    leaders = Array.isArray(leaders)
+      ? this._sanitizeShortCourseTeachers(leaders, this.getShortCourseYear())
+      : [];
     const yrDoc = this.getShortCourseYear();
     const sc = (yrDoc?.courses || []).find((c) => c.id === courseId);
     if (!yrDoc || !sc) return null;
@@ -7411,7 +8031,10 @@ class IndholdsplanStore {
 
   async updateShortCourseSubTrack(courseId, trackId, updates, silent = false) {
     if (updates && Array.isArray(updates.leaders)) {
-      updates = { ...updates, leaders: this._sanitizeTeacherEmails(updates.leaders) };
+      updates = {
+        ...updates,
+        leaders: this._sanitizeShortCourseTeachers(updates.leaders, this.getShortCourseYear())
+      };
     }
     const yrDoc = this.getShortCourseYear();
     const sc = (yrDoc?.courses || []).find((c) => c.id === courseId);

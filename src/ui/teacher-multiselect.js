@@ -1,8 +1,7 @@
 /**
  * Intelligent Multi-Select komponent til valg af lærere på tværs af appen (src/ui/).
- * - Viser valgte/ansvarlige lærere både som chips i feltet OG øverst i rullelisten med `✓` (klik for at slå til/fra).
- * - Matcher robust på både e-mail (uanset store/små bogstaver) og initialer.
- * - Udsender standard `change`-events + skjulte form-inputs, så `FormData.getAll(name)` altid bevarer valgte lærere.
+ * - Understøtter både skolens faste lærere og sæson-eksterne timelærere på korte kurser.
+ * - Matcher på navn, initialer, e-mail og evt. fag-/rollenote (fx "Musik").
  */
 
 import { buildTeacherLookup } from '../domain/ubak-engine.js';
@@ -48,11 +47,13 @@ function rankTeachersForDropdown(pool, selectedSet, rawQuery) {
     .trim()
     .toLowerCase();
 
-  // Uden søgetekst: Vis nuværende ansvarlige/valgte lærere øverst med ✓, derefter øvrige aktive lærere
   if (!q) {
     const selectedItems = pool.filter((t) => selectedSet.has(t.id));
-    const activeUnselected = pool.filter((t) => !selectedSet.has(t.id) && !t.archived);
-    return [...selectedItems, ...activeUnselected];
+    const activePermanent = pool.filter((t) => !selectedSet.has(t.id) && !t.archived && !t.isSeasonExternal);
+    const activeExternal = pool.filter(
+      (t) => !selectedSet.has(t.id) && !t.archived && Boolean(t.isSeasonExternal)
+    );
+    return [...selectedItems, ...activePermanent, ...activeExternal];
   }
 
   const activeExact = [];
@@ -64,6 +65,7 @@ function rankTeachersForDropdown(pool, selectedSet, rawQuery) {
     const initLow = String(t.initials || '').toLowerCase();
     const nameLow = String(t.name || '').toLowerCase();
     const idLow = String(t.id || '').toLowerCase();
+    const noteLow = String(t.note || '').toLowerCase();
 
     if (initLow === q) {
       if (t.archived) archivedMatches.push(t);
@@ -71,7 +73,7 @@ function rankTeachersForDropdown(pool, selectedSet, rawQuery) {
     } else if (initLow.startsWith(q) || nameLow.startsWith(q)) {
       if (t.archived) archivedMatches.push(t);
       else activePrefix.push(t);
-    } else if (nameLow.includes(q) || initLow.includes(q) || idLow.includes(q)) {
+    } else if (nameLow.includes(q) || initLow.includes(q) || idLow.includes(q) || noteLow.includes(q)) {
       if (t.archived) archivedMatches.push(t);
       else activeSub.push(t);
     }
@@ -113,6 +115,8 @@ export function renderTeacherMultiSelectHtml({
       name: String(t.name || t.id),
       initials: String(t.initials || ''),
       employment: String(t.employment || 'fast'),
+      isSeasonExternal: Boolean(t.isSeasonExternal),
+      note: String(t.note || ''),
       archived: Boolean(t.archived)
     }))
   );
@@ -169,7 +173,7 @@ export function bindTeacherMultiSelects(rootEl, opts = {}) {
     wrap.dataset.tmsBound = '1';
 
     const fieldName = wrap.dataset.tmsName || 'teachers';
-    /** @type {Array<{ id: string, name: string, initials: string, employment: string, archived?: boolean }>} */
+    /** @type {Array<{ id: string, name: string, initials: string, employment: string, isSeasonExternal?: boolean, note?: string, archived?: boolean }>} */
     let pool = [];
     try {
       pool = JSON.parse(wrap.dataset.tmsPool || '[]');
@@ -216,9 +220,11 @@ export function bindTeacherMultiSelects(rootEl, opts = {}) {
           const isSel = selSet.has(t.id);
           const empTag = t.archived
             ? '<span class="tms-emp-badge">Tidligere</span>'
-            : t.employment === 'timelaerer'
-              ? '<span class="tms-emp-badge">Timelærer</span>'
-              : '';
+            : t.isSeasonExternal
+              ? `<span class="tms-emp-badge">Ekstern${t.note ? ` · ${escapeHtml(t.note)}` : ''}</span>`
+              : t.employment === 'timelaerer'
+                ? '<span class="tms-emp-badge">Timelærer</span>'
+                : '';
           return `
             <button type="button"
                     class="tms-opt ${isHi ? 'is-active' : ''} ${isSel ? 'is-selected' : ''}"

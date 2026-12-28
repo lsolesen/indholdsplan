@@ -1,3 +1,4 @@
+import { formatScheduleBlockTypeLabel } from '../domain/schedule-palette.js';
 /**
  * Dag-for-dag listevisning (`☰ Liste`) til det visuelle skema (src/ui/).
  * Bruges som hurtigt alternativ til det grafiske tidsgitter (`▦ Skema`) både i skemaeditoren,
@@ -72,11 +73,8 @@ function renderListModuleRowHtml(b, ctx) {
   const originBadge = resolveRowOriginBadgeHtml(b);
   const { subtitleTxt, inits, linksCount, songsCount, overwriteNames } = resolveRowDetailMeta(b, ctx);
 
-  const typeBadgeHtml = isPause
-    ? '<span class="badge badge-neutral vslist-type-pill">Pause</span>'
-    : b.type === 'undervisning'
-      ? `<span class="badge badge-neutral vslist-type-pill">${b.ubakPct ?? 0}% UBAK</span>`
-      : '<span class="badge badge-neutral vslist-type-pill">Pæd. samvær</span>';
+  const pillTone = b.type === 'frivillig' ? 'badge-ok' : 'badge-neutral';
+  const typeBadgeHtml = `<span class="badge ${pillTone} vslist-type-pill">${escapeHtml(formatScheduleBlockTypeLabel(b.type, { ubakPct: b.ubakPct ?? 0 }))}</span>`;
 
   return `
     <div class="vslist-row ${isPause ? 'is-pause-row' : ''} ${b._isInheritedCommon ? 'is-inherited-row' : ''}"
@@ -88,12 +86,14 @@ function renderListModuleRowHtml(b, ctx) {
         <div class="vslist-title-line">
           <strong class="vslist-title">${escapeHtml(displayTitle)}</strong>
           ${originBadge}
+          ${b.staffOnly ? '<span class="badge badge-neutral" style="background:#334155;color:#fff;">🔒 Kun lærere</span>' : ''}
           ${inits ? `<span class="chip vslist-inits">${escapeHtml(inits)}</span>` : ''}
           ${b.note ? `<span class="vslist-loc">📍 ${escapeHtml(b.note)}</span>` : ''}
           ${linksCount > 0 ? `<span class="vslist-mini-tag">🔗 ${linksCount}</span>` : ''}
           ${songsCount > 0 ? `<span class="vslist-mini-tag">🎵 ${songsCount}</span>` : ''}
         </div>
         ${subtitleTxt ? `<div class="vslist-sub">${escapeHtml(subtitleTxt)}</div>` : ''}
+        ${ctx.isStaffAudience !== false && (b.teacherNote || '').trim() ? `<div class="vslist-sub" style="color:#475569;font-weight:600;">🔒 ${escapeHtml(b.teacherNote.trim())}</div>` : ''}
         ${overwriteNames ? `<div class="vslist-overwrites">↷ Aflyser i normalskemaet: ${escapeHtml(overwriteNames)}</div>` : ''}
       </div>
       <div class="vslist-right">
@@ -184,9 +184,13 @@ export function renderScheduleListViewHtml({
   showPauses = true,
   readOnly = false,
   isPresentation = false,
-  showCog = false
+  showCog = false,
+  audience = 'staff'
 }) {
-  const visibleAll = annotatedItems.filter((b) => !b._isOverwritten && !b._underDisruptionMeal);
+  const isStaffAudience = audience !== 'student';
+  const visibleAll = annotatedItems.filter(
+    (b) => !b._isOverwritten && !b._underDisruptionMeal && (isStaffAudience || !b.staffOnly)
+  );
   const pauseCount = visibleAll.filter((b) => b.type === 'pause').length;
   const shownBlocks = showPauses ? visibleAll : visibleAll.filter((b) => b.type !== 'pause');
 
@@ -201,7 +205,7 @@ export function renderScheduleListViewHtml({
           pauseCount > 0
             ? `
           <button type="button" class="chip chip-btn btn-vslist-toggle-pauses ${showPauses ? 'is-on' : ''}" style="margin:0;">
-            ☕ ${showPauses ? `Skjul måltider/pauser (${pauseCount})` : `Vis måltider/pauser (${pauseCount})`}
+            ☕ ${showPauses ? `Skjul måltider (${pauseCount})` : `Vis måltider (${pauseCount})`}
           </button>
         `
             : ''
@@ -299,10 +303,15 @@ export function renderScheduleListViewHtml({
  */
 export function renderStaticScheduleListHtml(
   schedule,
-  { days, datesMap = null, semester = null, weekNum = null, showPauses = true }
+  { days, datesMap = null, semester = null, weekNum = null, showPauses = true, audience = 'staff' }
 ) {
+  const isStaffAudience = audience !== 'student';
   const visible = (schedule || []).filter(
-    (b) => !b._isOverwritten && !b._underDisruptionMeal && (showPauses || b.type !== 'pause')
+    (b) =>
+      !b._isOverwritten &&
+      !b._underDisruptionMeal &&
+      (isStaffAudience || !b.staffOnly) &&
+      (showPauses || b.type !== 'pause')
   );
 
   return `
@@ -339,23 +348,30 @@ export function renderStaticScheduleListHtml(
                       semester && weekNum && !isPause && !b._isDisruption
                         ? resolveScheduleBlockLink(semester, weekNum, b)
                         : null;
-                    const detail =
+                    const baseDetail =
                       link?.kind === 'single' && link.lesson?.title
                         ? link.lesson.title
                         : b.content || b.note || '';
+                    const staffDetail =
+                      isStaffAudience && (b.teacherNote || '').trim() ? `🔒 ${b.teacherNote.trim()}` : '';
+                    const detail = [baseDetail, staffDetail].filter(Boolean).join(' · ');
                     const origin =
                       b._isInheritedCommon || b._isCommonInCombined
                         ? ' (🌐 Fælles)'
                         : b._fromSubTrackName
                           ? ` (${b._fromSubTrackIcon || ''} ${b._fromSubTrackName})`
                           : '';
-                    const dispTitle = b._fromSubTrackId && b._origTitle ? b._origTitle : b.title;
+                    const rawDispTitle = b._fromSubTrackId && b._origTitle ? b._origTitle : b.title;
+                    const dispTitle =
+                      isStaffAudience && b.staffOnly && !String(rawDispTitle || '').startsWith('🔒')
+                        ? `🔒 ${rawDispTitle}`
+                        : rawDispTitle;
                     return `
                     <tr class="${isPause ? 'is-pause' : ''}">
                       <td><strong>${escapeHtml(b.start)}–${escapeHtml(b.end)}</strong></td>
                       <td><strong>${escapeHtml(dispTitle)}</strong>${origin ? `<span style="color:#475569;font-size:10px;">${escapeHtml(origin)}</span>` : ''}</td>
                       <td>${escapeHtml(detail)}</td>
-                      <td>${isPause ? 'Pause' : b.type === 'undervisning' ? `${b.ubakPct ?? 0}% UBAK` : 'Pæd. samvær'}</td>
+                      <td>${escapeHtml(formatScheduleBlockTypeLabel(b.type, { ubakPct: b.ubakPct ?? 0 }))}</td>
                     </tr>
                   `;
                   })

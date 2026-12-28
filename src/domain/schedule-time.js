@@ -31,6 +31,15 @@ export function minutesToTime(totalMin) {
 }
 
 /**
+ * Afrunder minutter til nærmeste 5-minutters interval.
+ * @param {number} min
+ * @returns {number}
+ */
+export function snap5(min) {
+  return Math.round((Number(min) || 0) / 5) * 5;
+}
+
+/**
  * Afrunder minutter til nærmeste kvarter (15 min).
  * @param {number} min
  * @returns {number}

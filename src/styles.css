@@ -322,7 +322,7 @@ label { display: flex; flex-direction: column; gap: .28rem; font-size: .84rem; f
 
 .modal { position: fixed; inset: 0; background: rgba(15,23,42,.55); display: grid; place-items: center; z-index: 50; padding: 1rem; }
 .modal.hidden { display: none; }
-.modal-card { background: #fff; border-radius: var(--radius); padding: 1.25rem; max-width: 680px; width: 100%; max-height: 85vh; overflow-y: auto; }
+.modal-card { background: #fff; border-radius: var(--radius); padding: 1.25rem; max-width: 680px; width: 100%; max-height: 94vh; overflow-y: auto; }
 
 .dirty-bar {
   position: fixed; bottom: 1.25rem; left: 50%; transform: translateX(-50%);
@@ -10092,4 +10092,357 @@ html {
 }
 .pnc-reason {
   color: var(--color-text-muted);
+}
+
+/* === SKEMABRIK-POPUP: KRAFTIG REDIGERBAR TOP-TITEL & 15 FARVER PÅ ÉN RÆKKE === */
+.vm-editable-modal-head {
+  align-items: flex-start;
+  gap: 0.65rem;
+  padding-bottom: 0.7rem;
+  margin-bottom: 0.8rem;
+  border-bottom: 1px solid var(--border);
+}
+input[type="text"].vm-inline-title-inp {
+  width: 100%;
+  font-size: 1.32rem;
+  font-weight: 800;
+  line-height: 1.25;
+  letter-spacing: -0.015em;
+  color: #0f172a;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  padding: 0.2rem 0.45rem;
+  margin: -0.2rem -0.45rem 0.16rem;
+  transition: background 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+input[type="text"].vm-inline-title-inp:hover {
+  background: #f8fafc;
+  border-color: #cbd5e1;
+}
+input[type="text"].vm-inline-title-inp:focus {
+  background: #ffffff;
+  border-color: #2563eb;
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
+}
+.swatch-grid {
+  display: grid;
+  grid-template-columns: repeat(15, minmax(0, 1fr));
+  gap: 5px;
+  align-items: center;
+  margin-top: 0.28rem;
+}
+.swatch-grid .color-swatch-btn {
+  width: 100%;
+  height: 29px;
+  min-width: 0;
+}
+.vm-type-ubak-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 130px;
+  gap: 0.65rem;
+  align-items: end;
+}
+.vm-type-ubak-grid:has(#vm-ubak-wrap.hidden) {
+  grid-template-columns: 1fr;
+}
+.vm-desc-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin-bottom: 0.35rem;
+}
+.vm-desc-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+/* === KORTE KURSER: SÆSON-DASHBOARD & VALGFRIE FÆLLESRAMMER PR. UGE === */
+.sc-sdash-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.65rem;
+}
+.sc-sdash-bar {
+  width: 240px;
+  max-width: 100%;
+  height: 7px;
+  background: #e2e8f0;
+  border-radius: 999px;
+  overflow: hidden;
+  margin-top: 0.38rem;
+}
+.sc-sdash-bar-fill {
+  height: 100%;
+  background: #16a34a;
+  border-radius: 999px;
+  transition: width 0.2s ease;
+}
+.sc-sdash-pills {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+.sc-dash-filter-btn.has-missing:not(.is-active-preset) {
+  background: #fffbeb;
+  border-color: #fde68a;
+  color: #92400e;
+}
+.sc-dash-filter-btn.all-ok:not(.is-active-preset) {
+  background: #f0fdf4;
+  border-color: #bbf7d0;
+  color: #166534;
+}
+.sc-course-frames-strip {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+  margin: 0.45rem 0 0.2rem;
+  padding: 0.38rem 0.55rem;
+  background: #f8fafc;
+  border: 1px dashed #cbd5e1;
+  border-radius: 8px;
+}
+.sc-frame-toggle-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.77rem;
+  font-weight: 700;
+  padding: 0.22rem 0.55rem;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+.sc-frame-toggle-chip.is-on {
+  background: #eff6ff;
+  border: 1px solid #93c5fd;
+  color: #1d4ed8;
+}
+.sc-frame-toggle-chip.is-off {
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  color: #64748b;
+}
+.sc-frame-toggle-chip:hover {
+  border-color: #2563eb;
+}
+
+/* === DISKRETE FILTER-PILLS I INDHOLDSPLAN FOR MODULER === */
+.modplan-filter-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+  margin: -0.15rem 0 0.75rem;
+}
+.modplan-filter-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.32rem;
+  padding: 0.2rem 0.58rem;
+  border-radius: 999px;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+  color: #475569;
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+.modplan-filter-pill:hover {
+  border-color: #cbd5e1;
+  color: #0f172a;
+}
+.modplan-filter-pill.is-active {
+  background: #0f172a;
+  border-color: #0f172a;
+  color: #ffffff;
+}
+.modplan-filter-pill .mpf-cnt {
+  font-size: 0.7rem;
+  opacity: 0.78;
+  font-weight: 700;
+}
+
+/* === "KUN MINE FAG" KNAP (GRÅ INAKTIV -> BLÅ + GULDSTJERNE AKTIV) & 1-LINJES FAGLISTE === */
+.mine-filter-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.42rem;
+  padding: 0.38rem 0.78rem;
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  background: #f1f5f9;
+  color: #475569;
+  font-size: 0.83rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  white-space: nowrap;
+}
+.mine-filter-btn:hover {
+  background: #e2e8f0;
+  color: #0f172a;
+  border-color: #94a3b8;
+}
+.mine-filter-btn .mine-star-ico {
+  fill: none;
+  stroke: #94a3b8;
+  transition: all 0.15s ease;
+  flex-shrink: 0;
+}
+.mine-filter-btn.is-active {
+  background: #2563eb;
+  border-color: #1d4ed8;
+  color: #ffffff;
+  box-shadow: 0 2px 6px rgba(37, 99, 235, 0.25);
+}
+.mine-filter-btn.is-active:hover {
+  background: #1d4ed8;
+}
+.mine-filter-btn.is-active .mine-star-ico {
+  fill: #facc15;
+  stroke: #fde047;
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.18));
+}
+.course-oneline-table th,
+.course-oneline-table td {
+  padding-top: 0.52rem;
+  padding-bottom: 0.52rem;
+  vertical-align: middle;
+}
+.course-oneline-table .co-nowrap {
+  white-space: nowrap;
+}
+.course-oneline-table .co-col-title {
+  white-space: nowrap;
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.course-init-chip {
+  margin: 0;
+  padding: 0.14rem 0.46rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+/* === LÆRER-BRIKKER, INTERN LÆRERNOTE & KOMPAKTE MODALER UDEN SCROLLBAR === */
+.vm-compact-modal,
+.share-modal-compact {
+  max-height: 94vh;
+  padding: 1rem 1.2rem;
+}
+.vm-compact-modal .vm-editable-modal-head {
+  padding-bottom: 0.5rem;
+  margin-bottom: 0.55rem;
+}
+.vm-compact-modal .stack-form {
+  gap: 0.18rem;
+}
+.vm-compact-modal .stack-form label {
+  margin-bottom: 0.42rem;
+}
+.vm-compact-modal .vm-desc-section {
+  margin-bottom: 0.28rem;
+}
+.vm-type-ubak-grid.has-staff-toggle {
+  grid-template-columns: minmax(0, 1fr) 104px auto;
+}
+.vm-staffonly-pill {
+  display: inline-flex !important;
+  flex-direction: row !important;
+  align-items: center;
+  gap: 0.4rem;
+  height: 36px;
+  padding: 0 0.72rem;
+  border-radius: 7px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #334155;
+  font-size: 0.81rem !important;
+  font-weight: 700 !important;
+  cursor: pointer;
+  white-space: nowrap;
+  user-select: none;
+}
+.vm-staffonly-pill input[type="checkbox"] {
+  margin: 0;
+}
+.vm-staffonly-pill.is-on {
+  background: #1e293b;
+  border-color: #0f172a;
+  color: #ffffff;
+}
+.vm-notes-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.6rem;
+}
+@media (max-width: 600px) {
+  .vm-notes-grid {
+    grid-template-columns: 1fr;
+  }
+  .vm-type-ubak-grid.has-staff-toggle {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+.vsched-block.is-staff-only {
+  outline: 1.5px dashed rgba(255, 255, 255, 0.82);
+  outline-offset: -2px;
+}
+.sp-teacher-note {
+  margin-top: 0.28rem;
+  padding: 0.24rem 0.52rem;
+  border-radius: 6px;
+  background: #f1f5f9;
+  border-left: 3px solid #334155;
+  color: #1e293b;
+  font-size: 0.79rem;
+  font-weight: 600;
+}
+
+/* === LIVE TRÆK-OG-SLIP FORHÅNDSVISNING AF NYT TIDSPUNKT I SKEMAET === */
+.vsched-block.is-being-moved {
+  opacity: 0.25 !important;
+  background: rgba(148, 163, 184, 0.14) !important;
+  border: 1.5px dashed #94a3b8 !important;
+  box-shadow: none !important;
+}
+.vsched-block.is-being-moved > * {
+  visibility: hidden !important;
+}
+.vsched-drop-col .drop-ghost {
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  z-index: 45 !important;
+  pointer-events: none !important;
+  font-family: inherit !important;
+  font-size: 0.76rem !important;
+  font-weight: 400 !important;
+  line-height: 1.2 !important;
+  letter-spacing: normal !important;
+  text-align: left !important;
+  border-radius: 5px;
+  padding: 3px 5px !important;
+  border: none !important;
+  opacity: 0.96 !important;
+  box-shadow: 0 0 0 1.5px #ffffff, 0 6px 16px rgba(15, 23, 42, 0.24) !important;
+  overflow: hidden;
+  display: block !important;
+}
+.vsched-drop-col .drop-ghost.is-compact-30 {
+  padding: 1px 5px !important;
+  display: flex !important;
+  align-items: center !important;
 }

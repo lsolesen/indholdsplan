@@ -740,11 +740,14 @@ function bindAnnualPlanEvents(
   container.querySelector('#btn-ap-new-year')?.addEventListener('click', async () => {
     const years = store.getAnnualPlanYearsSorted();
     const lastStartYr = Number((years[years.length - 1]?.id || '2027/2028').split('/')[0]) + 1;
-    const raw = prompt('Start-år for nyt skoleår (fx 2028 for skoleåret 2028/2029):', String(lastStartYr));
+    const raw = prompt('Skoleår (skriv fx 2025 eller 2025/2026):', `${lastStartYr}/${lastStartYr + 1}`);
     if (!raw) return;
-    const yr = Number(raw);
-    if (!yr || yr < 2024 || yr > 2040) {
-      showToast('Angiv et årstal mellem 2024 og 2040.');
+    const trimmed = raw.trim();
+    const m4 = /^(\d{4})(?:\s*[/-]\s*(?:\d{2}|\d{4}))?$/.exec(trimmed);
+    const m2 = /^(\d{2})\s*[/-]\s*(\d{2})$/.exec(trimmed);
+    const yr = m4 ? Number(m4[1]) : m2 ? 2000 + Number(m2[1]) : NaN;
+    if (!yr || yr < 2015 || yr > 2045) {
+      showToast('Angiv et gyldigt skoleår mellem 2015 og 2045 (fx 2025 eller 2025/2026).');
       return;
     }
     const created = await store.createAnnualPlanYear(yr);

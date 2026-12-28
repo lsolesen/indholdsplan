@@ -1,53 +1,66 @@
 /**
  * Hovedvisning for ☀️ Korte Højskolekurser (`src/ui/short-courses-view.js`).
  *
- * 4 faneblade under det valgte skoleår (fx `2026/2027`):
- * 1) 📋 Kurser & Afdelinger — Alle korte kurser under hinanden pr. afdeling og uge med 6-punkts færdighedsbjælke.
- * 2) 🏡 Fælles ugerammer — Skemaeditor for fælles måltider, morgensamlinger og højskoleaftener på tværs af sideløbende kurser i samme uge.
- * 3) 🏛️ Standard-indholdsplan (År) — De 5 generelle rammeafsnit for skoleårets korte kurser + bestyrelsens godkendelsesbemyndigelse.
- * 4) ⚖️ Tilsyn, Lærere & Samlet PDF — Tværgående tjek på tværs af alle årets korte kurser, fastansatte vs. timelærere og samlet PDF-udskrift.
+ * Præcis som de lange kurser oprettes og datofastsættes de korte kurser direkte under Skolens Årsplan (`2026/2027`).
+ * Intet sæson-mellemlag:
+ * 1) 📋 Kurser — Status-dashboard for skoleåret, ugegrupperede kurser, valgfrie fællesrammer pr. uge & tværgående lærerskemaer.
+ * 2) 🏛️ Standard-indholdsplan — De 5 generelle lovafsnit + godkendelsesramme for skoleårets korte kurser.
+ * 3) ⚖️ Tilsyn & Timelærere — Tværgående lov- og timelærer-tjek på tværs af skoleåret.
  */
 
 import { presenceService } from '../data/presence-service.js';
-import {
-  buildDateRangeColumns,
-  formatDanishDate,
-  formatSpecialDateTimeSpan,
-  getIsoWeekNumber
-} from '../domain/calendar-engine.js';
+import { formatDanishDate, formatSpecialDateTimeSpan } from '../domain/calendar-engine.js';
 import { getLocalTodayIso } from '../domain/daily-lookup.js';
 import { isPlanClosed } from '../domain/pulse-status-engine.js';
 import {
-  computeShortCourseWeekKey,
+  buildCombinedShortCourseTeachers,
+  collectShortCourseWeekActiveTeachers,
+  getNormalizedSeasonExternalTeachers,
+  getNormalizedWeekSharedFrames,
+  isSharedFrameActiveForCourse,
+  parseShortCourseWeekNumber,
   SHORT_COURSE_DOC_SECTIONS,
   summarizeShortCourseYearOverview
 } from '../domain/short-courses-engine.js';
+import { selectAnnualPlanYear } from './aarsplan-view.js';
 import { flushAllPendingSaves } from './flush-queue.js';
 import { renderLivePresenceHostHtml } from './presence-bar.js';
 import { bindRichEditors, createRichEditorHtml } from './rich-editor.js';
 import { openShortCourseShareModal } from './share-modal.js';
 import { renderShortCourseDetailView } from './short-course-detail.js';
 import { openShortCourseOfficialPrint } from './short-course-print.js';
+import {
+  bindExternalTeachersModalEvents,
+  renderExternalTeachersModalHtml,
+  renderShortCourseWeekTeacherSchedulesWorkspace
+} from './short-course-teacher-schedule.js';
+import { renderWeekSharedFrameWorkspace } from './short-course-week-frames.js';
 import { escapeHtml, showToast, teacherNames } from './utils.js';
-import { mountVisualScheduleEditor } from './visual-schedule.js';
 
 const scUiState = {
-  subTab: 'courses', // 'courses' | 'shared_weeks' | 'framework' | 'compliance'
-  departmentFilter: 'all',
-  selectedCourseId: null,
-  selectedWeekKey: '',
-  editingDepartments: false
+  subTab: 'courses', // 'courses' | 'framework' | 'compliance'
+  dashboardStepFilter: 'all',
+  selectedCourseId: /** @type {string | null} */ (null),
+  editingWeekFrame:
+    /** @type {{ weekKey: string, frameId: string, returnCourseId: string | null } | null} */ (null),
+  viewingWeekTeachers: /** @type {{ weekKey: string, teacherId: string } | null} */ (null),
+  showExternalTeachersModal: false
 };
 
 export function selectShortCourseSubTab(
   subTab,
   /** @type {string | null | undefined} */ courseId = undefined
 ) {
-  if (subTab && ['courses', 'shared_weeks', 'framework', 'compliance'].includes(subTab)) {
-    scUiState.subTab = subTab;
+  const mapped = subTab === 'shared_weeks' ? 'courses' : subTab;
+  if (mapped && ['courses', 'framework', 'compliance'].includes(mapped)) {
+    scUiState.subTab = mapped;
   }
   if (courseId !== undefined) {
     scUiState.selectedCourseId = courseId;
+    if (courseId === null) {
+      scUiState.editingWeekFrame = null;
+      scUiState.viewingWeekTeachers = null;
+    }
   }
 }
 
@@ -64,14 +77,201 @@ export function openShortCourseByAnnualId(store, yearId, annualCourseId) {
     (c) => c.annualCourseId === annualCourseId || c.id === `sc-${annualCourseId}`
   );
   scUiState.subTab = 'courses';
+  scUiState.editingWeekFrame = null;
+  scUiState.viewingWeekTeachers = null;
   scUiState.selectedCourseId = found ? found.id : null;
+}
+
+function buildShortCourseWeekEntries(reports) {
+  /** @type {Map<string, { weekKey: string, weekNum: number | null, minStart: string, maxEnd: string, reports: Array<any>, courses: Array<any> }>} */
+  const byWeek = new Map();
+
+  for (const rep of reports) {
+    const key = rep.comp.weekKey || 'Uden dato';
+    if (!byWeek.has(key)) {
+      byWeek.set(key, {
+        weekKey: key,
+        weekNum:
+          key === 'Uden dato'
+            ? null
+            : parseShortCourseWeekNumber(key, rep.course.startDate, rep.course.endDate),
+        minStart: rep.course.startDate || '',
+        maxEnd: rep.course.endDate || rep.course.startDate || '',
+        reports: [],
+        courses: []
+      });
+    }
+    const grp = byWeek.get(key);
+    if (rep.course.startDate && (!grp.minStart || rep.course.startDate < grp.minStart)) {
+      grp.minStart = rep.course.startDate;
+    }
+    if (rep.course.endDate && (!grp.maxEnd || rep.course.endDate > grp.maxEnd)) {
+      grp.maxEnd = rep.course.endDate;
+    }
+    grp.reports.push(rep);
+    grp.courses.push(rep.course);
+  }
+
+  return [...byWeek.values()].sort((a, b) =>
+    String(a.minStart || a.weekKey).localeCompare(String(b.minStart || b.weekKey))
+  );
+}
+
+function jumpToAnnualPlanForYear(yearId) {
+  flushAllPendingSaves();
+  selectAnnualPlanYear(yearId);
+  window.dispatchEvent(new CustomEvent('vih:navigate', { detail: { view: 'calendar', sub: 'aarsplan' } }));
+}
+
+async function promptAndCreateNamedWeekFrame(store, yearDoc, weekKey, weekNum, defaultCourseIds = []) {
+  const existing = getNormalizedWeekSharedFrames(yearDoc, weekKey);
+  const suggestion =
+    existing.length === 0 ? 'Fælles foredrag & samlinger' : existing.length === 1 ? 'Fælles måltider' : '';
+  const rawName = prompt(
+    `Navn på ny fællesramme i Uge ${weekNum} (fx "Fælles foredrag" eller "Fælles måltider"):`,
+    suggestion
+  );
+  if (!rawName || !rawName.trim()) return null;
+  const cleanName = rawName.trim();
+  const isMeals = /måltid|mad|frokost|spis/i.test(cleanName);
+  const icon = isMeals ? '🍽️' : /foredrag|aften|sang|morgen/i.test(cleanName) ? '🎤' : '🏡';
+
+  const saved = await store.saveShortCourseWeekNamedFrame(yearDoc.id, weekKey, {
+    name: cleanName,
+    icon,
+    defaultForAll: false,
+    week: weekNum,
+    schedule: []
+  });
+  if (saved && defaultCourseIds.length > 0) {
+    for (const cid of defaultCourseIds) {
+      await store.toggleShortCourseSharedFrame(cid, weekKey, saved.id, true, yearDoc.id);
+    }
+  }
+  return saved;
 }
 
 export function renderShortCoursesView(container, store) {
   const yearDoc = store.getShortCourseYear();
   const apYear = store.getAnnualPlansMap()[yearDoc.id] || null;
+  const overview = summarizeShortCourseYearOverview(
+    yearDoc,
+    store.state.teachers,
+    store.state.semesters,
+    apYear
+  );
 
-  // Hvis et specifikt kort kursus er åbnet -> vis kursus-arbejdsrummet
+  // 1) Tværgående Lærerskemaer for en kursusuge
+  if (scUiState.viewingWeekTeachers) {
+    const { weekKey, teacherId } = scUiState.viewingWeekTeachers;
+    const allWeekEntries = buildShortCourseWeekEntries(overview.reports);
+    const wkEntry = allWeekEntries.find((w) => w.weekKey === weekKey) || {
+      weekKey,
+      weekNum: parseShortCourseWeekNumber(weekKey) || 27,
+      minStart: `${yearDoc.id.slice(-4)}-07-03`,
+      maxEnd: `${yearDoc.id.slice(-4)}-07-09`,
+      reports: [],
+      courses: []
+    };
+
+    renderShortCourseWeekTeacherSchedulesWorkspace({
+      container,
+      store,
+      yearDoc,
+      weekEntry: wkEntry,
+      selectedTeacherId: teacherId,
+      onBack: () => {
+        scUiState.viewingWeekTeachers = null;
+        renderShortCoursesView(container, store);
+      },
+      onSelectTeacher: (nextTid) => {
+        scUiState.viewingWeekTeachers = { weekKey, teacherId: nextTid };
+        renderShortCoursesView(container, store);
+      },
+      onOpenCourse: (scId) => {
+        scUiState.viewingWeekTeachers = null;
+        scUiState.selectedCourseId = scId;
+        renderShortCoursesView(container, store);
+      },
+      onOpenExternalTeachersModal: () => {
+        scUiState.showExternalTeachersModal = true;
+        renderShortCoursesView(container, store);
+      }
+    });
+
+    if (scUiState.showExternalTeachersModal) {
+      container.insertAdjacentHTML('beforeend', renderExternalTeachersModalHtml({ yearDoc }));
+      bindExternalTeachersModalEvents(container, store, yearDoc, {
+        onClose: () => {
+          scUiState.showExternalTeachersModal = false;
+          renderShortCoursesView(container, store);
+        },
+        onChanged: () => renderShortCoursesView(container, store)
+      });
+    }
+    return;
+  }
+
+  // 2) Specifik Fællesramme på en kursusuge
+  if (scUiState.editingWeekFrame) {
+    const { weekKey, frameId, returnCourseId } = scUiState.editingWeekFrame;
+    const allWeekEntries = buildShortCourseWeekEntries(overview.reports);
+    const m = /^(\d{4})-U(\d{2})$/.exec(weekKey);
+    const yr = m ? m[1] : yearDoc.id.slice(-4);
+    const wkEntry = allWeekEntries.find((w) => w.weekKey === weekKey) || {
+      weekKey,
+      weekNum: parseShortCourseWeekNumber(weekKey) || 27,
+      minStart: `${yr}-07-03`,
+      maxEnd: `${yr}-07-09`,
+      reports: [],
+      courses: []
+    };
+
+    const retCourse = returnCourseId
+      ? (yearDoc.courses || []).find((c) => c.id === returnCourseId) || null
+      : null;
+
+    renderWeekSharedFrameWorkspace({
+      container,
+      store,
+      yearDoc,
+      weekEntry: wkEntry,
+      activeFrameId: frameId,
+      backLabel: retCourse ? `← Tilbage til ${retCourse.title}` : '← Tilbage til Korte kurser',
+      onBack: () => {
+        const backToCourse = scUiState.editingWeekFrame?.returnCourseId || null;
+        scUiState.editingWeekFrame = null;
+        scUiState.selectedCourseId = backToCourse;
+        renderShortCoursesView(container, store);
+      },
+      onSelectFrame: (nextFrId) => {
+        if (scUiState.editingWeekFrame) {
+          scUiState.editingWeekFrame.frameId = nextFrId;
+        }
+        renderShortCoursesView(container, store);
+      },
+      onCreateNewFrame: async () => {
+        const created = await promptAndCreateNamedWeekFrame(
+          store,
+          yearDoc,
+          wkEntry.weekKey,
+          wkEntry.weekNum || 27,
+          wkEntry.courses.map((c) => c.id)
+        );
+        if (created) {
+          scUiState.editingWeekFrame = {
+            weekKey: wkEntry.weekKey,
+            frameId: created.id,
+            returnCourseId
+          };
+          renderShortCoursesView(container, store);
+        }
+      }
+    });
+    return;
+  }
+
+  // 3) Enkelt kort kursus-arbejdsrum
   if (scUiState.selectedCourseId) {
     const found = (yearDoc.courses || []).find((c) => c.id === scUiState.selectedCourseId);
     if (found) {
@@ -84,11 +284,27 @@ export function renderShortCoursesView(container, store) {
           scUiState.selectedCourseId = null;
           renderShortCoursesView(container, store);
         },
-        onOpenSharedWeekFrame: (wkKey) => {
+        onOpenSharedWeekFrame: (wkKey, frameId = '') => {
+          const frames = getNormalizedWeekSharedFrames(yearDoc, wkKey);
           scUiState.selectedCourseId = null;
-          scUiState.subTab = 'shared_weeks';
-          scUiState.selectedWeekKey = wkKey;
+          scUiState.editingWeekFrame = {
+            weekKey: wkKey,
+            frameId: frameId || frames[0]?.id || '',
+            returnCourseId: found.id
+          };
           renderShortCoursesView(container, store);
+        },
+        onCreateSharedWeekFrame: async (wkKey, wkNum) => {
+          const created = await promptAndCreateNamedWeekFrame(store, yearDoc, wkKey, wkNum || 27, [found.id]);
+          if (created) {
+            scUiState.selectedCourseId = null;
+            scUiState.editingWeekFrame = {
+              weekKey: wkKey,
+              frameId: created.id,
+              returnCourseId: found.id
+            };
+            renderShortCoursesView(container, store);
+          }
         }
       });
       return;
@@ -102,250 +318,193 @@ export function renderShortCoursesView(container, store) {
     entityId: scUiState.subTab
   });
 
-  const overview = summarizeShortCourseYearOverview(
-    yearDoc,
-    store.state.teachers,
-    store.state.semesters,
-    apYear
-  );
-
-  const departments = [
-    ...new Set([
-      ...(yearDoc.departments || []),
-      ...overview.reports.map((r) => r.course.department).filter(Boolean)
-    ])
-  ];
-  if (scUiState.departmentFilter !== 'all' && !departments.includes(scUiState.departmentFilter)) {
-    scUiState.departmentFilter = 'all';
+  if (scUiState.subTab === 'framework') {
+    renderYearFrameworkView(container, store, yearDoc);
+    return;
+  }
+  if (scUiState.subTab === 'compliance') {
+    renderShortCoursesComplianceView(container, store, yearDoc, overview);
+    return;
   }
 
-  const filteredReports =
-    scUiState.departmentFilter === 'all'
-      ? overview.reports
-      : overview.reports.filter((r) => r.course.department === scUiState.departmentFilter);
+  renderShortCoursesListView(container, store, yearDoc, overview);
+}
+
+function renderShortCoursesListView(container, store, yearDoc, overview) {
+  const allReports = overview.reports;
+  const combinedTeachersForDisplay = buildCombinedShortCourseTeachers(store.state.teachers, yearDoc);
+  const extCount = getNormalizedSeasonExternalTeachers(yearDoc).length;
+
+  const totalCourses = allReports.length;
+  const readyCourses = allReports.filter((r) => r.comp.allReadyForMinistry).length;
+  const pendingCourses = totalCourses - readyCourses;
+  const pctReady = totalCourses > 0 ? Math.round((readyCourses / totalCourses) * 100) : 0;
+
+  const stepDefs = [
+    { key: 'dates', label: 'Datoer' },
+    { key: 'desc', label: 'Beskrivelse' },
+    { key: 'sched', label: 'Skema & Kryds' },
+    { key: 'mods', label: 'Moduler & UBAK' },
+    { key: 'teachers', label: 'Lærere' },
+    { key: 'approval', label: 'Godkendt' }
+  ];
+
+  const stepMissingCounts = Object.fromEntries(
+    stepDefs.map((sd) => [
+      sd.key,
+      allReports.filter((r) => !r.comp.readinessSteps.find((st) => st.key === sd.key)?.ok).length
+    ])
+  );
+
+  const visibleReports = allReports.filter((r) => {
+    const f = scUiState.dashboardStepFilter;
+    if (f === 'all') return true;
+    if (f === 'pending') return !r.comp.allReadyForMinistry;
+    if (f === 'ready') return r.comp.allReadyForMinistry;
+    const stepObj = r.comp.readinessSteps.find((st) => st.key === f);
+    return stepObj ? !stepObj.ok : true;
+  });
+
+  const weekEntries = buildShortCourseWeekEntries(visibleReports);
+  const closedBadge = isPlanClosed(yearDoc, getLocalTodayIso())
+    ? ' <span class="badge badge-neutral" style="font-size:.78rem;vertical-align:middle;">🔒 Afsluttet</span>'
+    : '';
 
   container.innerHTML = `
     <div class="page-head">
       <div>
-        <h1>☀️ Korte højskolekurser — ${escapeHtml(yearDoc.label)}${isPlanClosed(yearDoc, getLocalTodayIso()) ? ' <span class="badge badge-neutral" style="font-size:.78rem;vertical-align:middle;">🔒 Afsluttet</span>' : ''}</h1>
+        <h1>☀️ Korte kurser — ${escapeHtml(yearDoc.label)}${closedBadge}</h1>
         <p class="subtitle">
-          Samlet indholdsplanlægning, fælles ugerammer, krydsskemaer, ministerie-tjek og QR-deling for skolens korte kurser.
+          Alle korte kurser i skoleåret (hentes automatisk fra Skolens Årsplan), samlet pr. uge med valgfrie fællesrammer og tværgående lærerskemaer.
         </p>
       </div>
       <div class="head-actions">
-        ${renderLivePresenceHostHtml({ semId: yearDoc.id, view: 'shortcourses', entityId: scUiState.subTab })}
-        <button type="button" class="btn btn-sm btn-outline" id="btn-sc-sync-annual" title="Hent nye korte kurser og datoændringer fra Skolens Årsplan (${escapeHtml(yearDoc.id)})">
-          ↻ Synkronisér med Årsplan
+        ${renderLivePresenceHostHtml({ semId: yearDoc.id, view: 'shortcourses', entityId: 'courses' })}
+        <button type="button" class="btn btn-sm btn-outline" id="btn-sc-open-ext-teachers" title="Administrér skoleårets eksterne timelærere på korte kurser (fx musiklærer eller børneinstruktører)">
+          👤 Eksterne timelærere (${extCount})
         </button>
-        <button type="button" class="btn btn-sm btn-outline" id="btn-sc-print-all">
-          🖨 Udskriv samlet PDF (${filteredReports.length})
-        </button>
-        <button type="button" class="btn btn-sm btn-primary" id="btn-sc-add-course">
-          + Nyt kort kursus
+        <button type="button" class="btn btn-sm btn-primary" id="btn-sc-goto-aarsplan" title="Opret nye korte kurser eller tilpas datoer under Skolens Årsplan (${escapeHtml(yearDoc.id)})">
+          📜 Opret / ret kurser i Årsplanen →
         </button>
       </div>
     </div>
 
-    <div class="subtabs" role="tablist" aria-label="Korte kurser sektioner">
-      <button type="button" class="subtab-btn sc-top-tab ${scUiState.subTab === 'courses' ? 'active' : ''}" data-sctab="courses">
-        📋 Kurser &amp; Afdelinger (${overview.totalCourses})
-      </button>
-      <button type="button" class="subtab-btn sc-top-tab ${scUiState.subTab === 'shared_weeks' ? 'active' : ''}" data-sctab="shared_weeks">
-        🏡 Fælles ugerammer
-      </button>
-      <button type="button" class="subtab-btn sc-top-tab ${scUiState.subTab === 'framework' ? 'active' : ''}" data-sctab="framework">
-        🏛️ Standard-indholdsplan (År)
-      </button>
-      <button type="button" class="subtab-btn sc-top-tab ${scUiState.subTab === 'compliance' ? 'active' : ''}" data-sctab="compliance">
-        ⚖️ Tilsyn &amp; Timelærere (${overview.readyCount}/${overview.totalCourses} klar)
-      </button>
-    </div>
+    <!-- SAMLET STATUS-DASHBOARD FOR SKOLEÅRETS KORTE KURSER -->
+    <div class="card sc-season-dashboard" style="margin-bottom:1.1rem;padding:.85rem 1.05rem;">
+      <div class="sc-sdash-top">
+        <div>
+          <div style="display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;">
+            <strong style="font-size:.94rem;">📊 Overblik for korte kurser i ${escapeHtml(yearDoc.label)}</strong>
+            <span class="badge ${pendingCourses === 0 && totalCourses > 0 ? 'badge-ok' : 'badge-warn'}">
+              ${readyCourses} af ${totalCourses} kurser klar til tilsyn
+            </span>
+          </div>
+          <div class="sc-sdash-bar" title="${pctReady}% klar">
+            <div class="sc-sdash-bar-fill" style="width:${pctReady}%;"></div>
+          </div>
+        </div>
+        <div class="small muted">
+          Klik på et punkt herunder for hurtigt at filtrere til kurser, der mangler det:
+        </div>
+      </div>
 
-    <div id="sc-tab-body"></div>
-  `;
-
-  const tabBody = /** @type {HTMLElement} */ (container.querySelector('#sc-tab-body'));
-
-  container.querySelectorAll('.sc-top-tab').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      flushAllPendingSaves();
-      scUiState.subTab = /** @type {HTMLElement} */ (btn).dataset.sctab || 'courses';
-      renderShortCoursesView(container, store);
-    });
-  });
-
-  container.querySelector('#btn-sc-sync-annual')?.addEventListener('click', async () => {
-    flushAllPendingSaves();
-    const res = await store.syncShortCoursesWithAnnualPlan(yearDoc.id);
-    if (res.addedCount === 0 && res.updatedDatesCount === 0) {
-      showToast('✓ Alle korte kurser matcher allerede Skolens Årsplan');
-    } else {
-      showToast(`↻ Synkroniseret: +${res.addedCount} nyt kursus · ${res.updatedDatesCount} datoopdateret`);
-    }
-  });
-
-  container.querySelector('#btn-sc-print-all')?.addEventListener('click', () => {
-    flushAllPendingSaves();
-    openShortCourseOfficialPrint({
-      yearDoc,
-      courses: filteredReports.map((r) => r.course),
-      teachersList: store.state.teachers,
-      headingLabel: scUiState.departmentFilter === 'all' ? yearDoc.label : scUiState.departmentFilter
-    });
-  });
-
-  container.querySelector('#btn-sc-add-course')?.addEventListener('click', async () => {
-    flushAllPendingSaves();
-    const title = prompt('Titel på nyt kort højskolekursus (fx "Vandring & Højskole — Uge 29"):');
-    if (!title || !title.trim()) return;
-    const defYear = yearDoc.id.split('/')[1] || '2027';
-    const sDate = prompt('Startdato / Ankomstdag (ÅÅÅÅ-MM-DD):', `${defYear}-07-17`) || `${defYear}-07-17`;
-    const eDate = prompt('Slutdato / Afrejsedag (ÅÅÅÅ-MM-DD):', `${defYear}-07-23`) || `${defYear}-07-23`;
-    const dept = scUiState.departmentFilter !== 'all' ? scUiState.departmentFilter : undefined;
-    const created = await store.addShortCourse(yearDoc.id, {
-      title: title.trim(),
-      startDate: sDate,
-      endDate: eDate,
-      department: dept
-    });
-    if (created) {
-      scUiState.selectedCourseId = created.id;
-      showToast(`☀️ Oprettede "${created.title}"`);
-      renderShortCoursesView(container, store);
-    }
-  });
-
-  if (scUiState.subTab === 'courses') {
-    renderCoursesByDepartmentSubTab(container, tabBody, store, yearDoc, departments, filteredReports);
-  } else if (scUiState.subTab === 'shared_weeks') {
-    renderSharedWeekFramesSubTab(container, tabBody, store, yearDoc, overview.reports);
-  } else if (scUiState.subTab === 'framework') {
-    renderYearFrameworkSubTab(tabBody, store, yearDoc);
-  } else {
-    renderShortCoursesComplianceSubTab(container, tabBody, store, yearDoc, overview);
-  }
-}
-
-function renderCoursesByDepartmentSubTab(rootContainer, host, store, yearDoc, departments, filteredReports) {
-  // Gruppér filtrerede kurser pr. kalenderuge så sideløbende kurser står samlet under hinanden!
-  const byWeek = new Map();
-  for (const rep of filteredReports) {
-    const wkKey = rep.comp.weekKey || 'Uden dato';
-    if (!byWeek.has(wkKey)) byWeek.set(wkKey, []);
-    byWeek.get(wkKey).push(rep);
-  }
-
-  host.innerHTML = `
-    <div class="card filter-bar" style="margin-bottom:.95rem;">
-      <div class="filter-group">
-        <span class="small muted" style="font-weight:700;">Afdeling:</span>
-        <button type="button" class="chip chip-btn sc-dept-btn ${scUiState.departmentFilter === 'all' ? 'is-active-preset' : ''}" data-dept="all">
-          Alle (${(yearDoc.courses || []).length})
+      <div class="sc-sdash-pills">
+        <button type="button" class="chip chip-btn sc-dash-filter-btn ${scUiState.dashboardStepFilter === 'all' ? 'is-active-preset' : ''}" data-df="all">
+          Alle (${totalCourses})
         </button>
-        ${departments
-          .map((d) => {
-            const cnt = (yearDoc.courses || []).filter((c) => c.department === d).length;
+        <button type="button" class="chip chip-btn sc-dash-filter-btn ${scUiState.dashboardStepFilter === 'pending' ? 'is-active-preset' : ''}" data-df="pending">
+          ${pendingCourses > 0 ? `⚠ Mangler punkter (${pendingCourses})` : '✓ 0 mangler'}
+        </button>
+        ${stepDefs
+          .map((sd) => {
+            const miss = stepMissingCounts[sd.key] || 0;
+            const active = scUiState.dashboardStepFilter === sd.key;
             return `
-            <button type="button" class="chip chip-btn sc-dept-btn ${scUiState.departmentFilter === d ? 'is-active-preset' : ''}" data-dept="${escapeHtml(d)}">
-              ${escapeHtml(d)} (${cnt})
+            <button type="button"
+                    class="chip chip-btn sc-dash-filter-btn ${active ? 'is-active-preset' : ''} ${miss > 0 ? 'has-missing' : 'all-ok'}"
+                    data-df="${escapeHtml(sd.key)}"
+                    title="${miss === 0 ? `Alle kurser har ${sd.label.toLowerCase()} på plads` : `Vis de ${miss} kurser der mangler ${sd.label.toLowerCase()}`}">
+              ${miss === 0 ? '✓' : '○'} ${escapeHtml(sd.label)}: <strong>${miss === 0 ? 'Alle klar' : `${miss} mangler`}</strong>
             </button>
           `;
           })
           .join('')}
-        <button type="button" class="prop-add-pill" id="btn-sc-new-dept" title="Opret en ny afdeling / sæsongruppe">+ Afdeling</button>
-        <button type="button" class="btn btn-sm ${scUiState.editingDepartments ? 'btn-primary' : 'btn-outline'}" id="btn-sc-edit-depts" title="Omdøb, opret eller fjern afdelinger under ${escapeHtml(yearDoc.id)}">
-          ✏️ Redigér afdelinger
-        </button>
       </div>
-      <span class="small muted">
-        Klik på et kursus for at åbne skema, spor, krydsskema, modulbeskrivelser og QR-links.
-      </span>
     </div>
 
+    <!-- UGER & KURSER I SKOLEÅRET -->
     ${
-      scUiState.editingDepartments
+      weekEntries.length === 0
         ? `
-      <div class="card sc-dept-editor-card" style="margin-bottom:1rem;padding:.85rem 1rem;background:#f8fafc;">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:.5rem;margin-bottom:.6rem;flex-wrap:wrap;">
-          <div>
-            <strong style="font-size:.88rem;">✏️ Afdelinger under ${escapeHtml(yearDoc.label)}</strong>
-            <span class="small muted" style="margin-left:6px;">Omdøbning opdaterer automatisk alle kurser i afdelingen</span>
-          </div>
-          <button type="button" class="btn btn-sm btn-outline" id="btn-sc-close-dept-editor">Luk ✕</button>
-        </div>
-
-        <div style="display:flex;flex-direction:column;gap:.45rem;margin-bottom:.7rem;">
-          ${
-            departments.length === 0
-              ? '<div class="small muted">Ingen afdelinger oprettet endnu.</div>'
-              : departments
-                  .map((d) => {
-                    const cnt = (yearDoc.courses || []).filter((c) => c.department === d).length;
-                    return `
-                    <div class="sc-dept-edit-row" style="display:flex;align-items:center;gap:.45rem;flex-wrap:wrap;">
-                      <input type="text" class="sc-dept-rename-inp" data-old-dept="${escapeHtml(d)}" value="${escapeHtml(d)}" aria-label="Afdelingsnavn" style="flex:1;min-width:210px;max-width:340px;font-size:.83rem;padding:.32rem .55rem;" />
-                      <span class="badge badge-neutral">${cnt} ${cnt === 1 ? 'kursus' : 'kurser'}</span>
-                      <button type="button" class="btn btn-sm btn-outline btn-sc-save-dept" data-old-dept="${escapeHtml(d)}">Gem navn</button>
-                      <button type="button" class="btn btn-sm btn-danger-outline btn-sc-del-dept" data-del-dept="${escapeHtml(d)}" data-cnt="${cnt}" title="Fjern afdelingen">🗑 Fjern</button>
-                    </div>
-                  `;
-                  })
-                  .join('')
-          }
-        </div>
-
-        <form id="form-sc-add-dept" class="inline-form" style="padding-top:.55rem;border-top:1px solid var(--border);">
-          <input type="text" id="inp-sc-new-dept" placeholder="Ny afdeling (fx Vinterkurser 2027 eller Efterårskurser)..." required style="flex:1;min-width:220px;max-width:360px;font-size:.83rem;padding:.34rem .55rem;" />
-          <button type="submit" class="btn btn-sm btn-primary">+ Opret afdeling</button>
-        </form>
+      <div class="card empty-box" style="padding:1.4rem;">
+        ${
+          scUiState.dashboardStepFilter !== 'all'
+            ? '🎉 Ingen korte kurser mangler dette punkt i skoleåret! <button type="button" class="btn-link-inline" id="btn-sc-reset-dash-filter">Vis alle kurser →</button>'
+            : `Ingen korte kurser oprettet i <strong>${escapeHtml(yearDoc.label)}</strong> endnu.<br/><span class="small muted">Ligesom de lange kurser oprettes og datofastsættes de korte kurser under Skolens Årsplan:</span><div style="margin-top:.75rem;"><button type="button" class="btn btn-sm btn-primary" id="btn-sc-empty-goto-aarsplan">📜 Åbn Årsplan &amp; opret korte kurser →</button></div>`
+        }
       </div>
     `
-        : ''
-    }
+        : weekEntries
+            .map((wg) => {
+              const weekFrames =
+                wg.weekKey !== 'Uden dato' ? getNormalizedWeekSharedFrames(yearDoc, wg.weekKey) : [];
+              const weekTeachersSummary =
+                wg.weekKey !== 'Uden dato'
+                  ? collectShortCourseWeekActiveTeachers(yearDoc, wg.weekKey, store.state.teachers)
+                  : [];
+              const hasWeekOverlap = weekTeachersSummary.some((t) => t.conflictsCount > 0);
+              const dateSpanTxt =
+                wg.minStart && wg.maxEnd
+                  ? `${formatDanishDate(wg.minStart)} – ${formatDanishDate(wg.maxEnd)}`
+                  : '';
 
-    ${
-      filteredReports.length === 0
-        ? `
-      <div class="card empty-box">
-        Ingen korte kurser i denne afdeling endnu — klik <strong>+ Nyt kort kursus</strong> eller <strong>↻ Synkronisér med Årsplan</strong> øverst.
-      </div>
-    `
-        : [...byWeek.entries()]
-            .map(([wkKey, wkReports]) => {
-              const wkMatch = /^\d{4}-U(\d{2})$/.exec(wkKey);
-              const wkNum = wkMatch
-                ? Number(wkMatch[1])
-                : wkReports[0]?.course?.startDate
-                  ? getIsoWeekNumber(wkReports[0].course.startDate)
-                  : null;
-              const hasFrame = Boolean((yearDoc.sharedWeekFrames?.[wkKey]?.schedule || []).length > 0);
               return `
         <section class="sc-week-group">
           <div class="sc-week-group-head">
             <div style="display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;">
-              <strong>📅 ${wkNum ? `Uge ${wkNum}` : escapeHtml(wkKey)}</strong>
-              <span class="badge badge-neutral">${wkReports.length} ${wkReports.length === 1 ? 'kursus' : 'sideløbende kurser'}</span>
+              <strong>📅 ${wg.weekNum ? `Uge ${wg.weekNum}` : escapeHtml(wg.weekKey)}</strong>
+              ${dateSpanTxt ? `<span class="small muted">${escapeHtml(dateSpanTxt)}</span>` : ''}
+              <span class="badge badge-neutral">${wg.reports.length} ${wg.reports.length === 1 ? 'kursus' : 'sideløbende kurser'}</span>
+            </div>
+
+            <div style="display:flex;align-items:center;gap:.38rem;flex-wrap:wrap;">
               ${
-                hasFrame
-                  ? `<span class="badge badge-ok">🏡 Fælles ugeramme aktiv (${yearDoc.sharedWeekFrames[wkKey].schedule.length} fælles brikker)</span>`
-                  : wkReports.length > 1
-                    ? '<span class="small muted">Ingen fælles ugeramme lagt ind endnu</span>'
-                    : ''
+                wg.weekKey !== 'Uden dato'
+                  ? `
+                ${weekFrames
+                  .map(
+                    (fr) => `
+                  <button type="button"
+                          class="btn btn-sm btn-outline btn-sc-open-wkframe"
+                          data-wkey="${escapeHtml(wg.weekKey)}"
+                          data-frid="${escapeHtml(fr.id)}"
+                          title="Åbn og redigér fællesrammen '${escapeHtml(fr.name)}'">
+                    ${escapeHtml(fr.icon || '🏡')} ${escapeHtml(fr.name)} <span class="badge badge-neutral" style="margin-left:3px;">${(fr.schedule || []).length}</span>
+                  </button>
+                `
+                  )
+                  .join('')}
+                <button type="button"
+                        class="prop-add-pill btn-sc-add-wkframe"
+                        data-wkey="${escapeHtml(wg.weekKey)}"
+                        data-wnum="${wg.weekNum || 27}"
+                        title="Opret en fællesramme på Uge ${wg.weekNum || ''} (fx fælles foredrag eller fælles måltider)">
+                  + Fællesramme
+                </button>
+                <button type="button"
+                        class="btn btn-sm btn-outline btn-sc-open-week-teachers"
+                        data-wkey="${escapeHtml(wg.weekKey)}"
+                        title="Se automatisk samlede lærerskemaer på tværs af ugens kurser + login-fri QR-deling">
+                  👤 Lærerskemaer${weekTeachersSummary.length > 0 ? ` (${weekTeachersSummary.length})` : ''}${hasWeekOverlap ? ' ⚠️' : ''}
+                </button>
+              `
+                  : ''
               }
             </div>
-            ${
-              wkKey !== 'Uden dato'
-                ? `
-              <button type="button" class="btn btn-sm btn-outline btn-sc-jump-wkframe" data-wkey="${escapeHtml(wkKey)}">
-                🏡 ${hasFrame ? 'Redigér ugens fællesramme' : '+ Læg fælles måltider/samlinger for ugen'}
-              </button>
-            `
-                : ''
-            }
           </div>
 
           <div class="sc-courses-stack">
-            ${wkReports
+            ${wg.reports
               .map(({ course, comp }) => {
                 const anyShare = Boolean(
                   course.shares?.schedule?.enabled ||
@@ -360,7 +519,6 @@ function renderCoursesByDepartmentSubTab(rootContainer, host, store, yearDoc, de
                     <div class="sc-crc-main">
                       <div style="display:flex;align-items:center;gap:.45rem;flex-wrap:wrap;">
                         <strong class="sc-crc-title">${escapeHtml(course.icon || '☀️')} ${escapeHtml(course.title)}</strong>
-                        <span class="chip" style="margin:0;">${escapeHtml(course.department || '')}</span>
                         ${course.isFamilyCourse ? '<span class="badge badge-info">👨‍👩‍👧‍👦 Familiekursus</span>' : ''}
                         ${subTrackCnt > 0 ? `<span class="badge badge-neutral">🔀 ${subTrackCnt} spor</span>` : ''}
                         <span class="badge ${comp.allReadyForMinistry ? 'badge-ok' : 'badge-warn'}">
@@ -369,7 +527,7 @@ function renderCoursesByDepartmentSubTab(rootContainer, host, store, yearDoc, de
                       </div>
                       <div class="small muted" style="margin-top:3px;">
                         🕒 ${escapeHtml(formatSpecialDateTimeSpan(course))} · Forv. ${course.expectedStudents || 0} kursister ·
-                        ${teacherNames(course.leaders, store.state.teachers)}
+                        ${teacherNames(course.leaders, combinedTeachersForDisplay)}
                       </div>
                     </div>
 
@@ -377,7 +535,7 @@ function renderCoursesByDepartmentSubTab(rootContainer, host, store, yearDoc, de
                       <button type="button" class="btn btn-sm ${anyShare ? 'btn-primary' : 'btn-outline'} btn-sc-row-share" data-scid="${escapeHtml(course.id)}" title="QR-koder & direkte links (Skema, Moduloversigt & Ministerie-plan)">
                         📱 ${anyShare ? 'QR ✓' : 'QR / Del'}
                       </button>
-                      <button type="button" class="btn btn-sm btn-outline btn-sc-row-print" data-scid="${escapeHtml(course.id)}" title="Udskriv kursets officielle indholdsplan med Ministerie-tjekliste">
+                      <button type="button" class="btn btn-sm btn-outline btn-sc-row-print" data-scid="${escapeHtml(course.id)}" title="Udskriv dette kursus' officielle indholdsplan som PDF">
                         🖨 PDF
                       </button>
                       <button type="button" class="btn btn-sm btn-primary btn-sc-row-open" data-scid="${escapeHtml(course.id)}">
@@ -385,6 +543,31 @@ function renderCoursesByDepartmentSubTab(rootContainer, host, store, yearDoc, de
                       </button>
                     </div>
                   </div>
+
+                  ${
+                    weekFrames.length > 0
+                      ? `
+                    <div class="sc-course-frames-strip">
+                      <span class="small muted" style="font-weight:700;">Fællesrammer:</span>
+                      ${weekFrames
+                        .map((fr) => {
+                          const isOn = isSharedFrameActiveForCourse(course, fr);
+                          return `
+                          <button type="button"
+                                  class="sc-frame-toggle-chip btn-sc-toggle-course-frame ${isOn ? 'is-on' : 'is-off'}"
+                                  data-scid="${escapeHtml(course.id)}"
+                                  data-wkey="${escapeHtml(wg.weekKey)}"
+                                  data-frid="${escapeHtml(fr.id)}"
+                                  title="${isOn ? `Nedarver '${escapeHtml(fr.name)}' (${(fr.schedule || []).length} brikker) — klik for at slå fra på dette kursus` : `Klik for at nedarve '${escapeHtml(fr.name)}' på dette kursus`}">
+                            <span>${isOn ? '✓' : '○'} ${escapeHtml(fr.icon || '🏡')} ${escapeHtml(fr.name)} (${(fr.schedule || []).length})</span>
+                          </button>
+                        `;
+                        })
+                        .join('')}
+                    </div>
+                  `
+                      : ''
+                  }
 
                   <!-- 6-PUNKTS FÆRDIGHEDSBJÆLKE -->
                   <div class="sc-readiness-strip">
@@ -409,405 +592,174 @@ function renderCoursesByDepartmentSubTab(rootContainer, host, store, yearDoc, de
             })
             .join('')
     }
+
+    ${scUiState.showExternalTeachersModal ? renderExternalTeachersModalHtml({ yearDoc }) : ''}
   `;
 
-  host.querySelectorAll('.sc-dept-btn').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      scUiState.departmentFilter = /** @type {HTMLElement} */ (btn).dataset.dept || 'all';
-      renderShortCoursesView(rootContainer, store);
+  container.querySelector('#btn-sc-goto-aarsplan')?.addEventListener('click', () => {
+    jumpToAnnualPlanForYear(yearDoc.id);
+  });
+  container.querySelector('#btn-sc-empty-goto-aarsplan')?.addEventListener('click', () => {
+    jumpToAnnualPlanForYear(yearDoc.id);
+  });
+
+  container.querySelector('#btn-sc-open-ext-teachers')?.addEventListener('click', () => {
+    scUiState.showExternalTeachersModal = true;
+    renderShortCoursesView(container, store);
+  });
+
+  if (scUiState.showExternalTeachersModal) {
+    bindExternalTeachersModalEvents(container, store, yearDoc, {
+      onClose: () => {
+        scUiState.showExternalTeachersModal = false;
+        renderShortCoursesView(container, store);
+      },
+      onChanged: () => renderShortCoursesView(container, store)
     });
-  });
+  }
 
-  host.querySelector('#btn-sc-new-dept')?.addEventListener('click', () => {
-    scUiState.editingDepartments = true;
-    renderShortCoursesView(rootContainer, store);
-    setTimeout(() => {
-      const inp = /** @type {HTMLInputElement | null} */ (rootContainer.querySelector('#inp-sc-new-dept'));
-      inp?.focus();
-    }, 30);
-  });
-
-  host.querySelector('#btn-sc-edit-depts')?.addEventListener('click', () => {
-    scUiState.editingDepartments = !scUiState.editingDepartments;
-    renderShortCoursesView(rootContainer, store);
-  });
-
-  host.querySelector('#btn-sc-close-dept-editor')?.addEventListener('click', () => {
-    scUiState.editingDepartments = false;
-    renderShortCoursesView(rootContainer, store);
-  });
-
-  host.querySelector('#form-sc-add-dept')?.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const inp = /** @type {HTMLInputElement | null} */ (host.querySelector('#inp-sc-new-dept'));
-    const clean = (inp?.value || '').trim();
-    if (!clean) return;
-    await store.addShortCourseDepartment(yearDoc.id, clean);
-    scUiState.departmentFilter = clean;
-    showToast(`✓ Tilføjede afdelingen "${clean}"`);
-  });
-
-  const saveDeptRenameFromRow = async (rowEl, oldDept) => {
-    const inp = /** @type {HTMLInputElement | null} */ (rowEl?.querySelector('.sc-dept-rename-inp'));
-    const nextName = (inp?.value || '').trim();
-    if (!oldDept || !nextName) return;
-    if (nextName === oldDept) {
-      showToast('Navnet er uændret');
-      return;
-    }
-    const ok = await store.renameShortCourseDepartment(yearDoc.id, oldDept, nextName);
-    if (ok) {
-      if (scUiState.departmentFilter === oldDept) {
-        scUiState.departmentFilter = nextName;
-      }
-      showToast(`✓ Omdøbte "${oldDept}" til "${nextName}"`);
-    }
-  };
-
-  host.querySelectorAll('.btn-sc-save-dept').forEach((el) => {
-    el.addEventListener('click', async () => {
+  container.querySelectorAll('.btn-sc-open-week-teachers').forEach((el) => {
+    el.addEventListener('click', (e) => {
+      e.stopPropagation();
       const btn = /** @type {HTMLElement} */ (el);
-      const row = btn.closest('.sc-dept-edit-row');
-      await saveDeptRenameFromRow(row, btn.dataset.oldDept || '');
+      const wKey = btn.dataset.wkey || '';
+      if (!wKey) return;
+      scUiState.viewingWeekTeachers = { weekKey: wKey, teacherId: '' };
+      renderShortCoursesView(container, store);
     });
   });
 
-  host.querySelectorAll('.sc-dept-rename-inp').forEach((el) => {
-    el.addEventListener('keydown', async (ev) => {
-      const ke = /** @type {KeyboardEvent} */ (ev);
-      if (ke.key === 'Enter') {
-        ke.preventDefault();
-        const inp = /** @type {HTMLInputElement} */ (el);
-        await saveDeptRenameFromRow(inp.closest('.sc-dept-edit-row'), inp.dataset.oldDept || '');
-      }
-    });
-  });
-
-  host.querySelectorAll('.btn-sc-del-dept').forEach((el) => {
-    el.addEventListener('click', async () => {
+  container.querySelectorAll('.sc-dash-filter-btn').forEach((el) => {
+    el.addEventListener('click', () => {
       const btn = /** @type {HTMLElement} */ (el);
-      const delDept = btn.dataset.delDept || '';
-      const cnt = Number(btn.dataset.cnt || 0);
-      if (!delDept) return;
-      const otherDepts = departments.filter((x) => x !== delDept);
-      const fallback = otherDepts[0] || (cnt > 0 ? 'Øvrige korte kurser' : '');
-      if (cnt > 0) {
-        const ok = confirm(
-          `Afdelingen "${delDept}" har ${cnt} tilknyttede kurser.\n\nVil du fjerne afdelingen og flytte kurserne til "${fallback}"?`
-        );
-        if (!ok) return;
-      }
-      await store.deleteShortCourseDepartment(yearDoc.id, delDept, fallback);
-      if (scUiState.departmentFilter === delDept) {
-        scUiState.departmentFilter = 'all';
-      }
-      showToast(
-        cnt > 0
-          ? `🗑 Fjernede "${delDept}" og flyttede ${cnt} kurser til "${fallback}"`
-          : `🗑 Fjernede afdelingen "${delDept}"`
+      const next = btn.dataset.df || 'all';
+      scUiState.dashboardStepFilter = scUiState.dashboardStepFilter === next && next !== 'all' ? 'all' : next;
+      renderShortCoursesView(container, store);
+    });
+  });
+
+  container.querySelector('#btn-sc-reset-dash-filter')?.addEventListener('click', () => {
+    scUiState.dashboardStepFilter = 'all';
+    renderShortCoursesView(container, store);
+  });
+
+  container.querySelectorAll('.btn-sc-open-wkframe').forEach((el) => {
+    el.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const btn = /** @type {HTMLElement} */ (el);
+      const wKey = btn.dataset.wkey || '';
+      const frId = btn.dataset.frid || '';
+      if (!wKey) return;
+      scUiState.editingWeekFrame = { weekKey: wKey, frameId: frId, returnCourseId: null };
+      renderShortCoursesView(container, store);
+    });
+  });
+
+  container.querySelectorAll('.btn-sc-add-wkframe').forEach((el) => {
+    el.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const btn = /** @type {HTMLElement} */ (el);
+      const wKey = btn.dataset.wkey || '';
+      const wNum = Number(btn.dataset.wnum || 27);
+      if (!wKey) return;
+      const wg = weekEntries.find((w) => w.weekKey === wKey);
+      const created = await promptAndCreateNamedWeekFrame(
+        store,
+        yearDoc,
+        wKey,
+        wNum,
+        (wg?.courses || []).map((c) => c.id)
       );
+      if (created) {
+        scUiState.editingWeekFrame = { weekKey: wKey, frameId: created.id, returnCourseId: null };
+        renderShortCoursesView(container, store);
+      }
     });
   });
 
-  host.querySelectorAll('.btn-sc-jump-wkframe').forEach((btn) => {
-    btn.addEventListener('click', (e) => {
+  container.querySelectorAll('.btn-sc-toggle-course-frame').forEach((el) => {
+    el.addEventListener('click', async (e) => {
       e.stopPropagation();
-      scUiState.selectedWeekKey = /** @type {HTMLElement} */ (btn).dataset.wkey || '';
-      scUiState.subTab = 'shared_weeks';
-      renderShortCoursesView(rootContainer, store);
+      const btn = /** @type {HTMLElement} */ (el);
+      const scId = btn.dataset.scid || '';
+      const wKey = btn.dataset.wkey || '';
+      const frId = btn.dataset.frid || '';
+      if (!scId || !wKey || !frId) return;
+      await store.toggleShortCourseSharedFrame(scId, wKey, frId);
     });
   });
 
-  host.querySelectorAll('.btn-sc-row-share').forEach((btn) => {
-    btn.addEventListener('click', (e) => {
+  container.querySelectorAll('.btn-sc-row-share').forEach((el) => {
+    el.addEventListener('click', (e) => {
       e.stopPropagation();
-      openShortCourseShareModal(store, /** @type {HTMLElement} */ (btn).dataset.scid || '', 'schedule');
+      const btn = /** @type {HTMLElement} */ (el);
+      openShortCourseShareModal(store, btn.dataset.scid || '', 'schedule');
     });
   });
 
-  host.querySelectorAll('.btn-sc-row-print').forEach((btn) => {
-    btn.addEventListener('click', (e) => {
+  container.querySelectorAll('.btn-sc-row-print').forEach((el) => {
+    el.addEventListener('click', (e) => {
       e.stopPropagation();
-      const scId = /** @type {HTMLElement} */ (btn).dataset.scid || '';
+      const btn = /** @type {HTMLElement} */ (el);
+      const scId = btn.dataset.scid || '';
       const found = (yearDoc.courses || []).find((c) => c.id === scId);
       if (found) {
         openShortCourseOfficialPrint({
           yearDoc,
           courses: [found],
-          teachersList: store.state.teachers
+          teachersList: buildCombinedShortCourseTeachers(store.state.teachers, yearDoc)
         });
       }
     });
   });
 
-  host.querySelectorAll('.sc-course-row-card, .btn-sc-row-open').forEach((el) => {
+  container.querySelectorAll('.sc-course-row-card, .btn-sc-row-open').forEach((el) => {
     el.addEventListener('click', (e) => {
-      if (/** @type {HTMLElement} */ (e.target).closest('.btn-sc-row-share, .btn-sc-row-print')) return;
+      const target = /** @type {HTMLElement} */ (e.target);
+      if (
+        target.closest(
+          '.btn-sc-row-share, .btn-sc-row-print, .btn-sc-toggle-course-frame, .sc-course-frames-strip'
+        )
+      ) {
+        return;
+      }
       e.stopPropagation();
-      const scId =
-        /** @type {HTMLElement} */ (el).dataset.scid || /** @type {HTMLElement} */ (el).dataset.openSc || '';
+      const node = /** @type {HTMLElement} */ (el);
+      const scId = node.dataset.scid || node.dataset.openSc || '';
       if (scId) {
         scUiState.selectedCourseId = scId;
-        renderShortCoursesView(rootContainer, store);
+        renderShortCoursesView(container, store);
       }
     });
   });
 }
 
-function renderSharedWeekFramesSubTab(rootContainer, host, store, yearDoc, allReports) {
-  // Find alle unikke uger hvor der ligger korte kurser i dette skoleår
-  const weekGroups = new Map();
-  for (const rep of allReports) {
-    const wkKey = computeShortCourseWeekKey(rep.course.startDate, rep.course.endDate);
-    if (!wkKey) continue;
-    if (!weekGroups.has(wkKey)) {
-      weekGroups.set(wkKey, {
-        weekKey: wkKey,
-        weekNum: getIsoWeekNumber(rep.course.startDate) || 27,
-        minStart: rep.course.startDate,
-        maxEnd: rep.course.endDate,
-        courses: []
-      });
-    }
-    const g = weekGroups.get(wkKey);
-    if (rep.course.startDate < g.minStart) g.minStart = rep.course.startDate;
-    if (rep.course.endDate > g.maxEnd) g.maxEnd = rep.course.endDate;
-    g.courses.push(rep.course);
-  }
+function renderYearFrameworkView(container, store, yearDoc) {
+  const courseCount = (yearDoc.courses || []).length;
 
-  const weekEntries = [...weekGroups.values()].sort((a, b) => a.minStart.localeCompare(b.minStart));
-  if (weekEntries.length === 0) {
-    host.innerHTML = `<div class="card empty-box">Opret mindst ét kort kursus med start- og slutdato for at lægge en fælles ugeramme.</div>`;
-    return;
-  }
-
-  if (!scUiState.selectedWeekKey || !weekGroups.has(scUiState.selectedWeekKey)) {
-    scUiState.selectedWeekKey = weekEntries[0].weekKey;
-  }
-  const activeWk = weekGroups.get(scUiState.selectedWeekKey);
-  const frameObj = yearDoc.sharedWeekFrames?.[activeWk.weekKey] || {
-    week: activeWk.weekNum,
-    title: `Fælles ugeramme — Uge ${activeWk.weekNum}`,
-    schedule: []
-  };
-  const customDays = buildDateRangeColumns(activeWk.minStart, activeWk.maxEnd) || [];
-
-  host.innerHTML = `
-    <div class="card" style="margin-bottom:.9rem;">
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:.75rem;flex-wrap:wrap;">
-        <div style="display:flex;align-items:center;gap:.4rem;flex-wrap:wrap;">
-          <span class="small muted" style="font-weight:700;">Vælg kursusuge:</span>
-          ${weekEntries
-            .map((wg) => {
-              const fCnt = (yearDoc.sharedWeekFrames?.[wg.weekKey]?.schedule || []).length;
-              return `
-              <button type="button" class="prop-tab sc-wkframe-tab ${wg.weekKey === activeWk.weekKey ? 'active is-live' : ''}" data-wkey="${escapeHtml(wg.weekKey)}">
-                <span>🏡 Uge ${wg.weekNum} (${wg.courses.length} kurser)</span>
-                <span class="prop-init">${fCnt} brikker</span>
-              </button>
-            `;
-            })
-            .join('')}
-        </div>
-        <span class="small muted">
-          Nedarves automatisk på: <strong>${
-            activeWk.courses
-              .filter((c) => c.inheritSharedWeekFrame !== false)
-              .map((c) => escapeHtml(c.title.split('(')[0].trim()))
-              .join(' · ') || 'Ingen'
-          }</strong>
-        </span>
+  container.innerHTML = `
+    <div class="page-head">
+      <div>
+        <h1>🏛️ Standard-indholdsplan — ${escapeHtml(yearDoc.label)}</h1>
+        <p class="subtitle">
+          Fælles værdigrundlag, pædagogisk samvær, åbenhed, sprog og godkendelsesramme for alle korte kurser i <strong>${escapeHtml(yearDoc.id)}</strong> (${courseCount} ${courseCount === 1 ? 'kursus' : 'kurser'} arver denne ramme).
+        </p>
+      </div>
+      <div class="head-actions">
+        ${renderLivePresenceHostHtml({ semId: yearDoc.id, view: 'shortcourses', entityId: 'framework' })}
+        <button type="button" class="btn btn-sm btn-outline" id="btn-sc-fw-goto-courses">
+          📋 Tilbage til kurser (${courseCount}) →
+        </button>
       </div>
     </div>
 
-    <div class="card vsched-card-tight" id="sc-wkframe-editor-host"></div>
-  `;
-
-  host.querySelectorAll('.sc-wkframe-tab').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      scUiState.selectedWeekKey = /** @type {HTMLElement} */ (btn).dataset.wkey || '';
-      renderShortCoursesView(rootContainer, store);
-    });
-  });
-
-  const insertSharedWeekStarter = async () => {
-    const blocks = [];
-    customDays.forEach((col, idx) => {
-      const isFirst = idx === 0;
-      const isLast = idx === customDays.length - 1 && customDays.length >= 4;
-      if (isFirst) {
-        blocks.push(
-          {
-            id: `wf-d0-${idx}`,
-            day: col.key,
-            start: '18:00',
-            end: '19:00',
-            title: 'Aftensmad',
-            type: 'pause',
-            ubakPct: 0,
-            color: '#e2e8f0',
-            textColor: '#334155'
-          },
-          {
-            id: `wf-v0-${idx}`,
-            day: col.key,
-            start: '19:15',
-            end: '21:15',
-            title: 'Fælles velkomst, højskolesang & rundvisning',
-            type: 'undervisning',
-            ubakPct: 100,
-            color: '#7c3aed',
-            textColor: '#ffffff',
-            content:
-              'Fælles opstart på højskoleugen med sang fra Højskolesangbogen, introduktion og præsentation af ugens lærere.'
-          }
-        );
-      } else if (isLast) {
-        blocks.push(
-          {
-            id: `wf-b9-${idx}`,
-            day: col.key,
-            start: '07:45',
-            end: '08:30',
-            title: 'Morgenmad',
-            type: 'pause',
-            ubakPct: 0,
-            color: '#e2e8f0',
-            textColor: '#334155'
-          },
-          {
-            id: `wf-m9-${idx}`,
-            day: col.key,
-            start: '08:30',
-            end: '10:15',
-            title: 'Afsluttende morgensamling & farvelsang',
-            type: 'undervisning',
-            ubakPct: 100,
-            color: '#a855f7',
-            textColor: '#ffffff',
-            content: 'Fælles afrunding og højskolesang på tværs af ugens hold før afrejse.'
-          }
-        );
-      } else {
-        blocks.push(
-          {
-            id: `wf-bf-${idx}`,
-            day: col.key,
-            start: '07:45',
-            end: '08:30',
-            title: 'Morgenmad',
-            type: 'pause',
-            ubakPct: 0,
-            color: '#e2e8f0',
-            textColor: '#334155'
-          },
-          {
-            id: `wf-ms-${idx}`,
-            day: col.key,
-            start: '08:30',
-            end: '09:15',
-            title: 'Morgensamling & Fællessang',
-            type: 'undervisning',
-            ubakPct: 100,
-            color: '#a855f7',
-            textColor: '#ffffff',
-            content: 'Fælles morgensamling med livsoplysende oplæg og sang fra Højskolesangbogen.'
-          },
-          {
-            id: `wf-lu-${idx}`,
-            day: col.key,
-            start: '12:15',
-            end: '13:15',
-            title: 'Frokost',
-            type: 'pause',
-            ubakPct: 0,
-            color: '#e2e8f0',
-            textColor: '#334155'
-          },
-          {
-            id: `wf-dn-${idx}`,
-            day: col.key,
-            start: '18:00',
-            end: '19:00',
-            title: 'Aftensmad',
-            type: 'pause',
-            ubakPct: 0,
-            color: '#e2e8f0',
-            textColor: '#334155'
-          },
-          {
-            id: `wf-ev-${idx}`,
-            day: col.key,
-            start: '19:30',
-            end: '21:15',
-            title: 'Fælles højskoleaften / Foredrag & sang',
-            type: 'undervisning',
-            ubakPct: 100,
-            color: '#7c3aed',
-            textColor: '#ffffff',
-            content: 'Fælles aftenprogram med foredrag, sang eller kulturelt samvær for alle ugens kursister.'
-          }
-        );
-      }
-    });
-    await store.saveShortCourseSharedWeekFrame(yearDoc.id, activeWk.weekKey, {
-      week: activeWk.weekNum,
-      title: `Fælles ugeramme — Uge ${activeWk.weekNum}`,
-      schedule: blocks
-    });
-    showToast(`🏡 Indsatte fælles ugeramme for Uge ${activeWk.weekNum}!`);
-  };
-
-  mountVisualScheduleEditor(host.querySelector('#sc-wkframe-editor-host'), {
-    schedule: frameObj.schedule || [],
-    mode: 'special',
-    dayCount: customDays.length || 7,
-    customDays,
-    title: `Uge ${activeWk.weekNum} — Fælles ugeramme på tværs af sideløbende kurser`,
-    subtitle: `${formatDanishDate(activeWk.minStart)} – ${formatDanishDate(activeWk.maxEnd)}`,
-    semesterTitle: yearDoc.label,
-    contextBadge: '🏡 Fælles ugeramme',
-    contextTone: 'common',
-    allowClearSchedule: true,
-    onRecordScheduleTrash: (prevBlocks, label) => {
-      store.recordCustomSemesterTrash('schedule_blocks', label, `Uge ${activeWk.weekNum} Fællesramme`, {
-        scopeKind: 'short_week_frame',
-        yearId: yearDoc.id,
-        weekKey: activeWk.weekKey,
-        previousSchedule: prevBlocks
-      });
-    },
-    moreMenuItems: [
-      {
-        label: '⚡ Indsæt standard højskole-ugeramme (måltider, morgensamling & aftener)',
-        onClick: insertSharedWeekStarter
-      }
-    ],
-    emptyStarterActions: [
-      {
-        label: '⚡ Indsæt fælles måltider, morgensamling & højskoleaftener',
-        primary: true,
-        onClick: insertSharedWeekStarter
-      }
-    ],
-    teachersList: store.state.teachers,
-    onChange: (newSched) =>
-      store.saveShortCourseSharedWeekFrame(yearDoc.id, activeWk.weekKey, {
-        week: activeWk.weekNum,
-        schedule: newSched
-      })
-  });
-}
-
-function renderYearFrameworkSubTab(host, store, yearDoc) {
-  host.innerHTML = `
     <div class="course-page">
       <div class="card">
         <div class="section-head" style="margin-bottom:.6rem;">
           <div>
-            <h2 style="margin:0;">🏛️ Standard-indholdsplan &amp; Godkendelsesramme for ${escapeHtml(yearDoc.label)}</h2>
+            <h2 style="margin:0;">Godkendelsesramme for ${escapeHtml(yearDoc.label)}</h2>
             <p class="muted small" style="margin:.2rem 0 0;">
-              Disse 5 generelle afsnit nedarves automatisk af <strong>alle korte højskolekurser i ${escapeHtml(yearDoc.id)}</strong> (og kan om nødvendigt overstyres på det enkelte kursus).
+              Bruges som forudfyldt godkender og bestyrelsesbemyndigelse på alle korte kurser i skoleåret.
             </p>
           </div>
         </div>
@@ -837,23 +789,32 @@ function renderYearFrameworkSubTab(host, store, yearDoc) {
     </div>
   `;
 
+  container.querySelector('#btn-sc-fw-goto-courses')?.addEventListener('click', () => {
+    flushAllPendingSaves();
+    scUiState.subTab = 'courses';
+    window.dispatchEvent(
+      new CustomEvent('vih:navigate', { detail: { view: 'shortcourses', sub: 'courses' } })
+    );
+  });
+
   const saveMeta = () => {
-    const defApp =
-      /** @type {HTMLInputElement | null} */ (host.querySelector('#inp-sc-def-approver'))?.value || '';
-    const delDt =
-      /** @type {HTMLInputElement | null} */ (host.querySelector('#inp-sc-deleg-date'))?.value || '';
+    const appEl = /** @type {HTMLInputElement | null} */ (container.querySelector('#inp-sc-def-approver'));
+    const dtEl = /** @type {HTMLInputElement | null} */ (container.querySelector('#inp-sc-deleg-date'));
     store.saveShortCourseYearFrameworkDocs(
       yearDoc.id,
       {},
-      { defaultApprover: defApp.trim(), boardDelegationDate: delDt },
+      {
+        defaultApprover: (appEl?.value || '').trim(),
+        boardDelegationDate: dtEl?.value || ''
+      },
       false
     );
-    showToast('✓ Opdaterede godkendelsesramme for korte kurser');
+    showToast(`✓ Opdaterede godkendelsesramme for ${yearDoc.label}`);
   };
-  host.querySelector('#inp-sc-def-approver')?.addEventListener('change', saveMeta);
-  host.querySelector('#inp-sc-deleg-date')?.addEventListener('change', saveMeta);
+  container.querySelector('#inp-sc-def-approver')?.addEventListener('change', saveMeta);
+  container.querySelector('#inp-sc-deleg-date')?.addEventListener('change', saveMeta);
 
-  bindRichEditors(host, (rteId, htmlVal) => {
+  bindRichEditors(container, (rteId, htmlVal) => {
     if (rteId.startsWith('rte-scyr-')) {
       const key = rteId.replace('rte-scyr-', '');
       store.saveShortCourseYearFrameworkDocs(yearDoc.id, { [key]: htmlVal }, {}, true);
@@ -861,20 +822,35 @@ function renderYearFrameworkSubTab(host, store, yearDoc) {
   });
 }
 
-function renderShortCoursesComplianceSubTab(rootContainer, host, store, yearDoc, overview) {
-  host.innerHTML = `
+function renderShortCoursesComplianceView(container, store, yearDoc, overview) {
+  const shownReports = overview.reports;
+  const shownReady = overview.readyCount;
+
+  container.innerHTML = `
+    <div class="page-head">
+      <div>
+        <h1>⚖️ Tilsyn &amp; Timelærere — ${escapeHtml(yearDoc.label)}</h1>
+        <p class="subtitle">
+          Tværgående lov- og timelærer-tjek for alle korte kurser i skoleåret (inkl. eksterne timelærere og kravet om mindst 25 % fastansatte timer pr. kursus).
+        </p>
+      </div>
+      <div class="head-actions">
+        ${renderLivePresenceHostHtml({ semId: yearDoc.id, view: 'shortcourses', entityId: 'compliance' })}
+      </div>
+    </div>
+
     <div class="course-page">
       <div class="kpi-grid-3">
-        <div class="card kpi-card ${overview.pendingCount === 0 && overview.totalCourses > 0 ? 'status-ok' : ''}">
+        <div class="card kpi-card ${shownReady === shownReports.length && shownReports.length > 0 ? 'status-ok' : ''}">
           <div class="kpi-label">Korte kurser klar til ministeriet</div>
-          <div class="kpi-value">${overview.readyCount}/${overview.totalCourses}</div>
-          <div class="kpi-sub">${overview.pendingCount === 0 ? 'Alle korte kurser opfylder 10/10 lovkrav' : `${overview.pendingCount} kursus/kurser mangler punkter før kursusstart`}</div>
+          <div class="kpi-value">${shownReady}/${shownReports.length}</div>
+          <div class="kpi-sub">${shownReady === shownReports.length ? 'Alle korte kurser opfylder 10/10 lovkrav' : `${shownReports.length - shownReady} kursus/kurser mangler punkter før kursusstart`}</div>
         </div>
 
         <div class="card kpi-card ${overview.shortHourlyPct <= 25 ? 'status-ok' : ''}">
-          <div class="kpi-label">Lærerfordeling (Kun korte kurser)</div>
+          <div class="kpi-label">Lærerfordeling (Korte kurser i ${escapeHtml(yearDoc.id)})</div>
           <div class="kpi-value">${overview.shortFastPct}% faste</div>
-          <div class="kpi-sub">${overview.shortFastHours} t. fastansatte · ${overview.shortHourlyHours} t. timelærere (${overview.shortHourlyPct}%)</div>
+          <div class="kpi-sub">${overview.shortFastHours} t. fastansatte · ${overview.shortHourlyHours} t. timelærere/eksterne (${overview.shortHourlyPct}%)</div>
         </div>
 
         <div class="card kpi-card ${overview.combinedLawOk ? 'status-ok' : 'status-bad'}">
@@ -890,12 +866,9 @@ function renderShortCoursesComplianceSubTab(rootContainer, host, store, yearDoc,
       <section class="card">
         <div class="section-head">
           <div>
-            <h2 style="margin:0;">⚖️ Tværgående lov- &amp; færdighedstjek (${escapeHtml(yearDoc.label)})</h2>
-            <p class="muted small" style="margin:.2rem 0 0;">Klik på en række for at åbne kurset og færdiggøre eventuelle manglende punkter.</p>
+            <h2 style="margin:0;">⚖️ Lov- &amp; færdighedstjek pr. kursus</h2>
+            <p class="muted small" style="margin:.2rem 0 0;">Klik på et kursus for at åbne det — eller udskriv kursets officielle indholdsplan som PDF yderst til højre.</p>
           </div>
-          <button type="button" class="btn btn-sm btn-primary" id="btn-sc-comp-print-all">
-            🖨 Udskriv hele skoleårets korte-kursus indholdsplan
-          </button>
         </div>
 
         <div class="table-wrap">
@@ -903,33 +876,38 @@ function renderShortCoursesComplianceSubTab(rootContainer, host, store, yearDoc,
             <thead>
               <tr>
                 <th>Kort kursus</th>
-                <th>Afdeling &amp; Datoer</th>
-                <th>Døgn / Tilskud</th>
+                <th>Datoer</th>
+                <th>Uge / Døgn</th>
                 <th>UV-timer (Krav)</th>
                 <th>Krydsskema-dage</th>
                 <th>UBAK (Worst)</th>
                 <th>Moduler beskrevet</th>
-                <th>Faste lærere</th>
+                <th>Faste lærere (≥25%)</th>
                 <th>Godkendt</th>
+                <th style="text-align:right;">PDF</th>
               </tr>
             </thead>
             <tbody>
-              ${overview.reports
-                .map(
-                  ({ course, comp }) => `
+              ${shownReports
+                .map(({ course, comp }) => {
+                  const wkNum = parseShortCourseWeekNumber(comp.weekKey, course.startDate, course.endDate);
+                  return `
                 <tr class="clickable-row" data-jump-sc="${escapeHtml(course.id)}">
                   <td><strong>${escapeHtml(course.icon || '☀️')} ${escapeHtml(course.title)}</strong></td>
-                  <td>${escapeHtml(course.department)}<br/><span class="small muted">${escapeHtml(course.startDate)} – ${escapeHtml(course.endDate)}</span></td>
-                  <td>${comp.courseDays} d. (${String(comp.subsidyWeeks).replace('.', ',')} u.)</td>
+                  <td><span class="small muted">${escapeHtml(course.startDate)} – ${escapeHtml(course.endDate)}</span></td>
+                  <td>${wkNum ? `<strong>Uge ${wkNum}</strong> · ` : ''}${comp.courseDays} d.</td>
                   <td><span class="badge ${comp.hoursOk ? 'badge-ok' : 'badge-warn'}">${comp.minHoursTrack.kryds.uvHours} / ${comp.reqHours} t.</span></td>
                   <td><span class="badge ${comp.daysOk ? 'badge-ok' : 'badge-warn'}">${comp.minDaysTrack.kryds.effectiveTeachingDays} / ${comp.reqDays} d.</span></td>
                   <td><span class="badge ${comp.ubakOk ? 'badge-ok' : 'badge-warn'}">${comp.worstUbakTrack.kryds.ubakPct}%</span></td>
                   <td><span class="badge ${comp.allModulesDescribed ? 'badge-ok' : 'badge-neutral'}">${comp.describedUvModulesCount}/${comp.uvModulesCount}</span></td>
-                  <td>${comp.fastTeacherPct}%</td>
+                  <td><span class="badge ${comp.fastTeacherPct >= 25 ? 'badge-ok' : 'badge-bad'}">${comp.fastTeacherPct}%</span></td>
                   <td>${comp.approvedBeforeStart ? '<span class="badge badge-ok">✓ Ja</span>' : '<span class="badge badge-warn">Mangler</span>'}</td>
+                  <td style="text-align:right;">
+                    <button type="button" class="btn btn-sm btn-outline btn-sc-comp-row-pdf" data-scid="${escapeHtml(course.id)}" title="Udskriv kursets officielle PDF">🖨 PDF</button>
+                  </td>
                 </tr>
-              `
-                )
+              `;
+                })
                 .join('')}
             </tbody>
           </table>
@@ -938,20 +916,26 @@ function renderShortCoursesComplianceSubTab(rootContainer, host, store, yearDoc,
     </div>
   `;
 
-  host.querySelector('#btn-sc-comp-print-all')?.addEventListener('click', () => {
-    openShortCourseOfficialPrint({
-      yearDoc,
-      courses: yearDoc.courses || [],
-      teachersList: store.state.teachers,
-      headingLabel: yearDoc.label
+  container.querySelectorAll('.btn-sc-comp-row-pdf').forEach((el) => {
+    el.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const btn = /** @type {HTMLElement} */ (el);
+      const found = (yearDoc.courses || []).find((c) => c.id === btn.dataset.scid);
+      if (found) {
+        openShortCourseOfficialPrint({
+          yearDoc,
+          courses: [found],
+          teachersList: buildCombinedShortCourseTeachers(store.state.teachers, yearDoc)
+        });
+      }
     });
   });
 
-  host.querySelectorAll('[data-jump-sc]').forEach((row) => {
+  container.querySelectorAll('[data-jump-sc]').forEach((row) => {
     row.addEventListener('click', () => {
       scUiState.selectedCourseId = /** @type {HTMLElement} */ (row).dataset.jumpSc || null;
       scUiState.subTab = 'courses';
-      renderShortCoursesView(rootContainer, store);
+      renderShortCoursesView(container, store);
     });
   });
 }

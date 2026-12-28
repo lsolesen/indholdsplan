@@ -1,3 +1,4 @@
+import { formatScheduleBlockTypeLabel } from '../domain/schedule-palette.js';
 /**
  * Isoleret, mobil-skarp Elev-portal (`#/elev/<shareId>`, `src/ui/student-portal.js`).
  * - Virker helt uden login og uden adgang til lærernes menuer eller andre data.
@@ -93,10 +94,12 @@ function renderSpecialWeekStudentGridHtml(dayColumns, blocks) {
                   const lay = layoutMap.get(String(b.id || `idx_${idx}`));
                   const horiz = formatBlockHorizontalStyle(lay, 1, 2);
                   const isPause = b.type === 'pause';
-                  const dispTitle =
+                  const rawDisp =
                     b._fromSubTrackId && b._origTitle
                       ? `${b._fromSubTrackIcon || ''} ${b._fromSubTrackName}: ${b._origTitle}`
                       : b.title;
+                  const dispTitle =
+                    b.staffOnly && !String(rawDisp || '').startsWith('🔒') ? `🔒 ${rawDisp}` : rawDisp;
                   return `
                   <div class="sp-g-blk ${isPause ? 'is-pause' : ''}"
                        style="top:${top}px;height:${height}px;${horiz}background:${escapeHtml(b.color || '#2563eb')};color:${escapeHtml(b.textColor || '#fff')};"
@@ -104,6 +107,7 @@ function renderSpecialWeekStudentGridHtml(dayColumns, blocks) {
                     <div class="sp-gb-time">${escapeHtml(b.start)}–${escapeHtml(b.end)}${b._isInheritedCommon ? ' · 🌐' : ''}</div>
                     <div class="sp-gb-title">${escapeHtml(dispTitle)}</div>
                     ${height > 44 && b.note ? `<div class="sp-gb-note">📍 ${escapeHtml(b.note)}</div>` : ''}
+                    ${height > 54 && b.teacherNote ? `<div class="sp-gb-note">🔒 ${escapeHtml(b.teacherNote)}</div>` : ''}
                   </div>
                 `;
                 })
@@ -173,6 +177,7 @@ function renderSpecialWeekPortal(root, shareDoc) {
         <header class="sp-hero">
           <div class="sp-hero-top">
             <span class="sp-brand-pill">${escapeHtml(shareDoc.shortCode || 'VIH')} · ${escapeHtml(shareDoc.schoolName || 'Vejle Idrætshøjskole')}</span>
+            ${d.isStaffEdition ? '<span class="badge" style="background:#0f172a;color:#fff;font-weight:800;">🔒 LÆRERUDGAVE</span>' : ''}
             <span class="sp-sem-lbl">${escapeHtml(shareDoc.semesterTitle || '')}</span>
           </div>
           <h1 class="sp-title">${escapeHtml(shareDoc.icon || '✈️')} ${escapeHtml(shareDoc.title)}</h1>
@@ -352,10 +357,13 @@ function renderSpecialWeekPortal(root, shareDoc) {
                                 <div class="sp-mod-titleline">
                                   <strong>${escapeHtml(dispTitle)}</strong>
                                   ${originTag}
+                                  ${m.staffOnly ? '<span class="sp-origin-tag" style="background:#334155;color:#fff;">🔒 Kun lærere</span>' : ''}
+                                  ${m.type === 'frivillig' ? '<span class="sp-origin-tag" style="background:#dcfce7;color:#166534;">Frivilligt</span>' : ''}
                                   ${m.note ? `<span class="sp-mod-meta">📍 ${escapeHtml(m.note)}</span>` : ''}
                                   ${(m.teacherLabels || []).length > 0 ? `<span class="sp-mod-meta">👤 ${escapeHtml(m.teacherLabels.join(', '))}</span>` : ''}
                                 </div>
                                 ${m.content ? `<div class="sp-mod-desc">${escapeHtml(m.content)}</div>` : ''}
+                                ${m.teacherNote ? `<div class="sp-teacher-note">🔒 ${escapeHtml(m.teacherNote)}</div>` : ''}
                                 ${
                                   songList.length > 0
                                     ? `
@@ -846,7 +854,7 @@ function renderShortCourseMinistryPortal(root, shareDoc) {
                   <td><strong>${escapeHtml(m.dayLabel)}</strong><br/><span class="small muted">${escapeHtml(m.time)}</span></td>
                   <td><strong>${escapeHtml(m.title)}</strong><br/><span class="small muted">${escapeHtml(m.scopeLabel)}${m.teacherLabels?.length ? ` · ${escapeHtml(m.teacherLabels.join(', '))}` : ''}</span></td>
                   <td>${escapeHtml(m.content || '—')}</td>
-                  <td>${m.type === 'undervisning' ? `<strong>UV · ${m.ubakPct}% UBAK</strong>` : 'Pæd. samvær'}</td>
+                  <td>${m.type === 'undervisning' ? `<strong>UV · ${m.ubakPct}% UBAK</strong>` : escapeHtml(formatScheduleBlockTypeLabel(m.type))}</td>
                 </tr>
               `
                 )
@@ -887,6 +895,129 @@ function renderShortCourseMinistryPortal(root, shareDoc) {
   `;
 }
 
+function renderShortCourseTeacherWeekPortal(root, shareDoc) {
+  const cfg = shareDoc.config || {};
+  const d = shareDoc.data || {};
+  const dayColumns = Array.isArray(d.dayColumns) ? d.dayColumns : [];
+  const todayIso = getLocalTodayIso();
+  const todayCol = dayColumns.find((c) => c.isoDate && c.isoDate === todayIso) || null;
+
+  let layout = loadStudentPref(`vih_teacher_layout_${shareDoc.shareId}`, 'list');
+  let activeDayKey = 'all';
+  let showMeals = Boolean(cfg.showMeals);
+
+  const render = () => {
+    const baseBlocks = Array.isArray(d.blocks) ? d.blocks : [];
+    const mealBlocks = Array.isArray(d.mealBlocks) ? d.mealBlocks : [];
+    const combined = showMeals
+      ? [...baseBlocks, ...mealBlocks].sort((a, b) => timeToMinutes(a.start) - timeToMinutes(b.start))
+      : baseBlocks;
+    const gridReady = combined.map((b) => ({ ...b, title: b.gridTitle || b.title }));
+    const visibleDays =
+      activeDayKey === 'all' ? dayColumns : dayColumns.filter((c) => c.key === activeDayKey);
+
+    root.innerHTML = `
+      <div class="sp-shell">
+        <header class="sp-hero">
+          <div class="sp-hero-top">
+            <span class="sp-brand-pill">${escapeHtml(shareDoc.shortCode || 'VIH')} · PERSONLIGT UNDERVISERSKEMA</span>
+            <button type="button" class="sp-print-btn" id="sp-tw-print">🖨 Print</button>
+          </div>
+          <h1 class="sp-title">👤 ${escapeHtml(d.teacherLabel || shareDoc.title)}</h1>
+          <div class="sp-sub">Uge ${escapeHtml(String(d.weekNum || ''))} · ${escapeHtml(formatDanishDate(d.minStart || ''))} – ${escapeHtml(formatDanishDate(d.maxEnd || ''))} · <strong>${escapeHtml(String(d.totalActiveHours ?? 0))} timer</strong> (${baseBlocks.length} moduler)</div>
+          ${cfg.message ? `<div class="sp-message-box">💬 ${escapeHtml(cfg.message)}</div>` : ''}
+        </header>
+
+        <div class="sp-controls-bar">
+          <div class="sp-day-pills">
+            <button type="button" class="sp-day-pill ${activeDayKey === 'all' ? 'active' : ''}" data-twday="all">Alle dage</button>
+            ${todayCol ? `<button type="button" class="sp-day-pill ${activeDayKey === todayCol.key ? 'active' : ''}" data-twday="${escapeHtml(todayCol.key)}">📍 I dag</button>` : ''}
+            ${dayColumns.map((c) => `<button type="button" class="sp-day-pill ${activeDayKey === c.key ? 'active' : ''}" data-twday="${escapeHtml(c.key)}">${escapeHtml(c.label.slice(0, 3))}${c.isoDate ? ` ${escapeHtml(formatShortDayMonth(c.isoDate))}` : ''}</button>`).join('')}
+          </div>
+          <div style="display:flex;align-items:center;gap:.4rem;flex-wrap:wrap;">
+            ${mealBlocks.length > 0 ? `<button type="button" class="sp-day-pill ${showMeals ? 'active' : ''}" id="sp-tw-meals">☕ Måltider</button>` : ''}
+            <div class="sp-layout-switch">
+              <button type="button" class="sp-lay-btn ${layout === 'list' ? 'active' : ''}" data-twlay="list">☰ Liste</button>
+              <button type="button" class="sp-lay-btn ${layout === 'grid' ? 'active' : ''}" data-twlay="grid">▦ Skema</button>
+            </div>
+          </div>
+        </div>
+
+        ${
+          combined.length === 0
+            ? `<div class="card empty-box" style="padding:1.6rem;text-align:center;">Ingen skemalagte moduler i denne uge endnu.</div>`
+            : layout === 'grid'
+              ? `<div class="card" style="padding:.6rem;overflow:hidden;">${renderSpecialWeekStudentGridHtml(visibleDays, gridReady)}</div>`
+              : visibleDays
+                  .map((col) => {
+                    const dayMods = combined.filter((m) => m.day === col.key);
+                    if (dayMods.length === 0) return '';
+                    const isToday = col.isoDate && col.isoDate === todayIso;
+                    return `
+                    <section class="sp-day-card ${isToday ? 'is-today' : ''}">
+                      <div class="sp-day-head">
+                        <strong>${escapeHtml(col.label)}${col.isoDate ? ` · ${escapeHtml(formatDanishDate(col.isoDate))}` : ''}</strong>
+                        ${isToday ? '<span class="badge badge-info">I dag</span>' : ''}
+                      </div>
+                      <div class="sp-mod-list">
+                        ${dayMods
+                          .map((m) => {
+                            const isPause = m.type === 'pause';
+                            const songList = String(m.songs || '')
+                              .split(/[;\n]+/)
+                              .map((s) => s.trim())
+                              .filter(Boolean);
+                            return `
+                            <article class="sp-mod-row ${isPause ? 'is-pause' : ''}">
+                              <span class="sp-mod-bar" style="background:${escapeHtml(m.hasConflict ? '#ef4444' : m.color || '#2563eb')};"></span>
+                              <div class="sp-mod-time">${escapeHtml(m.start)}–${escapeHtml(m.end)}</div>
+                              <div class="sp-mod-body">
+                                <div class="sp-mod-titleline">
+                                  ${m.contextLabel ? `<span class="sp-origin-tag is-track">${escapeHtml(m.contextLabel)}</span>` : ''}
+                                  <strong>${escapeHtml(m.title)}</strong>
+                                  ${m.hasConflict ? '<span class="badge badge-bad">⚠️ Overlap</span>' : ''}
+                                  ${m.note ? `<span class="sp-mod-meta">📍 ${escapeHtml(m.note)}</span>` : ''}
+                                </div>
+                                ${m.content ? `<div class="sp-mod-desc">${escapeHtml(m.content)}</div>` : ''}
+                                ${songList.length > 0 ? `<div class="sp-mod-chips">${songList.map((sg) => `<span class="sp-song-pill">🎵 ${escapeHtml(sg)}</span>`).join('')}</div>` : ''}
+                                ${(m.links || []).length > 0 ? `<div class="sp-mod-chips">${m.links.map((l) => `<a class="sp-link-pill" href="${escapeHtml(l.url)}" target="_blank" rel="noopener">🔗 ${escapeHtml(l.label)}</a>`).join('')}</div>` : ''}
+                              </div>
+                            </article>
+                          `;
+                          })
+                          .join('')}
+                      </div>
+                    </section>
+                  `;
+                  })
+                  .join('')
+        }
+      </div>
+    `;
+
+    root.querySelector('#sp-tw-print')?.addEventListener('click', () => window.print());
+    root.querySelector('#sp-tw-meals')?.addEventListener('click', () => {
+      showMeals = !showMeals;
+      render();
+    });
+    root.querySelectorAll('[data-twday]').forEach((el) => {
+      el.addEventListener('click', () => {
+        activeDayKey = /** @type {HTMLElement} */ (el).dataset.twday || 'all';
+        render();
+      });
+    });
+    root.querySelectorAll('[data-twlay]').forEach((el) => {
+      el.addEventListener('click', () => {
+        layout = /** @type {HTMLElement} */ (el).dataset.twlay || 'list';
+        saveStudentPref(`vih_teacher_layout_${shareDoc.shareId}`, layout);
+        render();
+      });
+    });
+  };
+
+  render();
+}
+
 export function unmountStudentPortalRoute() {
   if (activeShareUnsub) {
     try {
@@ -920,6 +1051,7 @@ export async function mountStudentPortalRoute(root, store, shareId) {
         renderSpecialWeekPortal(root, docData);
       } else if (docData.kind === 'short_course') {
         if (docData.subKind === 'ministry') renderShortCourseMinistryPortal(root, docData);
+        else if (docData.subKind === 'teacher_week') renderShortCourseTeacherWeekPortal(root, docData);
         else renderShortCourseLessonsPortal(root, docData);
       } else {
         renderCoursePlanPortal(root, docData);

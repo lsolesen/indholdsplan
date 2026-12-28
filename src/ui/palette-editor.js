@@ -3,7 +3,7 @@
  * (fx 🏆 Teamdyst, 🤝 Fællesskab, 🤔 Fagcafé m.fl.).
  */
 
-import { BLOCK_COLOR_SWATCHES } from '../domain/schedule-palette.js';
+import { BLOCK_COLOR_SWATCHES, computeContrastTextColor } from '../domain/schedule-palette.js';
 import { escapeHtml } from './utils.js';
 
 function renderPaletteEditorRowsHtml(paletteItems = []) {
@@ -16,16 +16,18 @@ function renderPaletteEditorRowsHtml(paletteItems = []) {
           <input type="color" class="pal-ed-color" value="${escapeHtml(p.color || '#0d9488')}" title="Vælg farve til brikken" />
           <input type="text" class="pal-ed-title" value="${escapeHtml(p.title || '')}" placeholder="Titel (fx 🏆 Teamdyst)" required />
           <select class="pal-ed-type" title="Aktivitetstype">
-            <option value="samvaer" ${p.type === 'samvaer' ? 'selected' : ''}>Pæd. samvær</option>
             <option value="undervisning" ${p.type === 'undervisning' ? 'selected' : ''}>Undervisning</option>
-            <option value="pause" ${p.type === 'pause' ? 'selected' : ''}>Pause / Praktisk</option>
+            <option value="samvaer" ${p.type === 'samvaer' ? 'selected' : ''}>Pæd. samvær</option>
+            <option value="frivillig" ${p.type === 'frivillig' ? 'selected' : ''}>Frivilligt</option>
+            <option value="praktisk" ${p.type === 'praktisk' ? 'selected' : ''}>Praktisk</option>
+            <option value="pause" ${p.type === 'pause' ? 'selected' : ''}>Måltid</option>
           </select>
           <label class="pal-ed-mini-lbl" title="Standard varighed i minutter når brikken trækkes ind">
             <input type="number" class="pal-ed-dur" min="15" max="600" step="15" value="${Number(p.duration || 120)}" />
             <span>min</span>
           </label>
-          <label class="pal-ed-mini-lbl" title="UBAK-procent">
-            <input type="number" class="pal-ed-ubak" min="0" max="100" value="${Number(p.ubakPct ?? 100)}" />
+          <label class="pal-ed-mini-lbl pal-ed-ubak-lbl ${p.type === 'undervisning' ? '' : 'hidden'}" title="UBAK-procent (kun for undervisning)">
+            <input type="number" class="pal-ed-ubak" min="0" max="100" value="${p.type === 'undervisning' ? Number(p.ubakPct ?? 50) : 0}" />
             <span>% UBAK</span>
           </label>
           <button type="button" class="btn-icon-subtle pal-ed-del" title="Fjern brik">×</button>
@@ -37,18 +39,20 @@ function renderPaletteEditorRowsHtml(paletteItems = []) {
 
     <div class="pal-ed-swatches-hint small muted" style="margin-top:.55rem;display:flex;align-items:center;gap:.35rem;flex-wrap:wrap;">
       <span>Hurtigfarver (klik på en række først, derefter en farve):</span>
-      ${BLOCK_COLOR_SWATCHES.slice(0, 12)
-        .map(
-          (sw) => `
+      ${BLOCK_COLOR_SWATCHES.map(
+        (sw) => `
         <button type="button" class="pal-mini-swatch" data-hex="${sw.color}" style="background:${sw.color};" title="${escapeHtml(sw.label)}"></button>
       `
-        )
-        .join('')}
+      ).join('')}
     </div>
   `;
 }
 
-export function bindPaletteEditorLogic(rootEl, { initialItems = [], onSave, onReset }) {
+/**
+ * @param {HTMLElement} rootEl
+ * @param {{ initialItems?: Array<any>, onSave?: (items: Array<any>) => void, onReset?: () => void }} [opts]
+ */
+export function bindPaletteEditorLogic(rootEl, { initialItems = [], onSave, onReset } = {}) {
   let working = JSON.parse(JSON.stringify(initialItems));
   let focusedRowIdx = 0;
 
@@ -58,14 +62,23 @@ export function bindPaletteEditorLogic(rootEl, { initialItems = [], onSave, onRe
   const readRowsFromDom = () => {
     const rows = [...listHost.querySelectorAll('.pal-ed-row')];
     if (rows.length === 0) return working;
-    return rows.map((r, i) => ({
-      id: r.dataset.id || `d_custom_${Date.now()}_${i}`,
-      color: r.querySelector('.pal-ed-color')?.value || '#0d9488',
-      title: (r.querySelector('.pal-ed-title')?.value || '').trim(),
-      type: r.querySelector('.pal-ed-type')?.value || 'samvaer',
-      duration: Number(r.querySelector('.pal-ed-dur')?.value || 120),
-      ubakPct: Number(r.querySelector('.pal-ed-ubak')?.value ?? 100)
-    }));
+    return rows.map((el, i) => {
+      const r = /** @type {HTMLElement} */ (el);
+      const colorInp = /** @type {HTMLInputElement | null} */ (r.querySelector('.pal-ed-color'));
+      const titleInp = /** @type {HTMLInputElement | null} */ (r.querySelector('.pal-ed-title'));
+      const typeSel = /** @type {HTMLSelectElement | null} */ (r.querySelector('.pal-ed-type'));
+      const durInp = /** @type {HTMLInputElement | null} */ (r.querySelector('.pal-ed-dur'));
+      const ubakInp = /** @type {HTMLInputElement | null} */ (r.querySelector('.pal-ed-ubak'));
+      const chosenType = typeSel?.value || 'samvaer';
+      return {
+        id: r.dataset.id || `d_custom_${Date.now()}_${i}`,
+        color: colorInp?.value || '#0d9488',
+        title: (titleInp?.value || '').trim(),
+        type: chosenType,
+        duration: Number(durInp?.value || 120),
+        ubakPct: chosenType === 'undervisning' ? Number(ubakInp?.value ?? 50) : 0
+      };
+    });
   };
 
   const rerenderRows = () => {
@@ -74,15 +87,26 @@ export function bindPaletteEditorLogic(rootEl, { initialItems = [], onSave, onRe
       row.addEventListener('focusin', () => {
         focusedRowIdx = idx;
       });
+      const typeSel = /** @type {HTMLSelectElement | null} */ (row.querySelector('.pal-ed-type'));
+      const ubakLbl = row.querySelector('.pal-ed-ubak-lbl');
+      const ubakInp = /** @type {HTMLInputElement | null} */ (row.querySelector('.pal-ed-ubak'));
+      typeSel?.addEventListener('change', () => {
+        const isUv = typeSel.value === 'undervisning';
+        ubakLbl?.classList.toggle('hidden', !isUv);
+        if (isUv && ubakInp && Number(ubakInp.value || 0) === 0) {
+          ubakInp.value = '50';
+        }
+      });
       row.querySelector('.pal-ed-del')?.addEventListener('click', () => {
         working = readRowsFromDom().filter((_, i) => i !== idx);
         rerenderRows();
       });
     });
-    listHost.querySelectorAll('.pal-mini-swatch').forEach((sw) => {
+    listHost.querySelectorAll('.pal-mini-swatch').forEach((el) => {
+      const sw = /** @type {HTMLElement} */ (el);
       sw.addEventListener('click', () => {
         working = readRowsFromDom();
-        if (working[focusedRowIdx]) {
+        if (working[focusedRowIdx] && sw.dataset.hex) {
           working[focusedRowIdx].color = sw.dataset.hex;
           rerenderRows();
         }
@@ -97,21 +121,21 @@ export function bindPaletteEditorLogic(rootEl, { initialItems = [], onSave, onRe
     working.unshift({
       id: `d_custom_${Date.now()}`,
       title: '✨ Nyt indslag',
-      color: '#2563eb',
+      color: '#7c3aed',
       textColor: '#ffffff',
       duration: 90,
       type: 'samvaer',
-      ubakPct: 80
+      ubakPct: 0
     });
     focusedRowIdx = 0;
     rerenderRows();
-    listHost.querySelector('.pal-ed-title')?.focus();
+    /** @type {HTMLInputElement | null} */ (listHost.querySelector('.pal-ed-title'))?.focus();
   });
 
   rootEl.querySelector('#btn-pal-save')?.addEventListener('click', () => {
     const cleaned = readRowsFromDom()
       .filter((x) => x.title)
-      .map((x) => ({ ...x, textColor: '#ffffff' }));
+      .map((x) => ({ ...x, textColor: computeContrastTextColor(x.color) }));
     if (onSave) onSave(cleaned);
   });
 

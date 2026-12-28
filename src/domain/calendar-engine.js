@@ -1783,7 +1783,7 @@ export function computeVisualScheduleStats(
   }
 
   for (const b of annotated) {
-    if (b._isOverwritten) continue;
+    if (b._isOverwritten || b.staffOnly) continue;
     const sMin = parseTimeToMin(b.start || '08:00');
     const eMin = parseTimeToMin(b.end || '08:00');
     const netMin = Math.max(0, eMin - sMin - (b._mealOverlapMin || 0));

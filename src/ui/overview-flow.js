@@ -30,6 +30,10 @@ import {
 } from './proposals-bar.js';
 import { openSpecialWeekShareModal } from './share-modal.js';
 import {
+  bindSpecialWeekModulesPlanEvents,
+  renderSpecialWeekModulesPlanHtml
+} from './special-week-modules-plan.js';
+import {
   bindSpecialWeekSubTracksEvents,
   promptAndCreateSubTrack,
   renderSpecialWeekSubTracksBarHtml,
@@ -179,6 +183,22 @@ function renderWeekByWeekView(body, store, sem, templates) {
   const activePeriods = getActivePeriodsForWeek(sem, activeWeek.week);
   const isSpecialWeek =
     activeWeek.kind === 'rejseuge' || activeWeek.kind === 'temauge' || activeWeek.kind === 'special';
+  const activeSwIdForHero =
+    isSpecialWeek && matchingSpecials.length > 0
+      ? selectedTrackByWeek[activeWeek.week] &&
+        matchingSpecials.some((s) => s.id === selectedTrackByWeek[activeWeek.week])
+        ? selectedTrackByWeek[activeWeek.week]
+        : matchingSpecials[0].id
+      : null;
+  const activeHeroSw = activeSwIdForHero
+    ? matchingSpecials.find((s) => s.id === activeSwIdForHero) || matchingSpecials[0]
+    : null;
+  const displayedOvernightNights = activeHeroSw
+    ? Number(activeHeroSw.overnightNights || 0)
+    : Number(activeWeek.overnightNights || 0);
+  const overnightTitleAttr = activeHeroSw
+    ? `Antal overnatninger uden for skolen på "${activeHeroSw.title}"`
+    : 'Antal overnatninger uden for skolen i denne uge';
 
   body.innerHTML = `
     <!-- Kompakt 1-linjes uge-strip med pile i siderne -->
@@ -333,9 +353,9 @@ function renderWeekByWeekView(body, store, sem, templates) {
                 <span>⇄ Flyttedag</span>
               </label>
 
-              <label class="wk-ctrl-pill ${activeWeek.overnightNights > 0 ? 'is-active-night' : ''}" title="Antal overnatninger uden for skolen i denne uge">
+              <label class="wk-ctrl-pill ${displayedOvernightNights > 0 ? 'is-active-night' : ''}" title="${escapeHtml(overnightTitleAttr)}">
                 <span>🌙</span>
-                <input type="number" id="wk-edit-nights" class="wk-nights-inp" value="${activeWeek.overnightNights}" min="0" max="16" />
+                <input type="number" id="wk-edit-nights" class="wk-nights-inp" value="${displayedOvernightNights}" min="0" max="16" />
                 <span>overnat.</span>
               </label>
 
@@ -484,11 +504,15 @@ function renderWeekByWeekView(body, store, sem, templates) {
   body
     .querySelector('#wk-edit-flyt')
     ?.addEventListener('change', (e) => store.updateWeek(activeWeek.week, { flyttedag: e.target.checked }));
-  body
-    .querySelector('#wk-edit-nights')
-    ?.addEventListener('change', (e) =>
-      store.updateWeek(activeWeek.week, { overnightNights: Number(e.target.value) })
-    );
+  body.querySelector('#wk-edit-nights')?.addEventListener('change', (e) => {
+    const inp = /** @type {HTMLInputElement} */ (e.target);
+    const nextNights = Math.max(0, Math.min(16, Number(inp.value) || 0));
+    if (activeHeroSw) {
+      store.updateSpecialWeek(activeHeroSw.id, { overnightNights: nextNights });
+    } else {
+      store.updateWeek(activeWeek.week, { overnightNights: nextNights });
+    }
+  });
 
   // Bekræftelse ved skift af grundskema hvis ugen har tilpasninger!
   body.querySelector('#sel-wk-tpl')?.addEventListener('change', (e) => {
@@ -651,7 +675,7 @@ function renderWeekByWeekView(body, store, sem, templates) {
           color: '#7c3aed',
           textColor: '#ffffff',
           type: 'samvaer',
-          ubakPct: 100,
+          ubakPct: 0,
           note: ''
         });
       });
@@ -781,10 +805,10 @@ function renderWeekByWeekView(body, store, sem, templates) {
             <button type="button" class="prop-add-pill" id="btn-add-parallel-track" title="Tilføj parallelt forløb i Uge ${activeWeek.week} (fx Hjemmespor)">+ Forløb</button>
           </div>
           <div class="head-actions">
-            <button type="button" class="btn btn-sm ${chosenSw.studentShare?.enabled ? 'btn-primary' : 'btn-outline'}" id="btn-inline-sw-share" title="Del skemaet med eleverne via QR-kode og direkte link">
-              📱 ${chosenSw.studentShare?.enabled ? 'Delt ✓' : 'Del med elever'}
+            <button type="button" class="btn btn-sm ${chosenSw.studentShare?.enabled || chosenSw.staffShare?.enabled ? 'btn-primary' : 'btn-outline'}" id="btn-inline-sw-share" title="Del skemaet med eleverne via QR-kode og direkte link">
+              📱 ${chosenSw.studentShare?.enabled || chosenSw.staffShare?.enabled ? 'QR aktiv ✓' : 'QR & Del'}
             </button>
-            <button type="button" class="btn btn-sm btn-outline" id="btn-goto-special-tab">Åbn forløbsside &amp; moduler →</button>
+            <button type="button" class="btn btn-sm btn-outline" id="btn-goto-special-tab">Åbn forløbsside (formål &amp; stamdata) →</button>
           </div>
         </div>
 
@@ -802,6 +826,16 @@ function renderWeekByWeekView(body, store, sem, templates) {
 
         <div id="sw-single-host"></div>
       </div>
+
+      ${renderSpecialWeekModulesPlanHtml({
+        sem,
+        sw: chosenSw,
+        trackCtx,
+        activeProp,
+        customDays: chosenCustomDays,
+        shownSchedule,
+        teachersList: store.state.teachers
+      })}
     `;
 
     const bindSwPropsAndTracks = () => {
@@ -946,6 +980,29 @@ function renderWeekByWeekView(body, store, sem, templates) {
           ]
         : [];
 
+    const saveInlineSwScheduleTarget = (newSched, silent = false) => {
+      if (activeProp && trackCtx.mode === 'common') {
+        return store.updateScheduleProposal(
+          {
+            targetKind: 'special',
+            targetId: chosenSw.id,
+            proposalId: activeProp.id,
+            updates: { schedule: newSched }
+          },
+          silent
+        );
+      }
+      if (trackCtx.mode === 'track' && trackCtx.activeSubTrack) {
+        return store.updateSpecialWeekSubTrack(
+          chosenSw.id,
+          trackCtx.activeSubTrack.id,
+          { schedule: newSched },
+          silent
+        );
+      }
+      return store.updateSpecialWeek(chosenSw.id, { schedule: newSched }, silent);
+    };
+
     mountVisualScheduleEditor(host.querySelector('#sw-single-host'), {
       schedule: shownSchedule,
       mode: 'special',
@@ -1081,28 +1138,28 @@ function renderWeekByWeekView(body, store, sem, templates) {
           showToast('📌 Punkt lagt ind i eksemplet (krydses af på tjeklisten, når eksemplet gøres gældende)');
         }
       },
-      onChange: (newSched) => {
-        if (activeProp && trackCtx.mode === 'common') {
-          store.updateScheduleProposal(
-            {
-              targetKind: 'special',
-              targetId: chosenSw.id,
-              proposalId: activeProp.id,
-              updates: { schedule: newSched }
-            },
-            true
-          );
-        } else if (trackCtx.mode === 'track' && trackCtx.activeSubTrack) {
-          store.updateSpecialWeekSubTrack(
-            chosenSw.id,
-            trackCtx.activeSubTrack.id,
-            { schedule: newSched },
-            false
-          );
-        } else if (trackCtx.mode === 'common') {
-          store.updateSpecialWeek(chosenSw.id, { schedule: newSched });
-        }
-      }
+      onMoveBlockToIsoDate: (updatedBlk, targetIso) =>
+        store.moveScheduleBlockToIsoDate({
+          targetIso,
+          updatedBlock: updatedBlk,
+          preferSpecial: true,
+          excludeSwId: chosenSw.id
+        }),
+      onChange: (newSched) => saveInlineSwScheduleTarget(newSched, false)
+    });
+
+    bindSpecialWeekModulesPlanEvents({
+      zoneEl: host,
+      store,
+      sem,
+      sw: chosenSw,
+      trackCtx,
+      activeProp,
+      customDays: chosenCustomDays,
+      resolveTrackContext: (freshSwNow, rawCommonNow) =>
+        resolveActiveSpecialWeekTrackContext(freshSwNow, rawCommonNow, chosenCustomDays),
+      saveScheduleTarget: saveInlineSwScheduleTarget,
+      flushKey: 'ov::sw_modules'
     });
   } else {
     const wkProposals = activeWeek.proposals || [];
@@ -1370,6 +1427,12 @@ function renderWeekByWeekView(body, store, sem, templates) {
         await store.upsertLinkedLessonFromSchedule(offeringId, lessonData, silent);
         showToast('✓ Opdaterede indholdsplanen direkte fra ugeskemaet!');
       },
+      onMoveBlockToIsoDate: (updatedBlk, targetIso) =>
+        store.moveScheduleBlockToIsoDate({
+          targetIso,
+          updatedBlock: updatedBlk,
+          preferSpecial: false
+        }),
       onBlockMoved: (oldBlk, newBlk) => {
         if (!activeProp) {
           store.syncLinkedLessonOnBlockMove(activeWeek.week, oldBlk, newBlk);

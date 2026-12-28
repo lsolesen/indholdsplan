@@ -12,6 +12,7 @@ import {
 } from '../domain/course-prose-helpers.js';
 import { FAGGRUPPER } from '../domain/faggrupper.js';
 import { evaluateLawChecklistReport } from '../domain/law-checklist.js';
+import { formatScheduleBlockTypeLabel } from '../domain/schedule-palette.js';
 import {
   buildEffectiveSubTrackSchedule,
   normalizeSpecialWeekSubTracks,
@@ -37,7 +38,7 @@ const printOpts = {
   includeCourses: true
 };
 
-export function renderPrintView(container, store) {
+export function renderPrintView(container, store, { hidePageHead = false } = {}) {
   const sem = store.getSemester();
   const c = calculateCompliance(sem, store.state.teachers);
   const tb = calculateTeacherHoursBreakdown(sem, store.state.teachers);
@@ -49,7 +50,10 @@ export function renderPrintView(container, store) {
     (emails || []).map((e) => teacherMap.get(e)?.name || e).join(', ') || 'Ikke tildelt';
 
   container.innerHTML = `
-    <div class="no-print page-head">
+    ${
+      hidePageHead
+        ? ''
+        : `<div class="no-print page-head">
       <div>
         <h1>Samlet PDF / Print — Hele Indholdsplanen</h1>
         <p class="subtitle">Starter med <strong>Tilsynsoverblik &amp; Lovpligtig Tjekliste</strong> forrest, efterfulgt af værdigrundlag, skemaer, uger, rejser og alle ${activeOfferings.length} fag i ét samlet dokument klar til "Gem som PDF".</p>
@@ -57,7 +61,8 @@ export function renderPrintView(container, store) {
       <div class="head-actions">
         <button class="btn btn-primary" id="btn-do-print">🖨 Udskriv / Gem samlet PDF</button>
       </div>
-    </div>
+    </div>`
+    }
 
     <div class="no-print card" style="margin-bottom:1.25rem;">
       <div style="display:flex;gap:1rem;flex-wrap:wrap;align-items:center;">
@@ -201,7 +206,7 @@ export function renderPrintView(container, store) {
           ? `
         <section class="print-section">
           <h2>3. Grundskema (Normaluge)</h2>
-          ${renderStaticVisualScheduleHtml(sem.baseSchedule || [], { dayCount: 5, pxPerHour: 32 })}
+          ${renderStaticVisualScheduleHtml(sem.baseSchedule || [], { audience: 'student', dayCount: 5, pxPerHour: 32 })}
         </section>
       `
           : ''
@@ -267,7 +272,9 @@ export function renderPrintView(container, store) {
                 : sw.schedule || [];
               const modsWithPlan = normCommon.filter(
                 (m) =>
-                  m.type !== 'pause' && ((m.content || '').trim() || normalizeLinksArray(m.links).length > 0)
+                  m.type !== 'pause' &&
+                  m.type !== 'praktisk' &&
+                  ((m.content || '').trim() || normalizeLinksArray(m.links).length > 0)
               );
               const dayCnt = cDays ? cDays.length : sw.dayCount || 5;
               const tMeta = {
@@ -284,13 +291,13 @@ export function renderPrintView(container, store) {
                 ${wLinks.length ? `<p class="small"><strong>🔗 Dokumenter & links:</strong> ${wLinks.map((l) => escapeHtml(l.label)).join(' · ')}</p>` : ''}
                 ${sw.purpose ? `<div class="print-rich">${sanitizeHtmlBasic(sw.purpose)}</div>` : ''}
                 ${subTracks.length > 0 ? '<h4 style="margin:.45rem 0 .25rem;font-size:.88rem;">🌐 Fællesskema (nedarves af alle spor)</h4>' : ''}
-                ${(sw.schedule || []).length > 0 ? renderStaticVisualScheduleHtml(sw.schedule, { dayCount: dayCnt, customDays: cDays, travelMeta: tMeta, pxPerHour: 28 }) : subTracks.length === 0 ? '<p class="small muted"><em>Særskilt skema afventer udfyldelse.</em></p>' : '<p class="small muted"><em>Ingen fællesmoduler i Fællesskemaet.</em></p>'}
+                ${(sw.schedule || []).length > 0 ? renderStaticVisualScheduleHtml(sw.schedule, { audience: 'student', dayCount: dayCnt, customDays: cDays, travelMeta: tMeta, pxPerHour: 28 }) : subTracks.length === 0 ? '<p class="small muted"><em>Særskilt skema afventer udfyldelse.</em></p>' : '<p class="small muted"><em>Ingen fællesmoduler i Fællesskemaet.</em></p>'}
                 ${sw.scheduleNotes && sw.scheduleNotes.replace(/<[^>]*>/g, '').trim() ? `<div class="print-rich" style="margin-top:.35rem;padding:.45rem .65rem;background:#f8fafc;border-left:3px solid #2563eb;border-radius:4px;"><strong>Note til skemaet:</strong>${sanitizeHtmlBasic(sw.scheduleNotes)}</div>` : ''}
                 ${
                   modsWithPlan.length > 0
                     ? `
                   <table style="margin-top:.5rem;">
-                    <thead><tr><th>Dag / Tid</th><th>Modul</th><th>Indholdsplan</th><th>UBAK</th></tr></thead>
+                    <thead><tr><th>Dag / Tid</th><th>Modul</th><th>Indholdsplan</th><th>Type / UBAK</th></tr></thead>
                     <tbody>
                       ${modsWithPlan
                         .map((m) => {
@@ -299,7 +306,7 @@ export function renderPrintView(container, store) {
                           <td>${escapeHtml(m.day)} · ${escapeHtml(m.start)}–${escapeHtml(m.end)}</td>
                           <td><strong>${escapeHtml(m.title)}</strong>${m.note ? `<br/><span class="small muted">${escapeHtml(m.note)}</span>` : ''}</td>
                           <td>${escapeHtml(m.content || '')}${ml.length ? `<br/><span class="small muted">🔗 ${ml.map((x) => escapeHtml(x.label)).join(' · ')}</span>` : ''}</td>
-                          <td>${m.type === 'undervisning' ? `${m.ubakPct ?? 0}%` : 'Samvær'}</td>
+                          <td>${escapeHtml(formatScheduleBlockTypeLabel(m.type, { short: true, ubakPct: m.ubakPct ?? 0 }))}</td>
                         </tr>`;
                         })
                         .join('')}
@@ -319,17 +326,20 @@ export function renderPrintView(container, store) {
                       schedule: normTrk
                     });
                     const ownModsWithPlan = normTrk.filter(
-                      (m) => m.type !== 'pause' && ((m.content || '').trim() || (m.title || '').trim())
+                      (m) =>
+                        m.type !== 'pause' &&
+                        m.type !== 'praktisk' &&
+                        ((m.content || '').trim() || (m.title || '').trim())
                     );
                     return `
                     <div style="margin-top:.75rem;padding-top:.55rem;border-top:1px dashed #cbd5e1;">
                       <h4 style="margin:0 0 .2rem;font-size:.88rem;">${escapeHtml(track.icon)} Spor: ${escapeHtml(track.name)} <span class="muted">(inkl. Fællesskema: ${stats.hours} UV-timer · ${stats.ubakPct}% UBAK${track.leaders.length ? ` · Lærere: ${escapeHtml(fmtTeachers(track.leaders))}` : ''})</span></h4>
-                      ${effSched.length > 0 ? renderStaticVisualScheduleHtml(effSched, { dayCount: dayCnt, customDays: cDays, travelMeta: tMeta, pxPerHour: 26 }) : ''}
+                      ${effSched.length > 0 ? renderStaticVisualScheduleHtml(effSched, { audience: 'student', dayCount: dayCnt, customDays: cDays, travelMeta: tMeta, pxPerHour: 26 }) : ''}
                       ${
                         ownModsWithPlan.length > 0
                           ? `
                         <table style="margin-top:.4rem;">
-                          <thead><tr><th>Dag / Tid</th><th>Spor-modul (${escapeHtml(track.name)})</th><th>Indholdsplan</th><th>UBAK</th></tr></thead>
+                          <thead><tr><th>Dag / Tid</th><th>Spor-modul (${escapeHtml(track.name)})</th><th>Indholdsplan</th><th>Type / UBAK</th></tr></thead>
                           <tbody>
                             ${ownModsWithPlan
                               .map((m) => {
@@ -338,7 +348,7 @@ export function renderPrintView(container, store) {
                                 <td>${escapeHtml(m.day)} · ${escapeHtml(m.start)}–${escapeHtml(m.end)}</td>
                                 <td><strong>${escapeHtml(m.title)}</strong>${m.note ? `<br/><span class="small muted">${escapeHtml(m.note)}</span>` : ''}</td>
                                 <td>${escapeHtml(m.content || '')}${ml.length ? `<br/><span class="small muted">🔗 ${ml.map((x) => escapeHtml(x.label)).join(' · ')}</span>` : ''}</td>
-                                <td>${m.type === 'undervisning' ? `${m.ubakPct ?? 0}%` : 'Samvær'}</td>
+                                <td>${escapeHtml(formatScheduleBlockTypeLabel(m.type, { short: true, ubakPct: m.ubakPct ?? 0 }))}</td>
                               </tr>`;
                               })
                               .join('')}
@@ -470,7 +480,7 @@ export function renderPrintView(container, store) {
   container.querySelectorAll('.popt').forEach((chk) => {
     chk.addEventListener('change', (e) => {
       printOpts[e.target.dataset.k] = e.target.checked;
-      renderPrintView(container, store);
+      renderPrintView(container, store, { hidePageHead });
     });
   });
 

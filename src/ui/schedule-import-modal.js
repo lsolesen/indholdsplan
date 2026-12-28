@@ -1,3 +1,4 @@
+import { formatScheduleBlockTypeLabel } from '../domain/schedule-palette.js';
 /**
  * UI-modal til Smart Skema-tekst Import, 2-vejs Tekst-eksport & 1-klik AI-prompt (`src/ui/schedule-import-modal.js`).
  * - Lader brugeren indsætte skemaer fra tekst eller AI (fx konverteret fra et foto/screenshot af et skema).
@@ -259,7 +260,7 @@ export function bindScheduleImportModalLogic(
               <span class="sim-blk-pill" style="border-left:4px solid ${escapeHtml(b.color || '#2563eb')};">
                 <strong>${escapeHtml(dLbl.slice(0, 3))} ${escapeHtml(b.start)}–${escapeHtml(b.end)}</strong>
                 <span>${escapeHtml(b.title)}</span>
-                ${b.type === 'undervisning' ? `<small>${b.ubakPct}%</small>` : `<small>${b.type === 'pause' ? 'Pause' : 'Samvær'}</small>`}
+                <small>${escapeHtml(formatScheduleBlockTypeLabel(b.type, { short: true, ubakPct: b.ubakPct ?? 0 }))}</small>
                 ${b.content ? '<small title="Har beskrivelse til indholdsplanen">📝</small>' : ''}
               </span>
             `;

@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
+import { filterEligiblePlanModules, renderModulePlanFilterPillsHtml } from '../src/ui/module-plan-filter.js';
 import {
   clearCapturedPrintWindows,
   createTestContainer,
@@ -156,10 +157,20 @@ describe('UI Smoke & Integration Suite: Alle menupunkter, underfaner, modaler, p
     ui.renderOverviewFlow(root, store, () => {});
     expect(root.innerHTML).toContain('Oversigt over forløb');
 
-    // Inline Specialuge med spor (Uge 9 — La Santa)
+    // Inline Specialuge med spor (Uge 9 — La Santa) inkl. Modul-indholdsplan direkte under skemaet
     ui.selectOverviewWeekInView(9);
     ui.renderOverviewFlow(root, store, () => {});
-    expect(root.innerHTML.length).toBeGreaterThan(400);
+    expect(root.innerHTML).toContain('sw-modules-plan-card');
+    expect(root.innerHTML).toContain('Indholdsplan for moduler');
+    const filteredMods = filterEligiblePlanModules([
+      { id: 'm1', type: 'undervisning', title: 'UV' },
+      { id: 'm2', type: 'samvaer', title: 'Samvær' },
+      { id: 'm3', type: 'frivillig', title: 'Frivillig' },
+      { id: 'm4', type: 'praktisk', title: 'Rengøring' },
+      { id: 'm5', type: 'pause', title: 'Frokost' }
+    ]);
+    expect(filteredMods.map((m) => m.id)).toEqual(['m1', 'm2', 'm3']);
+    expect(renderModulePlanFilterPillsHtml(filteredMods, 'test-mpf')).toContain('Undervisning');
 
     for (const sub of ['halfyear', 'daytypes', 'templates']) {
       ui.setOverviewSubTab(sub);
@@ -203,7 +214,8 @@ describe('UI Smoke & Integration Suite: Alle menupunkter, underfaner, modaler, p
 
     await ui.openSpecialWeekShareModal(store, laSanta.id);
     const modalHost = document.getElementById('vih-student-share-modal-host');
-    expect(modalHost?.innerHTML).toContain('Del skema med elever');
+    expect(modalHost?.innerHTML).toContain('QR-koder &amp; Mobil-skema');
+    expect(modalHost?.innerHTML).toContain('Lærer-skema');
   });
 
   it('renderer Korte kurser (alle 4 faner + Outdoor & Familiehøjskole editor + Officiel PDF + 3 QR-profiler)', async () => {
@@ -211,11 +223,64 @@ describe('UI Smoke & Integration Suite: Alle menupunkter, underfaner, modaler, p
     const yrDoc = store.getShortCourseYear();
     expect(yrDoc.courses.length).toBeGreaterThanOrEqual(2);
 
-    for (const tab of ['courses', 'shared_weeks', 'framework', 'compliance']) {
+    for (const tab of ['courses', 'framework', 'compliance']) {
       ui.selectShortCourseSubTab(tab, null);
       ui.renderShortCoursesView(root, store);
       expect(root.innerHTML.length).toBeGreaterThan(250);
+      expect(root.innerHTML).not.toContain('Udskriv samlet PDF');
     }
+
+    const extraFrame = await store.saveShortCourseWeekNamedFrame(yrDoc.id, '2027-U27', {
+      name: 'Fælles aftenforedrag',
+      icon: '🎤',
+      defaultForAll: false,
+      week: 27,
+      schedule: [
+        {
+          id: 'xf-1',
+          day: 'd_2027-07-05',
+          start: '19:30',
+          end: '21:00',
+          title: 'Fælles sommerforedrag',
+          type: 'undervisning',
+          ubakPct: 100,
+          content: 'Fælles foredrag på tværs af hold.'
+        }
+      ]
+    });
+    expect(extraFrame?.id).toBeTruthy();
+    await store.toggleShortCourseSharedFrame(yrDoc.courses[0].id, '2027-U27', extraFrame.id, true);
+    const extMusic = await store.addShortCourseExternalTeacher(yrDoc.id, {
+      name: 'Mads Musik',
+      initials: 'MMU',
+      season: 'Sommerkurser 2027',
+      note: 'Musik'
+    });
+    expect(extMusic?.id).toMatch(/^ext:/);
+    const tShare = await store.saveShortCourseTeacherWeekShare(yrDoc.id, '2027-U27', extMusic.id, {
+      enabled: true
+    });
+    expect(tShare?.shareId).toMatch(/^sh_/);
+    const portalRoot = createTestContainer();
+    await ui.mountStudentPortalRoute(portalRoot, store, tShare.shareId);
+    expect(portalRoot.innerHTML).toContain('Mads Musik');
+    ui.unmountStudentPortalRoute();
+    await store.saveShortCourseYearFrameworkDocs(
+      yrDoc.id,
+      { teachingLanguage: '<p>Dansk på alle skoleårets korte kurser.</p>' },
+      {},
+      false
+    );
+    // Opret nyt kort kursus direkte i Årsplanen -> dukker automatisk op i Korte kurser!
+    const apCreated = await store.addAnnualPlanCourse('2026/2027', null, {
+      courseType: 'short',
+      title: 'Vinterhøjskole fra Årsplan',
+      startDate: '2027-02-06',
+      endDate: '2027-02-12'
+    });
+    expect(store.getShortCourseYear('2026/2027').courses.some((c) => c.annualCourseId === apCreated.id)).toBe(
+      true
+    );
 
     const famCourse = yrDoc.courses.find((c) => c.isFamilyCourse) || yrDoc.courses[0];
     ui.selectShortCourseSubTab('courses', famCourse.id);
@@ -267,14 +332,7 @@ describe('UI Smoke & Integration Suite: Alle menupunkter, underfaner, modaler, p
       expect(nonAdminRoot.innerHTML).toContain('Kun for Redaktør');
       store.setDemoUser(adminEmail);
     }
-
-    // Omdøbning og sletning af afdeling på Korte kurser
     const scYearId = store.currentShortYearId;
-    await store.addShortCourseDepartment(scYearId, 'Testafdeling');
-    await store.renameShortCourseDepartment(scYearId, 'Testafdeling', 'Vinterkurser Test');
-    expect(store.getShortCourseYear(scYearId).departments).toContain('Vinterkurser Test');
-    await store.deleteShortCourseDepartment(scYearId, 'Vinterkurser Test');
-    expect(store.getShortCourseYear(scYearId).departments).not.toContain('Vinterkurser Test');
 
     // Lås snapshot, eksportér, slet & gendan kortkursus-skoleår
     const scSnap = await store.createApprovedShortCourseSnapshot(scYearId, 'v1.0 Sommer', 'Godkendt', {

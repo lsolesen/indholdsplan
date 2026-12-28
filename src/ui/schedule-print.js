@@ -1,6 +1,8 @@
 /**
- * Statisk HTML-rendering og A4-tværformat udskrivning af visuelle skemaer (src/ui/).
- * Udskilt fra visual-schedule.js for lavere kobling mod print-view.js og renere arkitektur.
+ * Statisk HTML-rendering og A4-udskrivning af visuelle skemaer (`src/ui/schedule-print.js`).
+ * Understøtter både Lærerudgave (`audience: 'staff'`, inkl. 🔒 lærer-brikker og interne noter)
+ * og Elevudgave (`audience: 'student'`, hvor lærer-brikker og lærernoter er skjult) — med live
+ * omskifter direkte i A4-printvinduet.
  */
 
 import {
@@ -19,7 +21,7 @@ import { sanitizeRichHtml, sanitizeSvgMarkup } from './sanitizer.js';
 import { renderStaticScheduleListHtml } from './schedule-list-view.js';
 import { escapeHtml, showToast } from './utils.js';
 
-function renderStaticBlockHtml(b, bIdx, { startH, pxPerHour, staticLayoutMap, options }) {
+function renderStaticBlockHtml(b, bIdx, { startH, pxPerHour, staticLayoutMap, options, isStaffView }) {
   const durMin = Math.max(15, timeToMinutes(b.end) - timeToMinutes(b.start));
   const top = ((timeToMinutes(b.start) - startH * 60) / 60) * pxPerHour;
   const height = Math.max(17, (durMin / 60) * pxPerHour - 2);
@@ -31,16 +33,23 @@ function renderStaticBlockHtml(b, bIdx, { startH, pxPerHour, staticLayoutMap, op
     options.semester && options.weekNum
       ? resolveScheduleBlockLink(options.semester, options.weekNum, b)
       : null;
-  const linkedSub = link?.kind === 'single' && link.lesson?.title ? link.lesson.title : b.note || '';
+  const baseSub = link?.kind === 'single' && link.lesson?.title ? link.lesson.title : b.note || '';
+  const tNote = isStaffView && (b.teacherNote || '').trim() ? `🔒 ${b.teacherNote.trim()}` : '';
+  const linkedSub = [baseSub, tNote].filter(Boolean).join(' · ');
+  const dispTitle =
+    isStaffView && b.staffOnly && !String(b.title || '').startsWith('🔒')
+      ? `🔒 ${b.title || ''}`
+      : b.title || '';
+  const staffBorder = isStaffView && b.staffOnly ? 'outline:1.5px dashed rgba(255,255,255,0.85);' : '';
 
   return `
     <div class="vsched-block-static ${isShort ? 'is-short' : ''} ${blkLayout?.isSideBySide ? 'is-side-by-side' : ''}"
-         style="top:${top}px;min-height:${height}px;height:${height}px;${posStyle}background:${escapeHtml(b.color || '#2563eb')};color:${escapeHtml(b.textColor || '#fff')};">
+         style="top:${top}px;min-height:${height}px;height:${height}px;${posStyle}${staffBorder}background:${escapeHtml(b.color || '#2563eb')};color:${escapeHtml(b.textColor || '#fff')};">
       ${
         isShort
-          ? `<div class="vsb-inline"><span class="vsb-time">${escapeHtml(b.start)}–${escapeHtml(b.end)}</span> <span class="vsb-title">${escapeHtml(b.title)}${linkedSub ? ' · ' + escapeHtml(linkedSub) : ''}</span></div>`
+          ? `<div class="vsb-inline"><span class="vsb-time">${escapeHtml(b.start)}–${escapeHtml(b.end)}</span> <span class="vsb-title">${escapeHtml(dispTitle)}${linkedSub ? ' · ' + escapeHtml(linkedSub) : ''}</span></div>`
           : `<div class="vsb-time">${escapeHtml(b.start)}–${escapeHtml(b.end)}</div>
-           <div class="vsb-title">${escapeHtml(b.title)}</div>
+           <div class="vsb-title">${escapeHtml(dispTitle)}</div>
            ${linkedSub ? `<div class="vsb-note">${escapeHtml(linkedSub)}</div>` : ''}`
       }
     </div>
@@ -54,9 +63,11 @@ function renderStaticBlockHtml(b, bIdx, { startH, pxPerHour, staticLayoutMap, op
  * @returns {string}
  */
 export function renderStaticVisualScheduleHtml(schedule, options = {}) {
+  const isStaffView = (options.audience || 'staff') !== 'student';
   const customDays = options.customDays || null;
   const days = customDays || (options.dayCount === 7 ? DAYS_7 : DAYS_5);
-  const rawList = customDays ? normalizeScheduleForColumns(schedule || [], customDays) : schedule || [];
+  const filteredInput = isStaffView ? schedule || [] : (schedule || []).filter((b) => !b?.staffOnly);
+  const rawList = customDays ? normalizeScheduleForColumns(filteredInput, customDays) : filteredInput;
   const printWeekObj =
     !customDays && options.semester && options.weekNum
       ? (options.semester.weeks || []).find((w) => w.week === Number(options.weekNum))
@@ -83,7 +94,9 @@ export function renderStaticVisualScheduleHtml(schedule, options = {}) {
 
   let startH = options.startHour ?? TIMELINE_CONFIG.startHour;
   let endH = options.endHour ?? TIMELINE_CONFIG.endHour;
-  const visibleForFit = list.filter((b) => !b._isOverwritten && !b._underDisruptionMeal);
+  const visibleForFit = list.filter(
+    (b) => !b._isOverwritten && !b._underDisruptionMeal && (isStaffView || !b.staffOnly)
+  );
   if (options.autoFit && visibleForFit.length > 0) {
     const mins = visibleForFit.map((b) => timeToMinutes(b.start));
     const maxs = visibleForFit.map((b) => timeToMinutes(b.end));
@@ -154,7 +167,7 @@ export function renderStaticVisualScheduleHtml(schedule, options = {}) {
               `
                   : ''
               }
-              ${dayBlocks.map((b, bIdx) => renderStaticBlockHtml(b, bIdx, { startH, pxPerHour, staticLayoutMap, options })).join('')}
+              ${dayBlocks.map((b, bIdx) => renderStaticBlockHtml(b, bIdx, { startH, pxPerHour, staticLayoutMap, options, isStaffView })).join('')}
             </div>
           `;
           })
@@ -181,7 +194,8 @@ export function openBrandedWeekPrint({
   weekNum = null,
   baseSchedule = null,
   layout = 'grid',
-  showListPauses = true
+  showListPauses = true,
+  audience = 'staff'
 }) {
   const wkObj = semester && weekNum ? (semester.weeks || []).find((w) => w.week === Number(weekNum)) : null;
   const stats = computeVisualScheduleStats(
@@ -198,14 +212,20 @@ export function openBrandedWeekPrint({
     : semester && weekNum
       ? getWeekDatesMap(semester, weekNum)
       : null;
-  const gridHtml =
+
+  const hasStaffItems = (stats.annotated || schedule || []).some(
+    (b) => b && !b._isOverwritten && (b.staffOnly || (b.teacherNote || '').trim())
+  );
+
+  const buildBodyForAudience = (aud) =>
     layout === 'list'
       ? renderStaticScheduleListHtml(stats.annotated || schedule, {
           days: daysForList,
           datesMap: datesMapForList,
           semester,
           weekNum,
-          showPauses: showListPauses
+          showPauses: showListPauses,
+          audience: aud
         })
       : renderStaticVisualScheduleHtml(schedule, {
           dayCount,
@@ -215,8 +235,13 @@ export function openBrandedWeekPrint({
           targetHeightPx: 575,
           semester,
           weekNum,
-          baseSchedule
+          baseSchedule,
+          audience: aud
         });
+
+  const staffGridHtml = buildBodyForAudience('staff');
+  const studentGridHtml = hasStaffItems ? buildBodyForAudience('student') : staffGridHtml;
+  const startOnStudent = audience === 'student';
 
   const printWin = window.open('', '_blank', 'width=1180,height=840');
   if (!printWin) {
@@ -239,8 +264,12 @@ export function openBrandedWeekPrint({
   @page { size: A4 ${layout === 'list' ? 'portrait' : 'landscape'}; margin: 8mm; }
   * { box-sizing: border-box; }
   html, body { margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #0f172a; background: #fff; }
-  .print-toolbar { background: #0f172a; color: #fff; padding: 10px 18px; display: flex; justify-content: space-between; align-items: center; }
-  .print-toolbar button { background: #2563eb; color: #fff; border: none; padding: 7px 14px; border-radius: 6px; font-weight: 600; cursor: pointer; }
+  .print-toolbar { background: #0f172a; color: #fff; padding: 10px 18px; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .print-toolbar button.primary-print { background: #2563eb; color: #fff; border: none; padding: 7px 14px; border-radius: 6px; font-weight: 600; cursor: pointer; }
+  .aud-switch { display: inline-flex; background: #1e293b; border-radius: 7px; padding: 3px; gap: 3px; }
+  .aud-btn { background: transparent; color: #cbd5e1; border: none; padding: 5px 11px; border-radius: 5px; font-size: 12px; font-weight: 700; cursor: pointer; }
+  .aud-btn.active { background: #ffffff; color: #0f172a; }
+  .hidden { display: none !important; }
   .sheet { width: 100%; max-width: 1120px; margin: 10px auto; padding: 0 12px; display: flex; flex-direction: column; }
   .brand-header { display: flex; justify-content: space-between; align-items: center; border-bottom: 3px solid #1d4ed8; padding-bottom: 7px; margin-bottom: 8px; }
   .brand-left { display: flex; align-items: center; gap: 12px; }
@@ -248,6 +277,7 @@ export function openBrandedWeekPrint({
   .logo-box { width: 42px; height: 42px; border-radius: 9px; background: #1d4ed8; color: #fff; display: grid; place-items: center; font-weight: 900; font-size: 16px; letter-spacing: 1px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .school-name { font-size: 10px; font-weight: 800; letter-spacing: 1.8px; color: #1d4ed8; text-transform: uppercase; }
   h1 { margin: 1px 0 0; font-size: 20px; line-height: 1.15; }
+  .staff-tag { display: inline-block; margin-left: 6px; padding: 2px 7px; border-radius: 999px; background: #e2e8f0; color: #334155; font-size: 10px; font-weight: 800; vertical-align: middle; }
   .meta-right { text-align: right; font-size: 11px; color: #475569; line-height: 1.35; }
   .meta-right strong { color: #0f172a; }
   .vsched-static { border: 1px solid #94a3b8; border-radius: 7px; overflow: hidden; width: 100%; }
@@ -283,8 +313,20 @@ export function openBrandedWeekPrint({
 </head>
 <body>
   <div class="print-toolbar no-print">
-    <span>Forhåndsvisning af brandet A4-liggende ugeskema (tilpasset præcis 1 side)</span>
-    <button onclick="window.print()">🖨 Udskriv / Gem som PDF</button>
+    <span>Forhåndsvisning af A4-ugeskema</span>
+    <div style="display:flex;align-items:center;gap:10px;">
+      ${
+        hasStaffItems
+          ? `
+        <div class="aud-switch">
+          <button type="button" class="aud-btn ${!startOnStudent ? 'active' : ''}" id="btn-aud-staff">🔒 Lærerudgave</button>
+          <button type="button" class="aud-btn ${startOnStudent ? 'active' : ''}" id="btn-aud-student">🎓 Elevudgave</button>
+        </div>
+      `
+          : ''
+      }
+      <button type="button" class="primary-print" onclick="window.print()">🖨 Udskriv / Gem som PDF</button>
+    </div>
   </div>
   <div class="sheet">
     <div class="brand-header">
@@ -292,21 +334,46 @@ export function openBrandedWeekPrint({
         ${logoHtml}
         <div>
           <div class="school-name">${escapeHtml(window.__vihSettings?.schoolName || 'Vejle Idrætshøjskole')} · ${escapeHtml(semesterTitle || 'Forår 2027')}</div>
-          <h1>${escapeHtml(title)}</h1>
+          <h1>${escapeHtml(title)}${hasStaffItems ? `<span class="staff-tag ${startOnStudent ? 'hidden' : ''}" id="hdr-staff-tag">🔒 LÆRERUDGAVE</span>` : ''}</h1>
         </div>
       </div>
       <div class="meta-right">
         <div><strong>${escapeHtml(subtitle || '')}</strong></div>
-        <div>UV: <strong>${stats.hours} t.</strong> · Pæd. samvær: <strong>${stats.samvaerHours} t.</strong> · UBAK: <strong>${stats.ubakPct}%</strong> · <strong>${stats.daysCount} hele dage</strong></div>
+        <div id="hdr-stats-line" class="${startOnStudent ? 'hidden' : ''}">UV: <strong>${stats.hours} t.</strong> · Pæd. samvær: <strong>${stats.samvaerHours} t.</strong> · UBAK: <strong>${stats.ubakPct}%</strong> · <strong>${stats.daysCount} hele dage</strong></div>
       </div>
     </div>
-    ${gridHtml}
+    <div id="grid-staff-wrap" class="${startOnStudent ? 'hidden' : ''}">${staffGridHtml}</div>
+    ${hasStaffItems ? `<div id="grid-student-wrap" class="${!startOnStudent ? 'hidden' : ''}">${studentGridHtml}</div>` : ''}
     ${hasNotes ? `<div class="print-sched-notes">${sanitizeRichHtml(scheduleNotesHtml)}</div>` : ''}
     <div class="brand-footer">
       <span>${escapeHtml(footerNote || window.__vihSettings?.footerText || 'Ørnebjergvej 28 · 7100 Vejle · vih.dk')}</span>
       <span>Udskrevet ${new Date().toLocaleDateString('da-DK')}</span>
     </div>
   </div>
+  ${
+    hasStaffItems
+      ? `<script>
+    (function() {
+      var bStaff = document.getElementById('btn-aud-staff');
+      var bStud = document.getElementById('btn-aud-student');
+      var wStaff = document.getElementById('grid-staff-wrap');
+      var wStud = document.getElementById('grid-student-wrap');
+      var tag = document.getElementById('hdr-staff-tag');
+      var st = document.getElementById('hdr-stats-line');
+      function setAud(isStud) {
+        bStaff.classList.toggle('active', !isStud);
+        bStud.classList.toggle('active', isStud);
+        wStaff.classList.toggle('hidden', isStud);
+        wStud.classList.toggle('hidden', !isStud);
+        if (tag) tag.classList.toggle('hidden', isStud);
+        if (st) st.classList.toggle('hidden', isStud);
+      }
+      bStaff.addEventListener('click', function() { setAud(false); });
+      bStud.addEventListener('click', function() { setAud(true); });
+    })();
+  </script>`
+      : ''
+  }
 </body>
 </html>`);
   printWin.document.close();

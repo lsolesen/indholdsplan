@@ -1,3 +1,5 @@
+import { formatScheduleBlockTypeLabel } from '../domain/schedule-palette.js';
+import { filterEligiblePlanModules, renderModulePlanFilterPillsHtml } from './module-plan-filter.js';
 /**
  * Enkeltkursus-arbejdsrum for et Kort Højskolekursus (`src/ui/short-course-detail.js`).
  * - Stamdata, datoer, afdeling, familiekursus-flag, ansvarlige lærere & godkendelse.
@@ -18,8 +20,10 @@ import {
   normalizeScheduleForColumns
 } from '../domain/calendar-engine.js';
 import {
+  buildCombinedShortCourseTeachers,
   buildCourseCommonWithSharedWeekFrame,
-  evaluateShortCourseCompliance
+  evaluateShortCourseCompliance,
+  isSharedFrameActiveForCourse
 } from '../domain/short-courses-engine.js';
 import { flushAllPendingSaves, registerPendingFlush } from './flush-queue.js';
 import { deriveLinkLabel, normalizeLinksArray, renderLinksChipsHtml } from './links-helper.js';
@@ -68,7 +72,8 @@ export function renderShortCourseDetailView({
   yearDoc,
   course,
   onBackToList,
-  onOpenSharedWeekFrame
+  onOpenSharedWeekFrame,
+  onCreateSharedWeekFrame = null
 }) {
   presenceService.updateLocalContext({
     semId: yearDoc.id,
@@ -76,7 +81,8 @@ export function renderShortCourseDetailView({
     entityId: course.id
   });
 
-  const comp = evaluateShortCourseCompliance(course, yearDoc, store.state.teachers);
+  const combinedTeachers = buildCombinedShortCourseTeachers(store.state.teachers, yearDoc);
+  const comp = evaluateShortCourseCompliance(course, yearDoc, combinedTeachers);
   const metaIsOpen = Boolean(scMetaOpenMap.get(course.id));
   const fullDateTimeTxt = formatSpecialDateTimeSpan(course);
   const courseLinks = normalizeLinksArray(course.links);
@@ -101,7 +107,7 @@ export function renderShortCourseDetailView({
           <button type="button" class="btn btn-sm btn-outline" id="btn-sc-back">← Tilbage til korte kurser (${escapeHtml(yearDoc.id)})</button>
           <div style="display:flex;align-items:center;gap:.5rem;margin-top:.55rem;flex-wrap:wrap;">
             <h1 style="margin:0;">${escapeHtml(course.icon || '☀️')} ${escapeHtml(course.title)}</h1>
-            <span class="chip">${escapeHtml(course.department || yearDoc.label)}</span>
+            <span class="chip">${comp.weekNum ? `📅 Uge ${comp.weekNum}` : escapeHtml(yearDoc.label)}</span>
             <span class="badge ${comp.allReadyForMinistry ? 'badge-ok' : 'badge-warn'}">
               ${comp.allReadyForMinistry ? '✓ 10/10 lovkrav opfyldt' : `${comp.ministryChecklist.filter((m) => m.ok).length}/10 lovkrav opfyldt`}
             </span>
@@ -137,7 +143,7 @@ export function renderShortCourseDetailView({
             <span class="summary-title">Stamdata, Datoer &amp; Kursusledere</span>
             <span class="chip sw-dt-summary-chip">🕒 ${escapeHtml(fullDateTimeTxt)}</span>
             <span class="chip">Fastansatte: <strong>${comp.fastTeacherPct}%</strong></span>
-            ${teacherNames(course.leaders, store.state.teachers)}
+            ${teacherNames(course.leaders, combinedTeachers)}
           </div>
           <div class="summary-right-tools">
             ${CHEVRON_SVG}
@@ -146,14 +152,8 @@ export function renderShortCourseDetailView({
 
         <form id="sc-meta-form" class="collapsible-body">
           <div class="form-grid-3">
-            <label>Kursustitel
+            <label style="grid-column: span 2;">Kursustitel
               <input type="text" name="title" value="${escapeHtml(course.title)}" required />
-            </label>
-            <label>Afdeling / Sæson under ${escapeHtml(yearDoc.id)}
-              <input type="text" name="department" list="sc-dept-datalist" value="${escapeHtml(course.department || '')}" placeholder="Fx Sommerkurser 2027" />
-              <datalist id="sc-dept-datalist">
-                ${(yearDoc.departments || []).map((d) => `<option value="${escapeHtml(d)}"></option>`).join('')}
-              </datalist>
             </label>
             <div style="display:grid;grid-template-columns:1fr 68px;gap:.45rem;">
               <label>Forventet elevtal
@@ -203,8 +203,8 @@ export function renderShortCourseDetailView({
             ${renderTeacherMultiSelectHtml({
               fieldName: 'leaders',
               selectedIds: course.leaders || [],
-              teachers: store.state.teachers,
-              label: 'Kursusledere & faste undervisere på kurset',
+              teachers: combinedTeachers,
+              label: 'Kursusledere & tilknyttede undervisere på kurset',
               placeholder: 'Søg lærer på navn eller initialer...'
             })}
           </div>
@@ -216,21 +216,41 @@ export function renderShortCourseDetailView({
         </form>
       </details>
 
-      <!-- 1B. FÆLLES UGERAMME PÅ TVÆRS AF SIDELØBENDE KURSER + KURSETS DOKUMENTER/LINKS -->
+      <!-- 1B. VALGFRIE FÆLLESRAMMER FRA KURSETS UGE + KURSETS DOKUMENTER/LINKS -->
       <div class="card sw-week-links-bar">
         <div class="sw-wlb-row" style="justify-content:space-between;">
-          <div style="display:flex;align-items:center;gap:.55rem;flex-wrap:wrap;">
-            <span class="sw-wlb-label">🏡 Fælles ugeramme (${escapeHtml(comp.weekKey || 'Uge')}):</span>
-            <label class="checkbox-line small" style="margin:0;">
-              <input type="checkbox" id="chk-sc-inherit-wkframe" ${course.inheritSharedWeekFrame !== false ? 'checked' : ''} />
-              <span>Arv fælles måltider, morgensamlinger &amp; højskoleaftener (${comp.sharedWeekBlocks.length} fælles brikker${parallelInSameWeek.length > 0 ? ` · deles med ${parallelInSameWeek.length} sideløbende kursus/kurser` : ''})</span>
-            </label>
+          <div style="display:flex;align-items:center;gap:.45rem;flex-wrap:wrap;">
+            <span class="sw-wlb-label">🏡 Fællesrammer (${comp.weekNum ? `Uge ${comp.weekNum}` : escapeHtml(comp.weekKey || 'Uge')}):</span>
+            ${
+              (comp.weekFrames || []).length === 0
+                ? `<span class="small muted">Ingen fællesrammer oprettet for ugen endnu${parallelInSameWeek.length > 0 ? ` (${parallelInSameWeek.length} sideløbende kurser i ugen)` : ''}</span>`
+                : (comp.weekFrames || [])
+                    .map((fr) => {
+                      const isOn = isSharedFrameActiveForCourse(course, fr);
+                      return `
+                      <span style="display:inline-flex;align-items:center;gap:2px;">
+                        <button type="button"
+                                class="sc-frame-toggle-chip btn-sc-det-toggle-frame ${isOn ? 'is-on' : 'is-off'}"
+                                data-frid="${escapeHtml(fr.id)}"
+                                title="${isOn ? 'Klik for at slå denne fællesramme fra på kurset' : 'Klik for at arve denne fællesramme på kurset'}">
+                          <span>${isOn ? '✓' : '○'} ${escapeHtml(fr.icon || '🏡')} ${escapeHtml(fr.name)} (${(fr.schedule || []).length})</span>
+                        </button>
+                        <button type="button"
+                                class="btn-icon-subtle btn-sc-det-edit-frame"
+                                data-frid="${escapeHtml(fr.id)}"
+                                title="Åbn og redigér '${escapeHtml(fr.name)}'"
+                                style="font-size:.78rem;padding:2px 5px;">✎</button>
+                      </span>
+                    `;
+                    })
+                    .join('')
+            }
             ${
               comp.excludedSharedBlocks.length > 0
                 ? comp.excludedSharedBlocks
                     .map(
                       (eb) => `
-              <button type="button" class="chip chip-btn btn-restore-wkframe-blk" data-sbid="${escapeHtml(eb.id)}" style="margin:0;" title="Gendan undtaget ugefælles modul på dette kursus">
+              <button type="button" class="chip chip-btn btn-restore-wkframe-blk" data-sbid="${escapeHtml(eb.id)}" style="margin:0;" title="Gendan enkelt undtaget fællesmodul på dette kursus">
                 ↺ ${escapeHtml(eb.start)} ${escapeHtml(eb.title)}
               </button>
             `
@@ -242,8 +262,8 @@ export function renderShortCourseDetailView({
           ${
             comp.weekKey
               ? `
-            <button type="button" class="btn btn-sm btn-outline" id="btn-sc-edit-wkframe">
-              🏡 Redigér ugens fællesramme →
+            <button type="button" class="prop-add-pill" id="btn-sc-create-wkframe">
+              + Fællesramme i Uge ${comp.weekNum || ''}
             </button>
           `
               : ''
@@ -287,7 +307,7 @@ export function renderShortCourseDetailView({
       <details class="card collapsible-card" ${comp.effectiveDocs.some((d) => d.isOverridden) ? 'open' : ''}>
         <summary class="collapsible-summary">
           <div class="summary-left">
-            <span class="summary-title">🏛️ Generelle rammer for indholdsplanen (Arver fra ${escapeHtml(yearDoc.id)})</span>
+            <span class="summary-title">🏛️ Generelle rammer for indholdsplanen (Arver fra ${escapeHtml(yearDoc.label)})</span>
             <span class="badge ${comp.effectiveDocs.every((d) => d.hasContent) ? 'badge-ok' : 'badge-warn'}">
               ${comp.effectiveDocs.filter((d) => d.hasContent).length}/5 udfyldt
             </span>
@@ -383,13 +403,17 @@ export function renderShortCourseDetailView({
     openShortCourseOfficialPrint({
       yearDoc: store.getShortCourseYear(),
       courses: [freshCourse],
-      teachersList: store.state.teachers
+      teachersList: buildCombinedShortCourseTeachers(store.state.teachers, store.getShortCourseYear())
     });
   });
 
   container.querySelector('#btn-sc-quick-approve')?.addEventListener('click', async () => {
     flushAllPendingSaves();
-    const defApprover = course.approvedBy || yearDoc.defaultApprover || 'Søren Steiniche (Forstander)';
+    const defApprover =
+      course.approvedBy ||
+      comp.seasonDefaultApprover ||
+      yearDoc.defaultApprover ||
+      'Søren Steiniche (Forstander)';
     const todayIso = new Date().toISOString().slice(0, 10);
     const defaultDate = course.startDate && todayIso > course.startDate ? course.startDate : todayIso;
     const who = prompt('Godkendt af (navn og titel):', defApprover);
@@ -421,7 +445,6 @@ export function renderShortCourseDetailView({
       course.id,
       {
         title: fdStr(fd, 'title').trim() || course.title,
-        department: fdStr(fd, 'department').trim() || course.department,
         expectedStudents: Number(fd.get('expectedStudents') || 35),
         icon: fdStr(fd, 'icon').trim() || '☀️',
         startDate: isCompleteIsoDate(rawS) ? rawS : course.startDate,
@@ -453,11 +476,32 @@ export function renderShortCourseDetailView({
     );
   });
 
-  // Fælles ugeramme toggles & links
-  container.querySelector('#chk-sc-inherit-wkframe')?.addEventListener('change', async (e) => {
-    await store.updateShortCourse(course.id, {
-      inheritSharedWeekFrame: /** @type {HTMLInputElement} */ (e.target).checked
+  // Fællesramme toggles & redigering
+  container.querySelectorAll('.btn-sc-det-toggle-frame').forEach((el) => {
+    el.addEventListener('click', async () => {
+      flushAllPendingSaves();
+      const btn = /** @type {HTMLElement} */ (el);
+      const frId = btn.dataset.frid || '';
+      if (!frId || !comp.weekKey) return;
+      await store.toggleShortCourseSharedFrame(course.id, comp.weekKey, frId);
     });
+  });
+  container.querySelectorAll('.btn-sc-det-edit-frame').forEach((el) => {
+    el.addEventListener('click', () => {
+      flushAllPendingSaves();
+      const btn = /** @type {HTMLElement} */ (el);
+      if (onOpenSharedWeekFrame && comp.weekKey) {
+        onOpenSharedWeekFrame(comp.weekKey, btn.dataset.frid || '');
+      }
+    });
+  });
+  container.querySelector('#btn-sc-create-wkframe')?.addEventListener('click', () => {
+    flushAllPendingSaves();
+    if (typeof onCreateSharedWeekFrame === 'function' && comp.weekKey) {
+      onCreateSharedWeekFrame(comp.weekKey, comp.weekNum || 27);
+    } else if (onOpenSharedWeekFrame && comp.weekKey) {
+      onOpenSharedWeekFrame(comp.weekKey, '');
+    }
   });
   container.querySelectorAll('.btn-restore-wkframe-blk').forEach((btn) => {
     btn.addEventListener('click', async () => {
@@ -465,12 +509,8 @@ export function renderShortCourseDetailView({
         course.id,
         /** @type {HTMLElement} */ (btn).dataset.sbid || ''
       );
-      showToast('↺ Gendannede ugefælles modul på kurset');
+      showToast('↺ Gendannede fællesmodul på kurset');
     });
-  });
-  container.querySelector('#btn-sc-edit-wkframe')?.addEventListener('click', () => {
-    flushAllPendingSaves();
-    if (onOpenSharedWeekFrame && comp.weekKey) onOpenSharedWeekFrame(comp.weekKey);
   });
 
   // Kursus-links
@@ -602,8 +642,9 @@ function mountShortCourseInteractiveZone({ zoneEl, store, courseId, onOpenShared
 
   const trackCtx = resolveActiveSpecialWeekTrackContext(course, mergedCommon, customDays);
   const shownSchedule = trackCtx.editorSchedule;
-  const nonPauseModules = shownSchedule.filter((b) => b.type !== 'pause');
-  const comp = evaluateShortCourseCompliance(course, yrDoc, store.state.teachers);
+  const nonPauseModules = filterEligiblePlanModules(shownSchedule);
+  const combinedTeachers = buildCombinedShortCourseTeachers(store.state.teachers, yrDoc);
+  const comp = evaluateShortCourseCompliance(course, yrDoc, combinedTeachers);
 
   const activeKrydsReport =
     trackCtx.mode === 'track' && trackCtx.activeSubTrack
@@ -612,9 +653,11 @@ function mountShortCourseInteractiveZone({ zoneEl, store, courseId, onOpenShared
 
   const rerenderZone = () =>
     mountShortCourseInteractiveZone({ zoneEl, store, courseId, onOpenSharedWeekFrame });
-  const tMap = new Map(store.state.teachers.map((t) => [t.id, t]));
+  const tMap = new Map(combinedTeachers.map((t) => [t.id, t]));
   const primaryLeaders = (course.leaders || []).map((id) => tMap.get(id)).filter(Boolean);
-  const allActiveTeachers = store.state.teachers.filter((t) => !t.archived);
+  const allActiveTeachers = combinedTeachers.filter(
+    (t) => !t.archived && !t.mergedInto && !String(t.role || '').startsWith('calendar_')
+  );
   const chipPool = primaryLeaders.length > 0 ? primaryLeaders : allActiveTeachers.slice(0, 8);
 
   zoneEl.innerHTML = `
@@ -629,7 +672,7 @@ function mountShortCourseInteractiveZone({ zoneEl, store, courseId, onOpenShared
         scopePrefix: trackCtx.hasTracks ? '🌐 Fællesskema:' : '',
         hideWhenEmpty: true
       })}</div>
-      <div id="sc-subtracks-host">${renderSpecialWeekSubTracksBarHtml(course, trackCtx, store.state.teachers, customDays, activeProp ? activeProp.name : '')}</div>
+      <div id="sc-subtracks-host">${renderSpecialWeekSubTracksBarHtml(course, trackCtx, combinedTeachers, customDays, activeProp ? activeProp.name : '')}</div>
       <div id="sc-vsched-host"></div>
     </div>
 
@@ -739,6 +782,7 @@ function mountShortCourseInteractiveZone({ zoneEl, store, courseId, onOpenShared
         <div class="empty-box">Ingen moduler i dette skema endnu — træk brikker ind i skemaet herover eller indsæt en kursusskabelon.</div>
       `
           : `
+        ${renderModulePlanFilterPillsHtml(nonPauseModules, 'sc-modplan')}
         <div class="sw-modplan-days">
           ${customDays
             .map((col) => {
@@ -760,7 +804,7 @@ function mountShortCourseInteractiveZone({ zoneEl, store, courseId, onOpenShared
 
                       if (m._isInheritedCommon || m._isFromSharedWeekFrame || trackCtx.mode === 'all') {
                         const originLbl = m._isFromSharedWeekFrame
-                          ? '🏡 Ugefælles'
+                          ? `${m._sharedFrameIcon || '🏡'} ${m._sharedFrameName || 'Fællesramme'}`
                           : m._isInheritedCommon || m._isCommonInCombined
                             ? '🌐 Fælles'
                             : m._fromSubTrackName
@@ -778,7 +822,7 @@ function mountShortCourseInteractiveZone({ zoneEl, store, courseId, onOpenShared
                             ${
                               m.type === 'undervisning'
                                 ? `<span class="badge badge-neutral">UV · ${m.ubakPct ?? 50}% UBAK</span>`
-                                : '<span class="badge badge-neutral">Pæd. samvær</span>'
+                                : `<span class="badge ${m.type === 'frivillig' ? 'badge-ok' : 'badge-neutral'}">${escapeHtml(formatScheduleBlockTypeLabel(m.type))}</span>`
                             }
                             ${
                               m._isFromSharedWeekFrame && trackCtx.mode === 'common'
@@ -805,7 +849,7 @@ function mountShortCourseInteractiveZone({ zoneEl, store, courseId, onOpenShared
                           <span class="chip sum-inits sc-sum-inits">${escapeHtml(compactInits)}</span>
                           <span class="sum-title sc-sum-title">${escapeHtml(m.title || '(Uden titel)')}</span>
                           ${!hasDesc && m.type === 'undervisning' ? '<span class="badge badge-warn">Mangler beskrivelse</span>' : ''}
-                          <span class="badge badge-neutral sc-sum-type">${m.type === 'undervisning' ? `UV · ${m.ubakPct ?? 50}% UBAK` : 'Pæd. samvær'}</span>
+                          <span class="badge ${m.type === 'frivillig' ? 'badge-ok' : 'badge-neutral'} sc-sum-type">${m.type === 'undervisning' ? `UV · ${m.ubakPct ?? 50}% UBAK` : escapeHtml(formatScheduleBlockTypeLabel(m.type))}</span>
                         </div>
 
                         <div class="lcard3-expanded daycard-simple">
@@ -815,7 +859,9 @@ function mountShortCourseInteractiveZone({ zoneEl, store, courseId, onOpenShared
                               <span class="daycard-dt-pill"><strong>${escapeHtml(m.start)}–${escapeHtml(m.end)}</strong></span>
                               <select class="sc-mod-type-sel" style="font-size:.75rem;padding:2px 6px;">
                                 <option value="undervisning" ${m.type === 'undervisning' ? 'selected' : ''}>Undervisning (UV)</option>
-                                <option value="samvaer" ${m.type !== 'undervisning' ? 'selected' : ''}>Pæd. samvær</option>
+                                <option value="samvaer" ${m.type === 'samvaer' ? 'selected' : ''}>Pæd. samvær</option>
+                                <option value="frivillig" ${m.type === 'frivillig' ? 'selected' : ''}>Frivilligt</option>
+                                <option value="praktisk" ${m.type === 'praktisk' ? 'selected' : ''}>Praktisk</option>
                               </select>
                               <label class="lcard3-ubak-inline ${m.type === 'undervisning' ? '' : 'hidden'} sc-mod-ubak-box" style="margin:0;">
                                 <span>UBAK</span>
@@ -828,12 +874,34 @@ function mountShortCourseInteractiveZone({ zoneEl, store, courseId, onOpenShared
                           <div class="daycard-meta-drawer" style="padding:.3rem .65rem;">
                             <span class="small muted" style="font-weight:700;">Undervisere:</span>
                             <div class="init-picker sc-mod-init-picker">
-                              ${chipPool
+                              ${[
+                                ...chipPool,
+                                ...allActiveTeachers.filter(
+                                  (t) =>
+                                    !chipPool.some((cp) => cp.id === t.id) &&
+                                    (modTeachers.includes(t.id) || modTeachers.includes(t.initials))
+                                )
+                              ]
                                 .map((t) => {
                                   const on = modTeachers.includes(t.id) || modTeachers.includes(t.initials);
-                                  return `<button type="button" class="init-chip sc-mod-tchip ${on ? 'is-on' : ''}" data-val="${escapeHtml(t.id)}" title="${escapeHtml(t.name)}">${escapeHtml(t.initials)}</button>`;
+                                  return `<button type="button" class="init-chip sc-mod-tchip ${on ? 'is-on' : ''}" data-val="${escapeHtml(t.id)}" title="${escapeHtml(t.name)}${t.isSeasonExternal ? ' (Ekstern)' : ''}">${escapeHtml(t.initials)}</button>`;
                                 })
                                 .join('')}
+                              <select class="sc-mod-add-teacher-sel" style="font-size:.75rem;padding:2px 5px;max-width:165px;" title="Tilføj anden eller ekstern underviser">
+                                <option value="">+ Anden / ekstern...</option>
+                                ${allActiveTeachers
+                                  .filter(
+                                    (t) =>
+                                      !chipPool.some((cp) => cp.id === t.id) &&
+                                      !modTeachers.includes(t.id) &&
+                                      !modTeachers.includes(t.initials)
+                                  )
+                                  .map(
+                                    (t) =>
+                                      `<option value="${escapeHtml(t.id)}">${escapeHtml(t.initials)} — ${escapeHtml(t.name)}${t.isSeasonExternal ? ' (Ekstern)' : ''}</option>`
+                                  )
+                                  .join('')}
+                              </select>
                             </div>
                           </div>
 
@@ -981,7 +1049,7 @@ function mountShortCourseInteractiveZone({ zoneEl, store, courseId, onOpenShared
     title: course.title,
     subtitle: formatSpecialDateTimeSpan(course),
     semesterTitle: yrDoc.label,
-    teachersList: store.state.teachers,
+    teachersList: combinedTeachers,
     contextBadge,
     contextTone: trackCtx.mode === 'track' ? 'track' : activeProp ? 'draft' : 'live',
     allowClearSchedule: trackCtx.mode !== 'all',
@@ -1080,11 +1148,9 @@ function mountShortCourseInteractiveZone({ zoneEl, store, courseId, onOpenShared
         : course.title,
     onEditInCommonSchedule: (cbid) => {
       flushAllPendingSaves();
-      const fromWkFrame = mergedCommon.find(
-        (b) => String(b._commonBlockId || b.id) === String(cbid)
-      )?._isFromSharedWeekFrame;
-      if (fromWkFrame && onOpenSharedWeekFrame && weekKey) {
-        onOpenSharedWeekFrame(weekKey);
+      const matchedSharedBlk = mergedCommon.find((b) => String(b._commonBlockId || b.id) === String(cbid));
+      if (matchedSharedBlk?._isFromSharedWeekFrame && onOpenSharedWeekFrame && weekKey) {
+        onOpenSharedWeekFrame(weekKey, matchedSharedBlk._sharedFrameId || '');
         return;
       }
       setSelectedSpecialWeekSubTrack(course.id, '__common__', cbid);
@@ -1256,7 +1322,9 @@ function mountShortCourseInteractiveZone({ zoneEl, store, courseId, onOpenShared
       const siEl = card.querySelector('.sc-sum-inits');
       if (siEl) siEl.textContent = inits;
       const tyEl = card.querySelector('.sc-sum-type');
-      if (tyEl) tyEl.textContent = typeVal === 'undervisning' ? `UV · ${ubakVal}% UBAK` : 'Pæd. samvær';
+      if (tyEl)
+        tyEl.textContent =
+          typeVal === 'undervisning' ? `UV · ${ubakVal}% UBAK` : formatScheduleBlockTypeLabel(typeVal);
       card.querySelector('.sc-mod-ubak-box')?.classList.toggle('hidden', typeVal !== 'undervisning');
     };
 
@@ -1268,6 +1336,37 @@ function mountShortCourseInteractiveZone({ zoneEl, store, courseId, onOpenShared
         clearTimeout(modTimer);
         modTimer = setTimeout(() => collectAndSaveMods(true), 450);
       });
+    });
+
+    const addModTSel = /** @type {HTMLSelectElement | null} */ (
+      card.querySelector('.sc-mod-add-teacher-sel')
+    );
+    addModTSel?.addEventListener('change', () => {
+      const val = addModTSel.value;
+      if (!val) return;
+      const tObj = tMap.get(val);
+      if (tObj) {
+        const picker = card.querySelector('.sc-mod-init-picker');
+        const newChip = document.createElement('button');
+        newChip.type = 'button';
+        newChip.className = 'init-chip sc-mod-tchip is-on';
+        newChip.dataset.val = tObj.id;
+        newChip.title = tObj.name;
+        newChip.textContent = tObj.initials;
+        newChip.addEventListener('click', () => {
+          newChip.classList.toggle('is-on');
+          markDirty(card);
+          syncSummary();
+          clearTimeout(modTimer);
+          modTimer = setTimeout(() => collectAndSaveMods(true), 450);
+        });
+        picker?.insertBefore(newChip, addModTSel);
+        addModTSel.querySelector(`option[value="${CSS.escape(val)}"]`)?.remove();
+      }
+      addModTSel.value = '';
+      markDirty(card);
+      syncSummary();
+      collectAndSaveMods(false);
     });
 
     card.querySelector('.sc-mod-type-sel')?.addEventListener('change', () => {

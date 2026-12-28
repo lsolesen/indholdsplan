@@ -99,11 +99,12 @@ function openQrPrintPoster({ title, subtitle, shareUrl, studentMessage }) {
 /**
  * Åbner delings- og QR-modalen for en Temauge / Rejseuge / Særlig dag.
  */
-export async function openSpecialWeekShareModal(store, swId) {
+export async function openSpecialWeekShareModal(store, swId, initialAudience = 'student') {
   const host = ensureModalHost();
+  /** @type {'student' | 'staff'} */
+  let activeTab = initialAudience === 'staff' ? 'staff' : 'student';
   let showProjectorQr = false;
 
-  // Hvis forløbet aldrig har fået et shareId endnu, klargør et inaktivt eller aktivt token når læreren slår til
   const getFreshSw = () => (store.getSemester()?.specialWeeks || []).find((s) => s.id === swId) || null;
 
   const renderModal = () => {
@@ -112,10 +113,21 @@ export async function openSpecialWeekShareModal(store, swId) {
       host.innerHTML = '';
       return;
     }
-    const cfg = normalizeSpecialWeekShareConfig(sw.studentShare);
+    const isStaffTab = activeTab === 'staff';
+    const studCfg = normalizeSpecialWeekShareConfig(sw.studentShare);
+    const staffCfg = normalizeSpecialWeekShareConfig(
+      sw.staffShare || {
+        showDescriptions: true,
+        showTeachers: true,
+        showWeekLinks: true,
+        showScheduleNotes: true,
+        showPauses: true
+      }
+    );
+    const cfg = isStaffTab ? staffCfg : studCfg;
     const subTracks = normalizeSpecialWeekSubTracks(sw.subTracks);
     const shareUrl = cfg.enabled && cfg.shareId ? buildStudentShareUrl(getCurrentBaseUrl(), cfg.shareId) : '';
-    const qrSvg = shareUrl ? renderQrCodeSvg(shareUrl, { sizePx: 196, margin: 2 }) : '';
+    const qrSvg = shareUrl ? renderQrCodeSvg(shareUrl, { sizePx: 154, margin: 2 }) : '';
     const cleanTitle =
       String(sw.title || '')
         .replace(/^Uge\s*\d+\s*[—–-]\s*/i, '')
@@ -123,38 +135,61 @@ export async function openSpecialWeekShareModal(store, swId) {
 
     host.innerHTML = `
       <div class="modal" id="student-share-modal">
-        <div class="modal-card share-modal-card" style="max-width:680px;">
-          <div class="modal-head">
+        <div class="modal-card share-modal-card share-modal-compact" style="max-width:720px;">
+          <div class="modal-head" style="margin-bottom:.5rem;padding-bottom:.5rem;">
             <div class="modal-head-text">
-              <h2 style="margin:0;">📱 Del skema med elever — ${escapeHtml(cleanTitle)}</h2>
-              <p class="muted small" style="margin:.2rem 0 0;">
-                Eleverne får kun adgang til dette skema (uden login, uden interne noter og uden adgang til resten af systemet).
+              <h2 style="margin:0;font-size:1.18rem;">📱 QR-koder &amp; Mobil-skema — ${escapeHtml(cleanTitle)}</h2>
+              <p class="muted small" style="margin:.12rem 0 0;">
+                Hent skemaet på mobilen uden login — med separat QR-kode til <strong>elever</strong> og <strong>lærere</strong>.
               </p>
             </div>
             <button type="button" class="modal-close-corner" id="btn-share-close" title="Luk">✕</button>
           </div>
 
-          <div class="share-enable-banner ${cfg.enabled ? 'is-active' : ''}">
+          <div class="subtabs" style="margin-bottom:.55rem;padding-bottom:.38rem;">
+            <button type="button" class="subtab-btn sw-aud-tab ${!isStaffTab ? 'active' : ''}" data-sw-aud="student">
+              <span>📱 1. Elev-skema</span>
+              ${studCfg.enabled ? '<span class="badge badge-ok" style="padding:1px 5px;font-size:.65rem;">Aktiv</span>' : ''}
+            </button>
+            <button type="button" class="subtab-btn sw-aud-tab ${isStaffTab ? 'active' : ''}" data-sw-aud="staff">
+              <span>🔒 2. Lærer-skema (inkl. lærerbrikker &amp; noter)</span>
+              ${staffCfg.enabled ? '<span class="badge badge-ok" style="padding:1px 5px;font-size:.65rem;">Aktiv</span>' : ''}
+            </button>
+          </div>
+
+          <div class="share-enable-banner ${cfg.enabled ? 'is-active' : ''}" style="padding:.5rem .8rem;margin-bottom:.6rem;">
             <div>
-              <strong>${cfg.enabled ? '🟢 Elev-link & QR-kode er aktiv' : '⚪ Elev-link er slået fra'}</strong>
-              <div class="small muted">${cfg.enabled ? 'Opdateres automatisk når du retter i skemaet eller sporene.' : 'Slå til for at oprette QR-kode og direkte mobil-link til eleverne.'}</div>
+              <strong>${
+                isStaffTab
+                  ? cfg.enabled
+                    ? '🟢 Lærer-QR &amp; mobil-link er aktivt'
+                    : '⚪ Lærer-QR er slået fra'
+                  : cfg.enabled
+                    ? '🟢 Elev-QR &amp; mobil-link er aktivt'
+                    : '⚪ Elev-QR er slået fra'
+              }</strong>
+              <div class="small muted">${
+                isStaffTab
+                  ? 'Indeholder både fælles program, 🔒 Kun for lærere-brikker og interne lærernoter (eget hemmeligt link).'
+                  : 'Ren elevudgave — 🔒 lærerbrikker og interne lærernoter er fjernet.'
+              }</div>
             </div>
             <button type="button" class="btn btn-sm ${cfg.enabled ? 'btn-outline' : 'btn-primary'}" id="btn-share-toggle-enable">
-              ${cfg.enabled ? 'Slå deling fra' : '📲 Aktivér elev-link & QR'}
+              ${cfg.enabled ? 'Slå fra' : isStaffTab ? '📲 Aktivér Lærer-QR' : '📲 Aktivér Elev-QR'}
             </button>
           </div>
 
           ${
             cfg.enabled && shareUrl
               ? `
-            <div class="share-qr-hero">
-              <div class="share-qr-frame" id="btn-share-projector" title="Klik for at vise QR-koden i stort format på storskærm/projektor">
+            <div class="share-qr-hero" style="grid-template-columns:178px minmax(0,1fr);margin-bottom:.6rem;">
+              <div class="share-qr-frame" id="btn-share-projector" style="padding:.45rem;" title="Klik for storskærm">
                 ${qrSvg}
-                <span class="small muted">Klik for storskærm ⛶</span>
+                <span class="small muted" style="font-size:.7rem;">${isStaffTab ? '🔒 Lærer-QR · Storskærm ⛶' : '📱 Elev-QR · Storskærm ⛶'}</span>
               </div>
 
               <div class="share-link-col">
-                <label class="small" style="margin-bottom:.35rem;">Direkte elev-link (virker på mobil uden login)
+                <label class="small" style="margin-bottom:.28rem;">${isStaffTab ? 'Direkte lærer-link (uden login)' : 'Direkte elev-link (uden login)'}
                   <div class="share-url-row">
                     <input type="text" id="inp-share-url" value="${escapeHtml(shareUrl)}" readonly />
                     <button type="button" class="btn btn-sm btn-primary" id="btn-share-copy">📋 Kopiér</button>
@@ -162,22 +197,20 @@ export async function openSpecialWeekShareModal(store, swId) {
                 </label>
 
                 <div class="share-quick-btns">
-                  <a href="${escapeHtml(shareUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline" style="text-decoration:none;">↗ Åbn elevvisning</a>
-                  <button type="button" class="btn btn-sm btn-outline" id="btn-share-png">⬇ Gem QR (PNG)</button>
-                  <button type="button" class="btn btn-sm btn-outline" id="btn-share-poster">🖨 Print QR-opslag</button>
+                  <a href="${escapeHtml(shareUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline" style="text-decoration:none;">↗ Åbn ${isStaffTab ? 'lærerskema' : 'elevskema'}</a>
+                  <button type="button" class="btn btn-sm btn-outline" id="btn-share-png">⬇ QR (PNG)</button>
+                  <button type="button" class="btn btn-sm btn-outline" id="btn-share-poster">🖨 Print QR</button>
                   <button type="button" class="btn btn-sm btn-outline" id="btn-share-fullscreen">⛶ Storskærm</button>
                 </div>
 
-                <label class="small" style="margin:.55rem 0 0;">Kort besked øverst til eleverne (valgfri)
-                  <input type="text" id="inp-share-msg" value="${escapeHtml(cfg.studentMessage)}" placeholder="Fx Husk pas, drikkedunk og mødetid i forhallen kl. 04:15..." />
+                <label class="small" style="margin:.42rem 0 0;">${isStaffTab ? 'Kort intern besked øverst til lærerteamet (valgfri)' : 'Kort besked øverst til eleverne (valgfri)'}
+                  <input type="text" id="inp-share-msg" value="${escapeHtml(cfg.studentMessage)}" placeholder="${isStaffTab ? 'Fx Nøgler & bilfordeling ved lærermødet kl. 09:00...' : 'Fx Husk pas, drikkedunk og mødetid i forhallen...'}" />
                 </label>
               </div>
             </div>
 
-            <div class="share-settings-box">
-              <div class="small" style="font-weight:800;margin-bottom:.45rem;">⚙️ Bestem hvordan skemaet vises for eleverne</div>
-
-              <div class="form-grid" style="margin-bottom:.55rem;">
+            <div class="share-settings-box" style="padding:.55rem .75rem;margin-bottom:.55rem;">
+              <div class="form-grid" style="margin-bottom:${isStaffTab ? '0' : '.42rem'};gap:.55rem;">
                 <label class="small" style="margin:0;">Standardvisning på mobil
                   <select id="sel-share-layout">
                     <option value="list" ${cfg.defaultLayout === 'list' ? 'selected' : ''}>☰ Dagsprogram / Liste (skarpest på mobil)</option>
@@ -188,53 +221,55 @@ export async function openSpecialWeekShareModal(store, swId) {
                 ${
                   subTracks.length > 0
                     ? `
-                  <label class="small" style="margin:0;">Spor-visning (fx La Santa spor)
+                  <label class="small" style="margin:0;">Spor-visning
                     <select id="sel-share-trackmode">
-                      <option value="student_choice" ${cfg.trackMode === 'student_choice' ? 'selected' : ''}>🔀 Eleven vælger selv spor (${subTracks.length} spor + Fælles)</option>
+                      <option value="student_choice" ${cfg.trackMode === 'student_choice' ? 'selected' : ''}>🔀 Frit sporvalg (${subTracks.length} spor + Fælles)</option>
                       <option value="common_only" ${cfg.trackMode === 'common_only' ? 'selected' : ''}>🌐 Vis kun Fællesskemaet</option>
                       ${subTracks.map((tr) => `<option value="${escapeHtml(tr.id)}" ${cfg.trackMode === tr.id ? 'selected' : ''}>${escapeHtml(tr.icon)} Lås til kun: ${escapeHtml(tr.name)}</option>`).join('')}
                     </select>
                   </label>
                 `
-                    : `<div></div>`
+                    : '<div></div>'
                 }
               </div>
 
-              <div class="share-checks-grid">
-                <label class="checkbox-line small" style="margin:0;">
-                  <input type="checkbox" data-sh-chk="allowLayoutSwitch" ${cfg.allowLayoutSwitch ? 'checked' : ''} />
-                  <span>Lad elever skifte mellem Liste &amp; Skema</span>
-                </label>
-                <label class="checkbox-line small" style="margin:0;">
-                  <input type="checkbox" data-sh-chk="showDescriptions" ${cfg.showDescriptions ? 'checked' : ''} />
-                  <span>Vis modulbeskrivelser, sange &amp; modullinks</span>
-                </label>
-                <label class="checkbox-line small" style="margin:0;">
-                  <input type="checkbox" data-sh-chk="showTeachers" ${cfg.showTeachers ? 'checked' : ''} />
-                  <span>Vis undervisere på moduler &amp; spor</span>
-                </label>
-                <label class="checkbox-line small" style="margin:0;">
-                  <input type="checkbox" data-sh-chk="showWeekLinks" ${cfg.showWeekLinks ? 'checked' : ''} />
-                  <span>Vis ugens dokumenter/links (fx pakkeliste)</span>
-                </label>
-                <label class="checkbox-line small" style="margin:0;">
-                  <input type="checkbox" data-sh-chk="showScheduleNotes" ${cfg.showScheduleNotes ? 'checked' : ''} />
-                  <span>Vis afrejsetider &amp; note under skemaet</span>
-                </label>
-                <label class="checkbox-line small" style="margin:0;">
-                  <input type="checkbox" data-sh-chk="showPauses" ${cfg.showPauses ? 'checked' : ''} />
-                  <span>Vis måltider &amp; pauser</span>
-                </label>
-                <label class="checkbox-line small" style="margin:0;">
-                  <input type="checkbox" data-sh-chk="showPurpose" ${cfg.showPurpose ? 'checked' : ''} />
-                  <span>Vis overordnet formålstekst</span>
-                </label>
-              </div>
+              ${
+                isStaffTab
+                  ? '<div class="small muted" style="margin-top:.38rem;">✓ Lærer-QR inkluderer automatisk 🔒 lærerbrikker, interne lærernoter, modulbeskrivelser, sange, links, måltider og undervisere.</div>'
+                  : `
+                <div class="share-checks-grid" style="gap:.3rem .65rem;">
+                  <label class="checkbox-line small" style="margin:0;">
+                    <input type="checkbox" data-sh-chk="allowLayoutSwitch" ${cfg.allowLayoutSwitch ? 'checked' : ''} />
+                    <span>Skift mellem Liste &amp; Skema</span>
+                  </label>
+                  <label class="checkbox-line small" style="margin:0;">
+                    <input type="checkbox" data-sh-chk="showDescriptions" ${cfg.showDescriptions ? 'checked' : ''} />
+                    <span>Modulbeskrivelser, sange &amp; links</span>
+                  </label>
+                  <label class="checkbox-line small" style="margin:0;">
+                    <input type="checkbox" data-sh-chk="showTeachers" ${cfg.showTeachers ? 'checked' : ''} />
+                    <span>Vis undervisere på moduler</span>
+                  </label>
+                  <label class="checkbox-line small" style="margin:0;">
+                    <input type="checkbox" data-sh-chk="showWeekLinks" ${cfg.showWeekLinks ? 'checked' : ''} />
+                    <span>Ugens dokumenter (fx pakkeliste)</span>
+                  </label>
+                  <label class="checkbox-line small" style="margin:0;">
+                    <input type="checkbox" data-sh-chk="showScheduleNotes" ${cfg.showScheduleNotes ? 'checked' : ''} />
+                    <span>Afrejsetider &amp; note under skemaet</span>
+                  </label>
+                  <label class="checkbox-line small" style="margin:0;">
+                    <input type="checkbox" data-sh-chk="showPauses" ${cfg.showPauses ? 'checked' : ''} />
+                    <span>Vis måltider</span>
+                  </label>
+                </div>
+              `
+              }
             </div>
 
-            <div class="share-modal-foot">
+            <div class="share-modal-foot" style="padding-top:.5rem;">
               <button type="button" class="btn btn-sm btn-danger-outline" id="btn-share-regen" title="Opretter en helt ny kode og spærrer det gamle link">
-                ↻ Nyt link (spær gammelt)
+                ↻ Nyt ${isStaffTab ? 'lærer-link' : 'elev-link'} (spær gammelt)
               </button>
               <button type="button" class="btn btn-sm btn-primary" id="btn-share-done">Færdig</button>
             </div>
@@ -249,7 +284,7 @@ export async function openSpecialWeekShareModal(store, swId) {
           ? `
         <div class="modal share-projector-overlay" id="share-projector-modal">
           <div class="share-projector-card">
-            <div class="small muted" style="font-weight:800;text-transform:uppercase;letter-spacing:1.2px;">Scan med telefonens kamera</div>
+            <div class="small muted" style="font-weight:800;text-transform:uppercase;letter-spacing:1.2px;">${isStaffTab ? '🔒 Lærer-QR · Scan med telefonen' : '📱 Elev-QR · Scan med telefonen'}</div>
             <h2 style="margin:.25rem 0 .65rem;font-size:1.65rem;">${escapeHtml(cleanTitle)}</h2>
             <div class="share-projector-qr">${renderQrCodeSvg(shareUrl, { sizePx: 360, margin: 3 })}</div>
             <div style="margin-top:.75rem;font-family:monospace;font-size:.86rem;color:var(--color-text-muted);word-break:break-all;">${escapeHtml(shareUrl)}</div>
@@ -270,16 +305,38 @@ export async function openSpecialWeekShareModal(store, swId) {
       if (e.target === e.currentTarget) closeAll();
     });
 
+    host.querySelectorAll('.sw-aud-tab').forEach((tabBtn) => {
+      tabBtn.addEventListener('click', () => {
+        const nextAud = /** @type {HTMLElement} */ (tabBtn).dataset.swAud === 'staff' ? 'staff' : 'student';
+        activeTab = nextAud;
+        showProjectorQr = false;
+        renderModal();
+      });
+    });
+
+    const saveActiveShare = (patch, opts = {}) =>
+      isStaffTab
+        ? store.saveSpecialWeekStaffShareConfig(sw.id, patch, opts)
+        : store.saveSpecialWeekStudentShareConfig(sw.id, patch, opts);
+
     host.querySelector('#btn-share-toggle-enable')?.addEventListener('click', async () => {
-      await store.saveSpecialWeekStudentShareConfig(sw.id, { enabled: !cfg.enabled });
-      showToast(!cfg.enabled ? '🟢 Elev-link & QR-kode er nu aktiv!' : '⚪ Elev-deling er slået fra');
+      await saveActiveShare({ enabled: !cfg.enabled });
+      showToast(
+        !cfg.enabled
+          ? isStaffTab
+            ? '🟢 Lærer-QR & link er nu aktivt!'
+            : '🟢 Elev-QR & link er nu aktivt!'
+          : isStaffTab
+            ? '⚪ Lærer-deling er slået fra'
+            : '⚪ Elev-deling er slået fra'
+      );
       renderModal();
     });
 
     host.querySelector('#btn-share-copy')?.addEventListener('click', async () => {
       try {
         await navigator.clipboard.writeText(shareUrl);
-        showToast('📋 Elev-link kopieret til udklipsholder!');
+        showToast(isStaffTab ? '📋 Lærer-link kopieret!' : '📋 Elev-link kopieret!');
       } catch {
         const inp = /** @type {HTMLInputElement | null} */ (host.querySelector('#inp-share-url'));
         inp?.select();
@@ -288,16 +345,17 @@ export async function openSpecialWeekShareModal(store, swId) {
     });
 
     host.querySelector('#btn-share-png')?.addEventListener('click', () => {
+      const prefix = isStaffTab ? 'QR-Laerer' : 'QR-Elev';
       downloadQrSvgAsPng(
         renderQrCodeSvg(shareUrl, { sizePx: 900, margin: 3 }),
-        `QR-${cleanTitle.replace(/[^a-zA-Z0-9æøåÆØÅ_-]+/g, '-')}`
+        `${prefix}-${cleanTitle.replace(/[^a-zA-Z0-9æøåÆØÅ_-]+/g, '-')}`
       );
       showToast('⬇ Downloadede QR-kode som PNG');
     });
 
     host.querySelector('#btn-share-poster')?.addEventListener('click', () => {
       openQrPrintPoster({
-        title: cleanTitle,
+        title: isStaffTab ? `${cleanTitle} (🔒 Lærer-QR)` : cleanTitle,
         subtitle: sw.subtitle || '',
         shareUrl,
         studentMessage: cfg.studentMessage
@@ -322,7 +380,7 @@ export async function openSpecialWeekShareModal(store, swId) {
     });
 
     const savePatch = async (patch) => {
-      await store.saveSpecialWeekStudentShareConfig(sw.id, patch);
+      await saveActiveShare(patch);
       renderModal();
     };
 
@@ -346,9 +404,10 @@ export async function openSpecialWeekShareModal(store, swId) {
     });
 
     host.querySelector('#btn-share-regen')?.addEventListener('click', async () => {
-      if (!confirm('Vil du oprette en ny QR-kode og spærre det hidtidige elev-link?')) return;
-      await store.saveSpecialWeekStudentShareConfig(sw.id, { enabled: true }, { regenerateToken: true });
-      showToast('↻ Nyt elev-link og ny QR-kode oprettet');
+      const who = isStaffTab ? 'lærer-link' : 'elev-link';
+      if (!confirm(`Vil du oprette en ny QR-kode og spærre det hidtidige ${who}?`)) return;
+      await saveActiveShare({ enabled: true }, { regenerateToken: true });
+      showToast(`↻ Nyt ${who} og ny QR-kode oprettet`);
       renderModal();
     });
   };

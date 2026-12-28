@@ -9,7 +9,7 @@
  * @typedef {'idraet_b1' | 'idraet_b2' | 'kompetence' | 'inspiration' | 'dgl' | 'faelles'} SubjectGroupKey
  * @typedef {'normal' | 'temauge' | 'rejseuge' | 'special'} WeekKind
  * @typedef {'temauge' | 'rejseuge' | 'hjemmespor' | 'saerlig_dag'} SpecialWeekCategory
- * @typedef {'undervisning' | 'samvaer' | 'pause'} ScheduleBlockType
+ * @typedef {'undervisning' | 'samvaer' | 'frivillig' | 'praktisk' | 'pause'} ScheduleBlockType
  * @typedef {'ide' | 'forespurgt' | 'bekraeftet'} LessonStatus
  * @typedef {'proposal' | 'planned' | 'confirmed' | 'tentative'} CalendarEventStatus
  */
@@ -373,6 +373,7 @@
  * @typedef {Object} PublicShareDoc
  * @property {string} shareId
  * @property {'special_week' | 'course_plan' | 'short_course'} kind
+ * @property {string} [subKind]
  * @property {string} schoolName
  * @property {string} shortCode
  * @property {string} semesterTitle
@@ -405,6 +406,7 @@
  * @property {string} internalNotes
  * @property {Record<string, string>} docOverrides
  * @property {boolean} inheritSharedWeekFrame
+ * @property {string[]} [activeSharedFrameIds]
  * @property {string[]} excludedSharedWeekIds
  * @property {Array<{ url: string, label: string }>} links
  * @property {Array<any>} schedule
@@ -425,7 +427,11 @@
  * @property {Record<string, string>} yearDocs
  * @property {string} defaultApprover
  * @property {string} boardDelegationDate
- * @property {Record<string, { week: number, title: string, schedule: Array<any>, updatedAt?: string }>} sharedWeekFrames
+ * @property {Record<string, { defaultApprover?: string, boardDelegationDate?: string, docs?: Record<string, string>, docsTimestamps?: Record<string, string>, updatedAt?: string }>} [seasonDocs]
+ * @property {Array<{ id: string, weekKey: string, weekNum: number, season: string, startDate: string, endDate: string, updatedAt?: string }>} [plannedWeeks]
+ * @property {Record<string, { week?: number, title?: string, schedule?: Array<any>, frames?: Array<{ id: string, name: string, icon?: string, defaultForAll?: boolean, schedule: Array<any>, updatedAt?: string }>, updatedAt?: string }>} sharedWeekFrames
+ * @property {Array<{ id: string, name: string, initials: string, season: string, note?: string, employment?: 'timelaerer', isSeasonExternal?: boolean, archived?: boolean, updatedAt?: string }>} [externalTeachers]
+ * @property {Record<string, { enabled: boolean, shareId: string, showMeals?: boolean, message?: string, updatedAt?: string }>} [teacherWeekShares]
  * @property {ShortCourseDoc[]} courses
  * @property {Record<string, string>} [deletedIds]
  * @property {string} updatedAt

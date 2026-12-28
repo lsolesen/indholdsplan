@@ -455,6 +455,9 @@ export function canonicalizeShortCourseYearTeacherRefs(yearDoc, aliasMap) {
 
   for (const frame of Object.values(yearDoc.sharedWeekFrames || {})) {
     fixes += remapScheduleBlocksInPlace(frame?.schedule, aliasMap);
+    for (const subFr of frame?.frames || []) {
+      fixes += remapScheduleBlocksInPlace(subFr?.schedule, aliasMap);
+    }
   }
 
   for (const sc of yearDoc.courses || []) {
@@ -478,6 +481,27 @@ export function canonicalizeShortCourseYearTeacherRefs(yearDoc, aliasMap) {
       }
       fixes += remapScheduleBlocksInPlace(tr.schedule, aliasMap);
     }
+  }
+
+  if (yearDoc.teacherWeekShares && typeof yearDoc.teacherWeekShares === 'object') {
+    const nextShares = {};
+    let shareChanged = false;
+    for (const [k, v] of Object.entries(yearDoc.teacherWeekShares)) {
+      const sepIdx = k.indexOf('::');
+      if (sepIdx !== -1) {
+        const wkPart = k.slice(0, sepIdx);
+        const tidPart = k.slice(sepIdx + 2);
+        const mapped = remapToken(tidPart, aliasMap);
+        if (mapped.changed) {
+          nextShares[`${wkPart}::${mapped.next}`] = v;
+          shareChanged = true;
+          fixes += 1;
+          continue;
+        }
+      }
+      nextShares[k] = v;
+    }
+    if (shareChanged) yearDoc.teacherWeekShares = nextShares;
   }
 
   return fixes;

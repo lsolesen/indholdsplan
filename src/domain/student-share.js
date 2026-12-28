@@ -1,3 +1,4 @@
+import { VALID_BLOCK_TYPES } from './schedule-palette.js';
 /**
  * Ren domænemotor til sikker, login-fri elev-deling via QR-kode & direkte link (`src/domain/student-share.js`).
  *
@@ -21,7 +22,9 @@ import { FAGGRUPPER } from './faggrupper.js';
 import { sanitizeRichHtmlPure } from './html-whitelist.js';
 import { DAYS_5, DAYS_7 } from './schedule-palette.js';
 import {
+  buildCombinedShortCourseTeachers,
   buildCourseCommonWithSharedWeekFrame,
+  buildShortCourseTeacherWeekSchedule,
   evaluateShortCourseCompliance
 } from './short-courses-engine.js';
 import { buildCombinedAllTracksSchedule, normalizeSpecialWeekSubTracks } from './special-week-tracks.js';
@@ -166,8 +169,9 @@ export function normalizeCourseShareConfig(raw = {}) {
   };
 }
 
-function sanitizeStudentScheduleBlock(blk, cfg, teachersList) {
+function sanitizeStudentScheduleBlock(blk, cfg, teachersList, { includeStaff = false } = {}) {
   if (!blk || typeof blk !== 'object') return null;
+  if (!includeStaff && blk.staffOnly) return null;
   if (!cfg.showPauses && blk.type === 'pause') return null;
   return {
     id: String(blk.id || ''),
@@ -175,10 +179,14 @@ function sanitizeStudentScheduleBlock(blk, cfg, teachersList) {
     start: String(blk.start || '08:00'),
     end: String(blk.end || '09:30'),
     title: String(blk.title || 'Modul'),
-    type: blk.type === 'pause' ? 'pause' : blk.type === 'samvaer' ? 'samvaer' : 'undervisning',
+    type: VALID_BLOCK_TYPES.includes(blk.type) ? blk.type : 'undervisning',
     color: String(blk.color || '#2563eb'),
     textColor: String(blk.textColor || '#ffffff'),
     note: String(blk.note || '').trim(),
+    ...(includeStaff && blk.staffOnly ? { staffOnly: true } : {}),
+    ...(includeStaff && (blk.teacherNote || '').trim()
+      ? { teacherNote: String(blk.teacherNote).trim() }
+      : {}),
     content: cfg.showDescriptions ? String(blk.content || '').trim() : '',
     links: cfg.showDescriptions ? sanitizeSafeLinks(blk.links) : [],
     songs: cfg.showDescriptions ? String(blk.songs || '').trim() : '',
@@ -194,9 +202,17 @@ function sanitizeStudentScheduleBlock(blk, cfg, teachersList) {
  * @param {any} [schoolSettings]
  * @returns {import('../types.js').PublicShareDoc | null}
  */
-export function buildPublicSpecialWeekShareDoc(semester, sw, teachersList = [], schoolSettings = {}) {
+export function buildPublicSpecialWeekShareDoc(
+  semester,
+  sw,
+  teachersList = [],
+  schoolSettings = {},
+  { audience = 'student' } = {}
+) {
   if (!semester || !sw) return null;
-  const cfg = normalizeSpecialWeekShareConfig(sw.studentShare);
+  const isStaff = audience === 'staff';
+  const rawShare = isStaff ? sw.staffShare : sw.studentShare;
+  const cfg = normalizeSpecialWeekShareConfig(rawShare);
   if (!cfg.shareId) return null;
 
   const customDays = buildDateRangeColumns(sw.startDate, sw.endDate);
@@ -215,7 +231,7 @@ export function buildPublicSpecialWeekShareDoc(semester, sw, teachersList = [], 
       )
     : (sw.schedule || []).map((b) => ({ ...b }));
   const commonSchedule = rawCommon
-    .map((b) => sanitizeStudentScheduleBlock(b, cfg, teachersList))
+    .map((b) => sanitizeStudentScheduleBlock(b, cfg, teachersList, { includeStaff: isStaff }))
     .filter(Boolean);
 
   const allSubTracks = normalizeSpecialWeekSubTracks(sw.subTracks);
@@ -240,7 +256,9 @@ export function buildPublicSpecialWeekShareDoc(semester, sw, teachersList = [], 
       color: tr.color,
       leaderLabels: cfg.showTeachers ? resolveDisplayTeacherNames(tr.leaders, teachersList, 'short') : [],
       excludedCommonIds: [...tr.excludedCommonIds],
-      schedule: normTrSched.map((b) => sanitizeStudentScheduleBlock(b, cfg, teachersList)).filter(Boolean)
+      schedule: normTrSched
+        .map((b) => sanitizeStudentScheduleBlock(b, cfg, teachersList, { includeStaff: isStaff }))
+        .filter(Boolean)
     };
   });
 
@@ -252,6 +270,7 @@ export function buildPublicSpecialWeekShareDoc(semester, sw, teachersList = [], 
   return {
     shareId: cfg.shareId,
     kind: 'special_week',
+    subKind: isStaff ? 'staff' : 'student',
     schoolName: String(schoolSettings?.schoolName || 'Vejle Idrætshøjskole'),
     shortCode: String(schoolSettings?.shortCode || 'VIH'),
     semesterTitle: String(semester.title || semester.id || ''),
@@ -261,6 +280,7 @@ export function buildPublicSpecialWeekShareDoc(semester, sw, teachersList = [], 
     updatedAt: new Date().toISOString(),
     config: cfg,
     data: {
+      isStaffEdition: isStaff,
       week: Number(sw.week || 1),
       category: String(sw.category || 'temauge'),
       dateSpanLabel: formatSpecialDateTimeSpan(sw),
@@ -454,6 +474,7 @@ export function buildPublicShortCourseShareDoc(
   schoolSettings = {}
 ) {
   if (!yearDoc || !course) return null;
+  teachersList = buildCombinedShortCourseTeachers(teachersList, yearDoc);
   const shares = normalizeShortCourseSharesMap(course.shares);
   const customDays = buildDateRangeColumns(course.startDate, course.endDate) || [];
   const { mergedCommon } = buildCourseCommonWithSharedWeekFrame(course, yearDoc, customDays);
@@ -484,7 +505,9 @@ export function buildPublicShortCourseShareDoc(
   if (profileKey === 'lessons') {
     const cfg = shares.lessons;
     if (!cfg.shareId) return null;
-    const nonPause = combinedBlocks.filter((b) => b && b.type !== 'pause');
+    const nonPause = combinedBlocks.filter(
+      (b) => b && !b.staffOnly && b.type !== 'pause' && b.type !== 'praktisk'
+    );
     const colIsoMap = new Map(customDays.map((c) => [c.key, { label: c.label, isoDate: c.isoDate }]));
 
     const modules = nonPause.map((m, idx) => {
@@ -542,7 +565,9 @@ export function buildPublicShortCourseShareDoc(
     if (!cfg.shareId) return null;
     const comp = evaluateShortCourseCompliance(course, yearDoc, teachersList);
     const colIsoMap = new Map(customDays.map((c) => [c.key, { label: c.label, isoDate: c.isoDate }]));
-    const nonPause = combinedBlocks.filter((b) => b && b.type !== 'pause');
+    const nonPause = combinedBlocks.filter(
+      (b) => b && !b.staffOnly && b.type !== 'pause' && b.type !== 'praktisk'
+    );
 
     const modules = nonPause.map((m) => {
       const colMeta = colIsoMap.get(m.day) || { label: m.day, isoDate: '' };
@@ -560,7 +585,7 @@ export function buildPublicShortCourseShareDoc(
         time: `${m.start || ''}–${m.end || ''}`,
         title: dispTitle,
         scopeLabel,
-        type: m.type === 'undervisning' ? 'undervisning' : 'samvaer',
+        type: VALID_BLOCK_TYPES.includes(m.type) ? m.type : 'samvaer',
         ubakPct: m.type === 'undervisning' ? Number(m.ubakPct ?? 0) : null,
         content: String(m.content || '').trim(),
         teacherLabels: resolveDisplayTeacherNames(m.teachers, teachersList, 'short')
@@ -618,4 +643,101 @@ export function buildPublicShortCourseShareDoc(
   }
 
   return null;
+}
+
+/**
+ * Normaliserer delingskonfiguration for et personligt Lærerskema på en kortkursus-uge.
+ * @param {any} [raw]
+ */
+export function normalizeTeacherWeekShareConfig(raw = {}) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  return {
+    enabled: Boolean(src.enabled),
+    shareId: String(src.shareId || '').trim(),
+    showMeals: Boolean(src.showMeals),
+    message: String(src.message || '').trim(),
+    updatedAt: src.updatedAt || ''
+  };
+}
+
+/**
+ * Bygger et strengt saniteret, login-frit offentligt Lærerskema-dokument (`PublicShareDoc`) for én underviser i én uge.
+ * Eksponerer aldrig e-mailadresser, interne noter eller andre læreres skemaer.
+ *
+ * @param {any} yearDoc
+ * @param {string} weekKey
+ * @param {string} teacherId
+ * @param {Array<any>} [globalTeachers]
+ * @param {any} [schoolSettings]
+ */
+export function buildPublicShortCourseTeacherWeekShareDoc(
+  yearDoc,
+  weekKey,
+  teacherId,
+  globalTeachers = [],
+  schoolSettings = {}
+) {
+  if (!yearDoc || !weekKey || !teacherId) return null;
+  const rawCfg = yearDoc.teacherWeekShares?.[`${weekKey}::${teacherId}`];
+  const cfg = normalizeTeacherWeekShareConfig(rawCfg);
+  if (!cfg.shareId) return null;
+
+  const combinedTeachers = buildCombinedShortCourseTeachers(globalTeachers, yearDoc);
+  const rep = buildShortCourseTeacherWeekSchedule(yearDoc, weekKey, teacherId, globalTeachers);
+
+  const sanitizeBlk = (b) => ({
+    id: String(b.id || ''),
+    day: String(b.day || ''),
+    start: String(b.start || '08:00'),
+    end: String(b.end || '09:30'),
+    title: String(b._origTitle || b.title || 'Modul'),
+    gridTitle: String(b.title || b._origTitle || 'Modul'),
+    contextLabel: String(b.contextLabel || ''),
+    type: VALID_BLOCK_TYPES.includes(b.type) ? b.type : 'undervisning',
+    color: String(b.color || '#2563eb'),
+    textColor: String(b.textColor || '#ffffff'),
+    note: String(b.note || '').trim(),
+    staffOnly: Boolean(b.staffOnly),
+    teacherNote: String(b.teacherNote || '').trim(),
+    content: String(b.content || '').trim(),
+    links: sanitizeSafeLinks(b.links),
+    songs: String(b.songs || '').trim(),
+    hasConflict: Boolean(b._hasConflict),
+    teacherLabels: resolveDisplayTeacherNames(b.teachers, combinedTeachers, 'short')
+  });
+
+  return {
+    shareId: cfg.shareId,
+    kind: 'short_course',
+    subKind: 'teacher_week',
+    schoolName: String(schoolSettings?.schoolName || 'Vejle Idrætshøjskole'),
+    shortCode: String(schoolSettings?.shortCode || 'VIH'),
+    semesterTitle: `Korte kurser · Uge ${rep.weekNum}`,
+    title: `${rep.teacher.name} (${rep.teacher.initials})`,
+    subtitle: `Uge ${rep.weekNum} · ${rep.minStart} – ${rep.maxEnd}`,
+    icon: '👤',
+    updatedAt: new Date().toISOString(),
+    config: {
+      showMeals: cfg.showMeals,
+      message: cfg.message
+    },
+    data: {
+      weekNum: rep.weekNum,
+      minStart: rep.minStart,
+      maxEnd: rep.maxEnd,
+      teacherLabel: `${rep.teacher.name} (${rep.teacher.initials})`,
+      isSeasonExternal: Boolean(rep.teacher.isSeasonExternal),
+      totalActiveHours: rep.totalActiveHours,
+      uvHours: rep.uvHours,
+      samvaerHours: rep.samvaerHours,
+      coursesInvolved: rep.coursesInvolved,
+      dayColumns: rep.dayColumns.map((c) => ({
+        key: c.key,
+        label: c.label,
+        isoDate: c.isoDate || ''
+      })),
+      blocks: rep.blocks.map(sanitizeBlk),
+      mealBlocks: rep.mealBlocks.map(sanitizeBlk)
+    }
+  };
 }

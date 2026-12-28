@@ -481,7 +481,8 @@ export function mergeSpecialWeekGranular(remoteSw, localSw, externalDeletedIds =
     'scheduleNotes',
     'internalNotes',
     'links',
-    'studentShare'
+    'studentShare',
+    'staffShare'
   ]);
 
   if ((remoteSw.schedule?.length || 0) > 0 || (localSw.schedule?.length || 0) > 0) {
@@ -986,6 +987,91 @@ export function mergeShortCourseYearGranular(remoteYr, localYr) {
     }
   }
 
+  // Flet Sæson-baserede Standard-indholdsplaner (seasonDocs) pr. sæson og pr. tekstafsnit
+  const rSMap = remoteYr.seasonDocs || {};
+  const lSMap = localYr.seasonDocs || {};
+  const allSeasonKeys = new Set([...Object.keys(rSMap), ...Object.keys(lSMap)]);
+  if (allSeasonKeys.size > 0) {
+    const mergedSeasonDocs = {};
+    for (const sKey of allSeasonKeys) {
+      const rs = rSMap[sKey];
+      const ls = lSMap[sKey];
+      if (rs && !ls) mergedSeasonDocs[sKey] = structuredCloneSafe(rs);
+      else if (ls && !rs) mergedSeasonDocs[sKey] = structuredCloneSafe(ls);
+      else {
+        const lsNewer = (ls.updatedAt || '') >= (rs.updatedAt || '');
+        const baseS = lsNewer
+          ? { ...structuredCloneSafe(rs), ...structuredCloneSafe(ls) }
+          : { ...structuredCloneSafe(ls), ...structuredCloneSafe(rs) };
+        const rTs = rs.docsTimestamps || {};
+        const lTs = ls.docsTimestamps || {};
+        baseS.docs = { ...(rs.docs || {}) };
+        baseS.docsTimestamps = { ...rTs };
+        for (const [dk, lVal] of Object.entries(ls.docs || {})) {
+          if ((lTs[dk] || ls.updatedAt || '') >= (rTs[dk] || rs.updatedAt || '')) {
+            baseS.docs[dk] = lVal;
+            if (lTs[dk]) baseS.docsTimestamps[dk] = lTs[dk];
+          }
+        }
+        mergedSeasonDocs[sKey] = baseS;
+      }
+    }
+    out.seasonDocs = mergedSeasonDocs;
+  }
+
+  if ((remoteYr.externalTeachers?.length || 0) > 0 || (localYr.externalTeachers?.length || 0) > 0) {
+    out.externalTeachers = mergeArrayByIdWithTombstones(
+      remoteYr.externalTeachers,
+      localYr.externalTeachers,
+      deletedIds,
+      remoteYr.updatedAt,
+      localYr.updatedAt
+    );
+  }
+
+  const rTShares = remoteYr.teacherWeekShares || {};
+  const lTShares = localYr.teacherWeekShares || {};
+  const allTShareKeys = new Set([...Object.keys(rTShares), ...Object.keys(lTShares)]);
+  if (allTShareKeys.size > 0) {
+    const mergedTShares = {};
+    for (const sk of allTShareKeys) {
+      const rs = rTShares[sk];
+      const ls = lTShares[sk];
+      if (rs && !ls) mergedTShares[sk] = structuredCloneSafe(rs);
+      else if (ls && !rs) mergedTShares[sk] = structuredCloneSafe(ls);
+      else mergedTShares[sk] = structuredCloneSafe((ls.updatedAt || '') >= (rs.updatedAt || '') ? ls : rs);
+    }
+    out.teacherWeekShares = mergedTShares;
+  }
+
+  if ((remoteYr.plannedWeeks?.length || 0) > 0 || (localYr.plannedWeeks?.length || 0) > 0) {
+    out.plannedWeeks = mergeArrayByIdWithTombstones(
+      remoteYr.plannedWeeks,
+      localYr.plannedWeeks,
+      deletedIds,
+      remoteYr.updatedAt,
+      localYr.updatedAt
+    );
+  }
+
+  const toFramesArray = (wf) => {
+    if (!wf) return [];
+    if (Array.isArray(wf.frames)) return wf.frames;
+    if (Array.isArray(wf.schedule) && wf.schedule.length > 0) {
+      return [
+        {
+          id: 'default',
+          name: wf.title || 'Fælles ugeramme',
+          icon: '🏡',
+          defaultForAll: true,
+          schedule: wf.schedule,
+          updatedAt: wf.updatedAt || ''
+        }
+      ];
+    }
+    return [];
+  };
+
   const rFrames = remoteYr.sharedWeekFrames || {};
   const lFrames = localYr.sharedWeekFrames || {};
   const allFrameKeys = new Set([...Object.keys(rFrames), ...Object.keys(lFrames)]);
@@ -995,7 +1081,36 @@ export function mergeShortCourseYearGranular(remoteYr, localYr) {
     const lf = lFrames[fk];
     if (rf && !lf) mergedFrames[fk] = structuredCloneSafe(rf);
     else if (lf && !rf) mergedFrames[fk] = structuredCloneSafe(lf);
-    else {
+    else if (Array.isArray(rf?.frames) || Array.isArray(lf?.frames)) {
+      const lFrNewer = (lf.updatedAt || '') >= (rf.updatedAt || '');
+      const baseFr = lFrNewer
+        ? { ...structuredCloneSafe(rf), ...structuredCloneSafe(lf) }
+        : { ...structuredCloneSafe(lf), ...structuredCloneSafe(rf) };
+      const rArr = toFramesArray(rf);
+      const lArr = toFramesArray(lf);
+      const rById = new Map(rArr.map((x) => [x.id, x]));
+      const lById = new Map(lArr.map((x) => [x.id, x]));
+      const mergedArr = mergeArrayByIdWithTombstones(rArr, lArr, deletedIds, rf.updatedAt, lf.updatedAt).map(
+        (item) => {
+          const rItem = rById.get(item.id);
+          const lItem = lById.get(item.id);
+          if (!rItem || !lItem) return item;
+          return {
+            ...item,
+            schedule: mergeArrayByIdWithTombstones(
+              rItem.schedule,
+              lItem.schedule,
+              deletedIds,
+              rItem.updatedAt || rf.updatedAt,
+              lItem.updatedAt || lf.updatedAt
+            )
+          };
+        }
+      );
+      baseFr.frames = mergedArr;
+      delete baseFr.schedule;
+      mergedFrames[fk] = baseFr;
+    } else {
       const lFrNewer = (lf.updatedAt || '') >= (rf.updatedAt || '');
       const baseFr = lFrNewer
         ? { ...structuredCloneSafe(rf), ...structuredCloneSafe(lf) }

@@ -18,7 +18,11 @@ import {
   isLessonEffectivelyCancelled
 } from './calendar-engine.js';
 import { FAGGRUPPER } from './faggrupper.js';
-import { evaluateShortCourseCompliance, SHORT_COURSE_DOC_SECTIONS } from './short-courses-engine.js';
+import {
+  evaluateShortCourseCompliance,
+  parseShortCourseWeekNumber,
+  SHORT_COURSE_DOC_SECTIONS
+} from './short-courses-engine.js';
 import { normalizeSpecialWeekSubTracks } from './special-week-tracks.js';
 import { buildTeacherLookup, calculateCompliance, teacherTokensMatchUser } from './ubak-engine.js';
 
@@ -617,7 +621,7 @@ export function evaluateCrossPlanPulseStatus({
       const subTracks = normalizeSpecialWeekSubTracks(course.subTracks);
       const rawLeaders = [...(course.leaders || []), ...subTracks.flatMap((tr) => tr.leaders || [])];
       const assignedLeaders = resolveUniqueTeachers(rawLeaders, teacherLookup);
-      const wkNum = startIso ? getIsoWeekNumber(startIso) : null;
+      const wkNum = parseShortCourseWeekNumber(comp.weekKey, startIso, endIso);
       const wkBadge = wkNum ? `Uge ${wkNum}` : 'Kort kursus';
 
       if (isAdmin) {
