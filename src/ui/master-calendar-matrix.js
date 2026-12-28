@@ -1,11 +1,13 @@
 /**
- * Fane 1 i Semester- & Årskalenderen: 🗓️ Halvårskalender
- * - Viser valgte måneder side om side (3 mdr. for Sommer Jun–Aug, 5–6 mdr. for semester, 2×6 mdr. for helt skoleår).
- * - Spor-skifter (🔵 VIH · 🟠 VIES · 🟣 KURSUS) og filtrerbare prikker fra de andre afdelinger ligger roligt i kortets topbar.
- * - Bruger det fælles multi-toggle filtersystem (`matchesMatrixMultiFilter`) for stadier og kategorier.
- * - Klik på en enkelt dag ELLER træk hen over flere dage (drag-to-select) for lynhurtig redigering.
+ * Fane 1 i Semester- & Årskalenderen: 🗓️ Kalender (Månedsoversigt 1 / 3 / 6 mdr.)
+ * - Ren, kompakt oversigt uden link-emojis og uden Viggo-prikker (de bor i ☑️ Redaktion).
+ * - Understøtter flere kalenderpunkter på samme dato (fx både et elevpunkt og et lærerpunkt).
+ * - Spor-skifter (🔵 VIH · 🟠 VIES · 🟣 KURSUS) og filtrerbare prikker fra de andre afdelinger i topbaren.
+ * - Klik på et punkt for at redigere netop dét punkt, klik på `+` for at tilføje endnu et punkt på datoen,
+ *   eller træk hen over flere dage for flerdages-oprettelse.
  */
 
+import { getCalendarTrackItems } from '../domain/calendar-day-items.js';
 import { getIsoWeekNumber } from '../domain/calendar-engine.js';
 import { matchesMatrixMultiFilter } from '../domain/calendar-filters.js';
 import { CALENDAR_CATEGORIES, CALENDAR_TRACKS } from '../domain/calendar-meta.js';
@@ -52,25 +54,19 @@ function buildMonthsInRange(startDate, endDate) {
   return months;
 }
 
-function getViggoMiniState(trackItem, normStatus, isoDate) {
-  if (!trackItem || trackItem._cleared || !(trackItem.title || '').trim()) {
-    return null;
-  }
-  const isSynced = Boolean(trackItem.viggo?.synced);
-  if (normStatus !== 'confirmed' && !isSynced) return null;
-  if (!isSynced) return 'pending';
-  const curSig = `${isoDate}|${(trackItem.title || '').trim()}|${trackItem.time || ''}`;
-  if (trackItem.viggo?.sig && trackItem.viggo.sig !== curSig) return 'changed';
-  return 'synced';
-}
-
 function buildOverlayDotsHtml(dObj, primaryTrack, uiState) {
   const dots = [];
   const tips = [];
 
-  const vihTxt = !dObj?.vih?._cleared ? String(dObj?.vih?.title || '').trim() : '';
-  const viesTxt = !dObj?.vies?._cleared ? String(dObj?.vies?.title || '').trim() : '';
-  const kursusTxt = !dObj?.kursus?._cleared ? String(dObj?.kursus?.title || '').trim() : '';
+  const vihTxt = getCalendarTrackItems(dObj, 'vih')
+    .map((i) => i.title)
+    .join(' + ');
+  const viesTxt = getCalendarTrackItems(dObj, 'vies')
+    .map((i) => i.title)
+    .join(' + ');
+  const kursusTxt = getCalendarTrackItems(dObj, 'kursus')
+    .map((i) => i.title)
+    .join(' + ');
   const coordTxt = String(dObj?.coordNote || '').trim();
 
   if (primaryTrack !== 'vih' && uiState.showVihDots !== false && vihTxt) {
@@ -137,121 +133,105 @@ function renderMatrixOverlayTogglesHtml(primaryMatrixTrack, uiState) {
   `;
 }
 
-function renderMatrixDayRowHtml(iso, d, dow, dObj, hol, track, uiState, proposalsOnDate, semestersMap) {
-  const isWknd = dow === 0 || dow === 6;
-  const rawItem = !dObj?.[track]?._cleared ? dObj?.[track] : null;
-  const hasExplicitCalItem = Boolean(rawItem && (rawItem.title || '').trim());
-  const planConn = track === 'vih' ? resolveIsoPlanConnection(semestersMap, iso, rawItem) : null;
-
-  const effectiveItem = hasExplicitCalItem
-    ? rawItem
-    : planConn?.hasPlanLink
-      ? {
-          title: `${planConn.badgeIcon} ${planConn.label}`.trim(),
-          category: planConn.categoryId || 'rejse_tema',
-          status: 'confirmed',
-          audience: 'all',
-          _mirroredFromPlan: true
-        }
-      : null;
-
-  const normStatus = effectiveItem
-    ? normalizeCalendarStatus(effectiveItem.status, effectiveItem.title)
-    : 'confirmed';
-  const showItem = matchesMatrixMultiFilter({
-    dObj,
-    hol,
-    track,
-    effectiveItem,
-    normStatus,
-    planConn,
-    filterState: uiState.filters,
-    searchQuery: uiState.searchQuery
-  });
-  const shownTitle = showItem ? effectiveItem.title : '';
+function renderSingleMatrixPillHtml(effItem, normStatus, track) {
   const cat =
-    track === 'vih' && showItem
-      ? CALENDAR_CATEGORIES[effectiveItem.category] || CALENDAR_CATEGORIES.faellesskab
-      : null;
-  const stMeta = CALENDAR_STATUS_META[normStatus];
-  const vState =
-    track !== 'kursus' && showItem && hasExplicitCalItem ? getViggoMiniState(rawItem, normStatus, iso) : null;
-  const overlays = buildOverlayDotsHtml(dObj, track, uiState);
-
-  const statusPillStyle = shownTitle
-    ? normStatus === 'confirmed' && cat
-      ? `background:${cat.bg};color:${cat.fg};`
-      : normStatus === 'planned' && cat
-        ? `background:${cat.bg};color:${cat.fg};border-left:3px solid ${cat.color};`
-        : ''
+    track === 'vih' ? CALENDAR_CATEGORIES[effItem.category] || CALENDAR_CATEGORIES.faellesskab : null;
+  const pillStyle = normStatus !== 'proposal' && cat ? `background:${cat.bg};color:${cat.fg};` : '';
+  const statusPrefix = !effItem._mirroredFromPlan && normStatus === 'proposal' ? '💡 ' : '';
+  const itemAttrs = !effItem._mirroredFromPlan
+    ? `data-matrix-item-id="${escapeHtml(effItem.id || '')}" data-matrix-item-title="${escapeHtml(effItem.title)}"`
     : '';
 
-  const statusPrefix =
-    shownTitle && !effectiveItem?._mirroredFromPlan
-      ? normStatus === 'proposal'
-        ? '💡 '
-        : normStatus === 'planned'
-          ? '📅 '
-          : ''
-      : '';
+  return `<span class="mm-txt is-st-${normStatus} ${effItem._mirroredFromPlan ? 'is-mirrored-plan' : ''}" ${itemAttrs} style="${pillStyle}">${statusPrefix}${escapeHtml(effItem.title)}</span>`;
+}
 
+function renderMatrixDayRowHtml(iso, d, dow, dObj, hol, track, uiState, proposalsOnDate, semestersMap) {
+  const isWknd = dow === 0 || dow === 6;
+  const rawItems = getCalendarTrackItems(dObj, track);
+  const planConn = track === 'vih' ? resolveIsoPlanConnection(semestersMap, iso, rawItems[0] || null) : null;
+
+  const candidateItems =
+    rawItems.length > 0
+      ? rawItems
+      : planConn?.hasPlanLink
+        ? [
+            {
+              title: `${planConn.badgeIcon} ${planConn.label}`.trim(),
+              category: planConn.categoryId || 'rejse_tema',
+              status: 'confirmed',
+              audience: 'all',
+              _mirroredFromPlan: true
+            }
+          ]
+        : [];
+
+  const visibleEntries = [];
+  for (const effItem of candidateItems) {
+    const normStatus = normalizeCalendarStatus(effItem.status, effItem.title);
+    const passes = matchesMatrixMultiFilter({
+      dObj,
+      hol,
+      track,
+      effectiveItem: effItem,
+      normStatus,
+      planConn,
+      filterState: uiState.filters,
+      searchQuery: uiState.searchQuery
+    });
+    if (passes) {
+      visibleEntries.push({ effItem, normStatus });
+    }
+  }
+
+  const overlays = buildOverlayDotsHtml(dObj, track, uiState);
+  const hasVisible = visibleEntries.length > 0;
+  const primaryStatus = hasVisible ? visibleEntries[0].normStatus : 'confirmed';
   const showDraftProposalHint =
-    !shownTitle && proposalsOnDate.length > 0 && uiState.filters?.enabledStages?.includes('proposal');
+    !hasVisible && proposalsOnDate.length > 0 && uiState.filters?.enabledStages?.includes('proposal');
 
   const tipParts = [];
-  if (shownTitle) {
+  for (const { effItem, normStatus } of visibleEntries) {
+    const stMeta = CALENDAR_STATUS_META[normStatus];
+    const audSuffix = effItem.audience === 'staff' ? ' [Kun lærere]' : '';
+    const timeSuffix = effItem.time ? ` (${effItem.time})` : '';
     tipParts.push(
-      effectiveItem?._mirroredFromPlan
-        ? `🔗 Fra Indholdsplanen: ${shownTitle}`
-        : `${stMeta.label}: ${shownTitle}${rawItem?.time ? ` (${rawItem.time})` : ''}`
+      effItem._mirroredFromPlan
+        ? `Fra indholdsplanen: ${effItem.title}`
+        : `${stMeta.label}: ${effItem.title}${timeSuffix}${audSuffix}`
     );
   }
-  if (planConn?.hasPlanLink && hasExplicitCalItem) {
-    tipParts.push(`🔗 Koblet i Indholdsplanen: ${planConn.badgeIcon} ${planConn.label}`);
-  } else if (planConn?.needsPlanLinkHint) {
-    tipParts.push('🔸 Mangler skemakobling (klik for at koble til særforløb, dagstype eller tidsbrik)');
-  }
   if (hol) tipParts.push(`🎉 ${hol}`);
-  if (proposalsOnDate.length > 0)
+  if (proposalsOnDate.length > 0) {
     tipParts.push(`💡 I forslagsbakken: ${proposalsOnDate.map((p) => p.title).join(', ')}`);
+  }
   if (overlays.tooltipExtra) tipParts.push(overlays.tooltipExtra);
 
-  const planBadgeHtml =
-    track === 'vih' && showItem
-      ? planConn?.hasPlanLink
-        ? `<span class="mm-plan-badge is-linked" title="${escapeHtml(`Koblet i Indholdsplanen: ${planConn.badgeIcon} ${planConn.label}`)}">🔗</span>`
-        : planConn?.needsPlanLinkHint
-          ? '<span class="mm-plan-badge is-unlinked" title="Står i kalenderen, men påvirker endnu ikke ugeskema/fag — klik for at koble">🔸</span>'
-          : ''
-      : '';
+  const centerHtml = hasVisible
+    ? visibleEntries.length === 1
+      ? renderSingleMatrixPillHtml(visibleEntries[0].effItem, visibleEntries[0].normStatus, track)
+      : `<div class="mm-events-stack">${visibleEntries.map((ve) => renderSingleMatrixPillHtml(ve.effItem, ve.normStatus, track)).join('')}</div>`
+    : showDraftProposalHint
+      ? `<span class="mm-txt"><span class="mm-prop-hint">💡 ${escapeHtml(proposalsOnDate[0].title)}</span></span>`
+      : hol
+        ? `<span class="mm-txt"><em class="mm-hol">🎉 ${escapeHtml(hol)}</em></span>`
+        : '<span class="mm-txt"><span class="mm-add-plus" aria-hidden="true">+</span></span>';
 
   return `
-    <div class="mm-day-row ${isWknd ? 'is-wknd' : ''} ${dow === 1 ? 'is-mon' : ''} ${hol ? 'is-hol' : ''} ${shownTitle ? `has-event is-st-${normStatus}` : 'is-empty-day'}"
+    <div class="mm-day-row ${isWknd ? 'is-wknd' : ''} ${dow === 1 ? 'is-mon' : ''} ${hol ? 'is-hol' : ''} ${hasVisible ? `has-event is-st-${primaryStatus}` : 'is-empty-day'} ${visibleEntries.length > 1 ? 'has-multi-events' : ''}"
          data-matrix-iso="${iso}"
          title="${escapeHtml(tipParts.join(' · ') || 'Klik eller træk over flere dage for at tilføje')}">
       <span class="mm-wd">${WD_SHORT[dow]}</span>
       <span class="mm-num">${d}</span>
-      <span class="mm-txt ${shownTitle ? `is-st-${normStatus}` : ''} ${effectiveItem?._mirroredFromPlan ? 'is-mirrored-plan' : ''}" style="${statusPillStyle}">
-        ${
-          shownTitle
-            ? `${statusPrefix}${escapeHtml(shownTitle)}`
-            : showDraftProposalHint
-              ? `<span class="mm-prop-hint">💡 ${escapeHtml(proposalsOnDate[0].title)}</span>`
-              : hol
-                ? `<em class="mm-hol">🎉 ${escapeHtml(hol)}</em>`
-                : '<span class="mm-add-plus" aria-hidden="true">+</span>'
-        }
-      </span>
-      ${planBadgeHtml}
+      ${centerHtml}
+      ${hasVisible ? `<button type="button" class="mm-add-extra-btn" data-matrix-add-iso="${iso}" title="Tilføj endnu et kalenderpunkt på denne dato">+</button>` : ''}
       ${overlays.html}
       ${dow === 1 ? `<span class="mm-wk">U${getIsoWeekNumber(iso)}</span>` : ''}
-      ${vState ? `<span class="mm-vdot is-${vState}" title="${vState === 'synced' ? '✓ Lagt i Viggo' : vState === 'changed' ? '⚠ Ændret efter Viggo' : '○ Mangler i Viggo'}"></span>` : ''}
     </div>
   `;
 }
 
 /**
- * Renderer Semester-Halvårskalenderen (eller 12-måneders skoleårsoversigt i 2×6 gitter).
+ * Renderer Kalenderens månedsoversigt (1, 3 eller 6 måneder side om side).
  */
 export function renderSeasonMatrixHtml(cal, holidayMap, uiState, semestersMap = {}) {
   /** @type {'vih' | 'vies' | 'kursus'} */
@@ -291,13 +271,13 @@ export function renderSeasonMatrixHtml(cal, holidayMap, uiState, semestersMap = 
               )
               .join('')}
           </div>
-          <span class="small muted">Klik på en dag — eller <strong>træk hen over flere dage</strong> — for at tilføje eller redigere.</span>
+          <span class="small muted">Klik på en dag (eller <strong>+</strong> for flere punkter samme dag) — eller træk over flere dage.</span>
         </div>
 
         ${renderMatrixOverlayTogglesHtml(track, uiState)}
       </div>
 
-      <div class="mcal-matrix-grid" style="grid-template-columns: repeat(${colCount}, minmax(198px, 1fr));">
+      <div class="mcal-matrix-grid" style="grid-template-columns: repeat(${colCount}, minmax(182px, 1fr));">
         ${months
           .map(({ year, month }) => {
             const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
@@ -331,17 +311,33 @@ export function renderSeasonMatrixHtml(cal, holidayMap, uiState, semestersMap = 
 }
 
 /**
- * Binder klik og klik-og-træk datovalg i Halvårskalenderen.
+ * Binder klik, `+`-ekstrapunkt og klik-og-træk datovalg i Kalenderen.
  * @param {HTMLElement} container
- * @param {(startIso: string, endIso: string, wasRangeDrag: boolean) => void} onSelectDateSpan
+ * @param {(startIso: string, endIso: string, wasRangeDrag: boolean, meta?: { itemId?: string, itemTitle?: string, createNew?: boolean }) => void} onSelectDateSpan
  */
 export function bindSeasonMatrixInteractions(container, onSelectDateSpan) {
   const rows = [...container.querySelectorAll('[data-matrix-iso]')];
   if (rows.length === 0) return;
 
+  container.querySelectorAll('[data-matrix-add-iso]').forEach((btn) => {
+    btn.addEventListener('mousedown', (e) => {
+      e.stopPropagation();
+    });
+    btn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const iso = /** @type {HTMLElement} */ (btn).dataset.matrixAddIso || '';
+      if (iso) {
+        onSelectDateSpan(iso, iso, false, { createNew: true });
+      }
+    });
+  });
+
   let dragAnchorIso = null;
   let dragCurrentIso = null;
   let didDragMove = false;
+  let clickedItemId = '';
+  let clickedItemTitle = '';
 
   const updateDragHighlight = () => {
     if (!dragAnchorIso || !dragCurrentIso) return;
@@ -358,21 +354,35 @@ export function bindSeasonMatrixInteractions(container, onSelectDateSpan) {
     const a = dragAnchorIso;
     const b = dragCurrentIso || dragAnchorIso;
     const wasRange = didDragMove && a !== b;
+    const targetId = wasRange ? '' : clickedItemId;
+    const targetTitle = wasRange ? '' : clickedItemTitle;
     dragAnchorIso = null;
     dragCurrentIso = null;
     didDragMove = false;
+    clickedItemId = '';
+    clickedItemTitle = '';
     for (const r of rows) r.classList.remove('is-drag-selecting');
 
     const startIso = a <= b ? a : b;
     const endIso = a <= b ? b : a;
-    onSelectDateSpan(startIso, endIso, wasRange);
+    onSelectDateSpan(startIso, endIso, wasRange, {
+      itemId: targetId,
+      itemTitle: targetTitle,
+      createNew: false
+    });
   };
 
   for (const el of rows) {
     const row = /** @type {HTMLElement} */ (el);
     row.addEventListener('mousedown', (e) => {
       if (e.button !== 0) return;
+      if (/** @type {HTMLElement} */ (e.target).closest('[data-matrix-add-iso]')) return;
       e.preventDefault();
+      const pillEl = /** @type {HTMLElement | null} */ (
+        /** @type {HTMLElement} */ (e.target).closest('[data-matrix-item-title]')
+      );
+      clickedItemId = pillEl?.dataset.matrixItemId || '';
+      clickedItemTitle = pillEl?.dataset.matrixItemTitle || '';
       dragAnchorIso = row.dataset.matrixIso || null;
       dragCurrentIso = dragAnchorIso;
       didDragMove = false;

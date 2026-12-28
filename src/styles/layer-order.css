@@ -1,0 +1,2 @@
+/* Fast kaskaderækkefølge for hele applikationen */
+@layer tokens, base, views, states;

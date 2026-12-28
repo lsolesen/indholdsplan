@@ -1,3 +1,4 @@
+import { getCalendarTrackItems } from './calendar-day-items.js';
 /**
  * Ren domænelogik til Semester- & Årskalenderens periode-presets og multi-toggle filtre (src/domain/).
  *
@@ -172,9 +173,9 @@ export function matchesMatrixMultiFilter({
   const fs = filterState || createAllOnCalendarFilterState();
 
   if (fs.onlyOverlaps) {
-    const c1 = Boolean(hasItem || (!dObj?.vih?._cleared && String(dObj?.vih?.title || '').trim()));
-    const c2 = Boolean(!dObj?.vies?._cleared && String(dObj?.vies?.title || '').trim());
-    const c3 = Boolean(!dObj?.kursus?._cleared && String(dObj?.kursus?.title || '').trim());
+    const c1 = Boolean(hasItem || getCalendarTrackItems(dObj, 'vih').length > 0);
+    const c2 = getCalendarTrackItems(dObj, 'vies').length > 0;
+    const c3 = getCalendarTrackItems(dObj, 'kursus').length > 0;
     const coord = Boolean(String(dObj?.coordNote || '').trim());
     if ((c1 ? 1 : 0) + (c2 ? 1 : 0) + (c3 ? 1 : 0) < 2 && !coord) return false;
   }
@@ -238,24 +239,19 @@ export function matchesSheetsMultiFilter({
   searchQuery = ''
 }) {
   const fs = filterState || createAllOnCalendarFilterState();
-  const vih = !dObj?.vih?._cleared && dObj?.vih?.title ? dObj.vih : null;
-  const vies = !dObj?.vies?._cleared && dObj?.vies?.title ? dObj.vies : null;
-  const kursus = !dObj?.kursus?._cleared && dObj?.kursus?.title ? dObj.kursus : null;
+  const vihItems = getCalendarTrackItems(dObj, 'vih');
+  const viesItems = getCalendarTrackItems(dObj, 'vies');
+  const kursusItems = getCalendarTrackItems(dObj, 'kursus');
   const coord = String(dObj?.coordNote || '').trim();
   const hasPropOnDate = (proposals || []).some((p) => p.suggestedDate === iso);
-
-  const vihStatus = vih
-    ? normalizeCalendarStatus(vih.status, vih.title)
-    : planConn?.hasPlanLink
-      ? 'confirmed'
-      : null;
-  const viesStatus = vies ? normalizeCalendarStatus(vies.status, vies.title) : null;
-  const effVihCat = vih?.category || (planConn?.hasPlanLink ? planConn.categoryId : '');
 
   if (fs.onlyViggoPending && !viggoPendingOnDate) return false;
   if (fs.onlyUnlinked && !planConn?.needsPlanLinkHint) return false;
   if (fs.onlyOverlaps) {
-    const activeCnt = (vih || planConn?.hasPlanLink ? 1 : 0) + (vies ? 1 : 0) + (kursus ? 1 : 0);
+    const activeCnt =
+      (vihItems.length > 0 || planConn?.hasPlanLink ? 1 : 0) +
+      (viesItems.length > 0 ? 1 : 0) +
+      (kursusItems.length > 0 ? 1 : 0);
     if (activeCnt < 2 && !coord) return false;
   }
 
@@ -263,23 +259,34 @@ export function matchesSheetsMultiFilter({
   const allCatsOn = ALL_CATEGORY_IDS.every((id) => fs.enabledCategories.includes(id));
 
   if (!allStagesOn) {
-    const stageMatch =
-      (vihStatus && fs.enabledStages.includes(vihStatus)) ||
-      (viesStatus && fs.enabledStages.includes(viesStatus)) ||
-      (hasPropOnDate && fs.enabledStages.includes('proposal'));
+    const vihStageOk =
+      vihItems.some((it) => fs.enabledStages.includes(normalizeCalendarStatus(it.status, it.title))) ||
+      (vihItems.length === 0 && planConn?.hasPlanLink && fs.enabledStages.includes('confirmed'));
+    const viesStageOk = viesItems.some((it) =>
+      fs.enabledStages.includes(normalizeCalendarStatus(it.status, it.title))
+    );
+    const stageMatch = vihStageOk || viesStageOk || (hasPropOnDate && fs.enabledStages.includes('proposal'));
     if (!stageMatch) return false;
   }
 
   if (!allCatsOn) {
-    if (
-      !effVihCat ||
-      !(Array.isArray(fs?.enabledCategories) ? fs.enabledCategories : ALL_CATEGORY_IDS).includes(effVihCat)
-    )
-      return false;
+    const enabledCats = Array.isArray(fs?.enabledCategories) ? fs.enabledCategories : ALL_CATEGORY_IDS;
+    const catOk =
+      vihItems.some((it) => enabledCats.includes(it.category || 'faellesskab')) ||
+      (vihItems.length === 0 && planConn?.hasPlanLink && enabledCats.includes(planConn.categoryId));
+    if (!catOk) return false;
   }
 
   if (fs.onlyActiveDays) {
-    if (!vih && !planConn?.hasPlanLink && !vies && !kursus && !coord && !hol && !hasPropOnDate) {
+    if (
+      vihItems.length === 0 &&
+      !planConn?.hasPlanLink &&
+      viesItems.length === 0 &&
+      kursusItems.length === 0 &&
+      !coord &&
+      !hol &&
+      !hasPropOnDate
+    ) {
       return false;
     }
   }
@@ -288,8 +295,11 @@ export function matchesSheetsMultiFilter({
     .trim()
     .toLowerCase();
   if (q) {
+    const vihText = vihItems.map((it) => `${it.title || ''} ${it.notes || ''}`).join(' ');
+    const viesText = viesItems.map((it) => it.title || '').join(' ');
+    const kursusText = kursusItems.map((it) => it.title || '').join(' ');
     const hay =
-      `${iso} ${hol} ${vih?.title || ''} ${vih?.notes || ''} ${planConn?.label || ''} ${vies?.title || ''} ${kursus?.title || ''} ${coord}`.toLowerCase();
+      `${iso} ${hol} ${vihText} ${planConn?.label || ''} ${viesText} ${kursusText} ${coord}`.toLowerCase();
     if (!hay.includes(q)) return false;
   }
 
@@ -344,9 +354,20 @@ export function buildCompactSemesterPairPresets(activeSemester) {
     };
   };
 
-  const current = makeEntry(season, year);
-  const next = season === 'E' ? makeEntry('F', year + 1) : makeEntry('E', year);
-  return [current, next];
+  /** @type {any[]} */
+  const out = [];
+  let curS = season;
+  let curY = year;
+  for (let i = 0; i < 4; i++) {
+    out.push(makeEntry(curS, curY));
+    if (curS === 'E') {
+      curS = 'F';
+      curY += 1;
+    } else {
+      curS = 'E';
+    }
+  }
+  return out;
 }
 
 /**
@@ -398,7 +419,7 @@ export function detectActiveCalendarMonthSpan(startDate, endDate) {
   if (eParts[2] !== lastDayOfEndMonth) return null;
 
   const diffMonths = (eParts[0] - sParts[0]) * 12 + (eParts[1] - sParts[1]) + 1;
-  if (diffMonths === 1 || diffMonths === 3 || diffMonths === 6 || diffMonths === 12) {
+  if (diffMonths === 1 || diffMonths === 3 || diffMonths === 6) {
     return diffMonths;
   }
   return null;

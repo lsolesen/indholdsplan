@@ -1,0 +1,2452 @@
+@layer views {
+  /* === VISUEL SKEMAEDITOR (Drag & Drop + Resize + VIH-farver) === */
+  .vsched-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 0.85rem;
+  }
+
+  .vsched-topbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+    padding-bottom: 0.65rem;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .vsched-stats {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    flex-wrap: wrap;
+  }
+
+  .vstat {
+    background: var(--color-surface-100);
+    padding: 0.25rem 0.65rem;
+    border-radius: 999px;
+    font-size: 0.82rem;
+  }
+
+  .vstat.ok {
+    background: var(--ok-bg);
+    color: var(--ok-text);
+  }
+
+  .vsched-main {
+    display: grid;
+    grid-template-columns: 185px 1fr;
+    gap: 1rem;
+    align-items: start;
+  }
+
+  @media (max-width: 860px) {
+    .vsched-main {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  .vsched-palette {
+    background: var(--color-surface-50);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 0.65rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+  }
+
+  .vsched-palette-title {
+    font-size: 0.74rem;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: var(--muted);
+    margin-bottom: 0.15rem;
+  }
+
+  .palette-chip {
+    padding: 0.42rem 0.6rem;
+    border-radius: 7px;
+    font-size: 0.82rem;
+    font-weight: 700;
+    cursor: grab;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+    user-select: none;
+  }
+
+  .palette-chip:active {
+    cursor: grabbing;
+    opacity: 0.85;
+  }
+
+  .vsched-grid-scroll {
+    overflow-x: auto;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--color-surface-0);
+  }
+
+  .vsched-grid-head {
+    display: grid;
+    background: var(--color-surface-50);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .vsched-corner {
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: var(--muted);
+    text-align: center;
+    padding: 0.55rem 0;
+  }
+
+  .vsched-col-head {
+    text-align: center;
+    font-weight: 700;
+    font-size: 0.84rem;
+    padding: 0.55rem 0.35rem;
+    border-left: 1px solid var(--border);
+  }
+
+  .vsched-grid-body {
+    display: grid;
+    position: relative;
+  }
+
+  .vsched-hours-col {
+    background: var(--color-surface-50);
+  }
+
+  .vsched-hour-label {
+    font-size: 0.72rem;
+    color: var(--muted);
+    text-align: right;
+    padding: 3px 7px 0 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .vsched-drop-col {
+    position: relative;
+    border-left: 1px solid var(--border);
+    cursor: crosshair;
+  }
+
+  .vsched-drop-col.drag-over {
+    background: var(--color-brand-50);
+  }
+
+  .vsched-grid-line {
+    border-bottom: 1px dashed var(--color-border-subtle);
+    pointer-events: none;
+  }
+
+  .vsched-block {
+    position: absolute;
+    left: 4px;
+    right: 4px;
+    border-radius: 7px;
+    padding: 4px 7px 8px;
+    overflow: hidden;
+    cursor: grab;
+    box-shadow: 0 2px 5px rgba(15, 23, 42, 0.12);
+    transition: box-shadow 0.12s ease;
+    user-select: none;
+  }
+
+  .vsched-block:hover {
+    box-shadow: 0 4px 12px rgba(15, 23, 42, 0.22);
+    z-index: 5;
+  }
+
+  .vsched-block.is-pause {
+    opacity: 0.88;
+    border: 1px solid var(--color-border-strong);
+    box-shadow: none;
+  }
+
+  .vb-head {
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.69rem;
+    font-weight: 700;
+    opacity: 0.9;
+  }
+
+  .vb-ubak {
+    background: rgba(0, 0, 0, 0.18);
+    padding: 0 4px;
+    border-radius: 4px;
+  }
+
+  .vb-title {
+    font-size: 0.82rem;
+    font-weight: 700;
+    line-height: 1.18;
+    margin-top: 1px;
+  }
+
+  .vb-note {
+    font-size: 0.72rem;
+    opacity: 0.9;
+    margin-top: 2px;
+    line-height: 1.15;
+  }
+
+  .vb-resize {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 8px;
+    cursor: ns-resize;
+    background: linear-gradient(transparent, rgba(0, 0, 0, 0.15));
+  }
+
+  /* Statisk grafisk ugeskema til Samlet PDF */
+  .vsched-static {
+    border: 1px solid var(--color-border-strong);
+    border-radius: 8px;
+    overflow: hidden;
+    margin: 0.75rem 0;
+  }
+
+  .vsched-static-head {
+    display: grid;
+    background: var(--color-surface-100);
+    border-bottom: 1px solid var(--color-border-strong);
+  }
+
+  .vsched-day-title {
+    text-align: center;
+    font-weight: 700;
+    font-size: 11px;
+    padding: 5px;
+    border-left: 1px solid var(--color-border-subtle);
+  }
+
+  .vsched-static-body {
+    display: grid;
+    position: relative;
+  }
+
+  .vsched-time-col {
+    background: var(--color-surface-50);
+  }
+
+  .vsched-time-slot {
+    font-size: 9px;
+    color: var(--color-text-subtle);
+    text-align: right;
+    padding: 2px 5px 0 0;
+    border-bottom: 1px solid var(--color-border-subtle);
+  }
+
+  .vsched-day-col {
+    position: relative;
+    border-left: 1px solid var(--color-border-subtle);
+  }
+
+  .vsched-hour-line {
+    border-bottom: 1px dashed var(--color-border-subtle);
+  }
+
+  .vsched-block-static {
+    position: absolute;
+    left: 2px;
+    right: 2px;
+    border-radius: 4px;
+    padding: 2px 5px;
+    overflow: hidden;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .vstat.warn {
+    background: var(--warn-bg);
+    color: var(--warn-text);
+  }
+
+  /* Stabil drag & drop: slå pointer-events fra på blokke under drag + live ghost */
+  body.is-dragging-vsched .vsched-block {
+    pointer-events: none;
+    opacity: 0.75;
+  }
+
+  .drop-ghost {
+    position: absolute;
+    left: 4px;
+    right: 4px;
+    border: 2px dashed var(--color-brand-600);
+    background: rgba(37, 99, 235, 0.14);
+    border-radius: 7px;
+    pointer-events: none;
+    z-index: 10;
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: var(--color-brand-700);
+    padding: 2px 6px;
+  }
+
+  .drop-ghost.hidden {
+    display: none;
+  }
+
+  .swatch-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+    margin-top: 0.25rem;
+  }
+
+  .color-swatch-btn {
+    width: 29px;
+    height: 29px;
+    border-radius: 7px;
+    border: 2px solid rgba(15, 23, 42, 0.12);
+    cursor: pointer;
+    display: grid;
+    place-items: center;
+    font-size: 0.82rem;
+    font-weight: 900;
+    padding: 0;
+    transition:
+      transform 0.1s ease,
+      box-shadow 0.1s ease;
+  }
+
+  .color-swatch-btn:hover {
+    transform: scale(1.1);
+  }
+
+  .color-swatch-btn.is-active {
+    border-color: var(--color-text-primary);
+    box-shadow:
+      0 0 0 2px #fff,
+      0 0 0 4px #1d4ed8;
+    transform: scale(1.06);
+  }
+
+  /* === v17: Side-om-side Overskrevne Normal-moduler, Parallelle Spor-faner & "Hvad sker der i huset?" === */
+  .vcol-dayline {
+    display: flex;
+    align-items: baseline;
+    justify-content: center;
+    gap: 5px;
+  }
+
+  .vcol-date {
+    font-size: 0.74rem;
+    font-weight: 700;
+    color: var(--primary);
+  }
+
+  .vcol-holiday-tag {
+    font-size: 0.68rem;
+    font-weight: 800;
+    color: var(--color-bad-text);
+    background: #fee2e2;
+    border-radius: 999px;
+    padding: 0 6px;
+    margin: 1px auto 2px;
+    max-width: 95%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* Overskrevne normal-moduler (synlige til højre når en forstyrrelse lægges ind) */
+  .vsched-block.is-overwritten-base {
+    background: repeating-linear-gradient(
+      -45deg,
+      var(--color-surface-100),
+      var(--color-surface-100) 6px,
+      var(--color-border-subtle) 6px,
+      var(--color-border-subtle) 12px
+    );
+    color: var(--color-text-subtle);
+    border: 1px dashed var(--color-text-faint);
+    box-shadow: none;
+    cursor: default;
+    opacity: 0.88;
+    padding: 2px 5px;
+  }
+
+  .vsched-block.is-overwritten-base .vb-title {
+    text-decoration: line-through;
+    font-size: 0.74rem;
+    color: var(--color-text-subtle);
+  }
+
+  .vsched-block.is-overwritten-base .vb-head {
+    font-size: 0.65rem;
+    color: var(--color-text-subtle);
+  }
+
+  .vb-overwrites-tag {
+    font-size: 0.69rem;
+    font-weight: 700;
+    background: rgba(0, 0, 0, 0.22);
+    border-radius: 4px;
+    padding: 1px 5px;
+    margin-top: 2px;
+    line-height: 1.2;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .overwrites-info-box {
+    background: var(--color-warn-bg);
+    border: 1px solid var(--color-warn-border);
+    color: var(--color-warn-text);
+    border-radius: 8px;
+    padding: 0.55rem 0.75rem;
+    font-size: 0.82rem;
+    margin-bottom: 0.8rem;
+  }
+
+  .vb-linked-topic {
+    font-size: 0.72rem;
+    font-weight: 700;
+    background: rgba(15, 23, 42, 0.2);
+    border-radius: 4px;
+    padding: 1px 5px;
+    margin-top: 2px;
+    line-height: 1.2;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .vb-linked-topic.is-unplanned {
+    opacity: 0.82;
+    font-weight: 600;
+    font-style: italic;
+  }
+
+  /* Koblet Indholdsplan & Parallelle Hold ("Hvad sker der i huset?") i modal */
+  .linked-lesson-panel {
+    padding: 0.75rem 0.85rem;
+    background: var(--color-surface-50);
+    border: 1px solid var(--color-brand-200);
+    border-left: 4px solid var(--color-brand-600);
+    border-radius: 9px;
+  }
+
+  .llp-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+    margin-bottom: 0.4rem;
+  }
+
+  .llp-parallel-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.38rem;
+    overflow-y: auto;
+  }
+
+  .llp-parallel-edit-row {
+    display: grid;
+    grid-template-columns: 175px 1fr auto;
+    align-items: center;
+    gap: 0.45rem;
+    background: var(--color-surface-0);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 0.32rem 0.55rem;
+    font-size: 0.82rem;
+  }
+
+  @media (max-width: 600px) {
+    .llp-parallel-edit-row {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  .llp-pe-meta {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+
+  /* House Pulse Uge-modal ("Hvad sker der i huset?") */
+  .hp-days-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+  }
+
+  .hp-day-box {
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 0.65rem 0.85rem;
+    background: #fafbfc;
+  }
+
+  .hp-day-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 0.4rem;
+    padding-bottom: 0.3rem;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .hp-mods {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+  }
+
+  .hp-mod-row {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+    font-size: 0.84rem;
+  }
+
+  .hp-mod-row.is-parallel {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.25rem;
+    background: var(--color-surface-0);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 0.4rem 0.6rem;
+  }
+
+  .hp-time {
+    font-size: 0.76rem;
+    font-weight: 700;
+    color: var(--muted);
+    min-width: 82px;
+  }
+
+  .hp-hold-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 3px;
+  }
+
+  /* === v18: 1 linje pr. emne i "Hvad sker der i huset?", Horisontalt Rejse/Temauge-overblik & Fuld skemabredde === */
+  .vsched-palette {
+    width: 170px;
+    flex-shrink: 0;
+  }
+
+  /* Hvad sker der i huset — hvert hold/emne på sin egen linje */
+  .hp-parallel-head {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    margin-bottom: 0.35rem;
+  }
+
+  .hp-hold-lines {
+    display: flex;
+    flex-direction: column;
+    gap: 0.28rem;
+    width: 100%;
+    padding-left: 0.35rem;
+  }
+
+  .hp-hold-line {
+    display: grid;
+    grid-template-columns: minmax(185px, 240px) 1fr auto;
+    align-items: center;
+    gap: 0.65rem;
+    padding: 0.3rem 0.55rem;
+    background: var(--color-surface-50);
+    border: 1px solid var(--color-border-subtle);
+    border-radius: 6px;
+    font-size: 0.83rem;
+  }
+
+  @media (max-width: 720px) {
+    .hp-hold-line {
+      grid-template-columns: 1fr;
+      gap: 0.2rem;
+    }
+  }
+
+  .hp-hold-name {
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .hp-hold-topic {
+    min-width: 0;
+    color: var(--text);
+    font-weight: 500;
+  }
+
+  .hp-hold-topic.is-empty {
+    color: var(--color-text-faint);
+    font-style: italic;
+  }
+
+  /* Kolonne-toppe for Fridag, Helligdag & Særlig dag i Ugeskemaet */
+  .vsched-col-head.is-specday-col {
+    background: var(--color-warn-bg);
+  }
+
+  .vcol-off-toggle {
+    margin-left: auto;
+    border: 1px solid var(--color-border-strong);
+    background: var(--color-surface-0);
+    color: var(--color-text-subtle);
+    font-size: 0.67rem;
+    font-weight: 700;
+    padding: 1px 6px;
+    border-radius: 999px;
+    cursor: pointer;
+    opacity: 0.72;
+    transition:
+      opacity 0.12s ease,
+      background 0.12s ease;
+  }
+
+  .vsched-col-head:hover .vcol-off-toggle,
+  .vcol-off-toggle.is-on {
+    opacity: 1;
+  }
+
+  .vcol-off-toggle:hover {
+    background: var(--color-warn-bg);
+    border-color: var(--color-warn-accent);
+    color: var(--color-warn-text);
+  }
+
+  .vcol-holiday-tag {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+
+  .vcol-hol-override {
+    border: none;
+    background: rgba(255, 255, 255, 0.75);
+    color: inherit;
+    font-size: 0.64rem;
+    font-weight: 800;
+    padding: 1px 5px;
+    border-radius: 4px;
+    cursor: pointer;
+    text-decoration: underline;
+  }
+
+  .vcol-offday-tag {
+    font-size: 0.7rem;
+    font-weight: 700;
+    color: var(--color-warn-text);
+    background: var(--color-warn-bg-strong);
+    border-radius: 4px;
+    padding: 1px 6px;
+    margin-top: 2px;
+    text-align: center;
+  }
+
+  .vcol-specday-tag {
+    display: inline-block;
+    width: 100%;
+    border: 1px solid var(--color-warn-border);
+    background: var(--color-warn-bg-strong);
+    color: var(--color-warn-text);
+    font-size: 0.7rem;
+    font-weight: 700;
+    border-radius: 5px;
+    padding: 2px 6px;
+    margin-top: 2px;
+    cursor: pointer;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .vcol-specday-tag:hover {
+    background: var(--color-warn-border);
+  }
+
+  .vsched-closed-day-card {
+    position: absolute;
+    top: 24px;
+    left: 8px;
+    right: 8px;
+    padding: 1.15rem 0.65rem;
+    border: 1.5px dashed var(--color-border-strong);
+    border-radius: 10px;
+    background: rgba(248, 250, 252, 0.9);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    z-index: 2;
+    pointer-events: auto;
+  }
+
+  .vsched-block.is-projected-specday {
+    box-shadow:
+      inset 0 0 0 1.5px rgba(255, 255, 255, 0.45),
+      0 2px 6px rgba(15, 23, 42, 0.12);
+    cursor: pointer;
+  }
+
+  /* Rejsetids-tags & Alternativt program i Ugeskema-kolonner */
+  .vcol-travel-tag {
+    font-size: 0.68rem;
+    font-weight: 700;
+    border-radius: 4px;
+    padding: 1px 5px;
+    margin-top: 2px;
+    text-align: center;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .vcol-travel-tag.is-start {
+    background: var(--color-brand-100);
+    color: var(--color-brand-800);
+  }
+
+  .vcol-travel-tag.is-end {
+    background: #e0e7ff;
+    color: #3730a3;
+  }
+
+  .vcol-altprog-tag {
+    font-size: 0.7rem;
+    font-weight: 700;
+    color: #0f766e;
+    background: #ccfbf1;
+    border: 1px solid var(--color-teal-border);
+    border-radius: 4px;
+    padding: 1px 6px;
+    margin-top: 2px;
+    text-align: center;
+  }
+
+  .vsched-closed-day-card.is-alt-card {
+    border-color: #5eead4;
+    background: rgba(240, 253, 250, 0.88);
+    top: 56px;
+  }
+
+  /* === v26: Centreret Skemahoved, Hjørne-Dagsindikator, Ikon-Cog, Skarpe 30m-Moduler, Lærermøde-Fuldskærm, Sammenfoldelig Huspuls, PWA & Ansvars-advarsler === */
+
+  /* 1. Centreret Dagskolonne-top med venstre statusprik og højre ikon-cog */
+  .vcol-dayline-grid {
+    display: grid;
+    grid-template-columns: 22px 1fr 22px;
+    align-items: center;
+    gap: 3px;
+    width: 100%;
+  }
+
+  .vcol-center-title {
+    text-align: center;
+    font-weight: 800;
+    font-size: 0.83rem;
+    color: var(--color-text-primary);
+    display: flex;
+    align-items: baseline;
+    justify-content: center;
+    gap: 4px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .day-check-dot {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    border: none;
+    font-size: 0.68rem;
+    font-weight: 900;
+    line-height: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    padding: 0;
+    transition:
+      transform 0.1s ease,
+      filter 0.12s ease;
+  }
+
+  .day-check-dot:hover {
+    transform: scale(1.14);
+  }
+
+  .day-check-dot.is-ok {
+    background: #dcfce7;
+    color: #15803d;
+    box-shadow: inset 0 0 0 1px #86efac;
+  }
+
+  .day-check-dot.is-warn {
+    background: var(--color-warn-bg-strong);
+    color: #b45309;
+    box-shadow: inset 0 0 0 1px #fcd34d;
+  }
+
+  .day-check-dot.is-closed {
+    background: var(--color-surface-100);
+    color: var(--color-text-faint);
+    box-shadow: inset 0 0 0 1px var(--color-border-strong);
+  }
+
+  .vcol-cog-btn {
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
+    border: 1px solid transparent;
+    background: transparent;
+    font-size: 0.78rem;
+    line-height: 1;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    opacity: 0.42;
+    transition:
+      opacity 0.12s ease,
+      background 0.12s ease,
+      border-color 0.12s ease;
+  }
+
+  .vsched-col-head:hover .vcol-cog-btn,
+  .vcol-cog-btn.is-active {
+    opacity: 1;
+  }
+
+  .vcol-cog-btn:hover,
+  .vcol-cog-btn.is-active {
+    background: var(--color-surface-0);
+    border-color: var(--color-border-strong);
+  }
+
+  .vcol-cog-spacer {
+    width: 22px;
+    height: 22px;
+  }
+
+  /* Forklaringsboks til Hel Undervisningsdag */
+  .dc-explain-box {
+    padding: 0.65rem 0.85rem;
+    border-radius: 9px;
+    margin-bottom: 0.75rem;
+    border: 1px solid var(--color-border-subtle);
+    background: var(--color-surface-50);
+  }
+
+  .dc-explain-box.is-ok {
+    background: var(--color-ok-bg);
+    border-color: var(--color-ok-border);
+    color: var(--color-ok-text);
+  }
+
+  .dc-explain-box.is-warn {
+    background: var(--color-warn-bg);
+    border-color: var(--color-warn-border);
+    color: var(--color-warn-text);
+  }
+
+  .dc-slots-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+  }
+
+  .dc-slot-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.55rem;
+    padding: 0.5rem 0.65rem;
+    border-radius: 8px;
+    border: 1px solid var(--color-border-subtle);
+    background: var(--color-surface-50);
+  }
+
+  .dc-slot-row.is-met {
+    background: #f0fdf4;
+    border-color: #bbf7d0;
+  }
+
+  /* 2. Skarpe 30-minutters moduler i normalt ugeskema */
+  .vsched-block.is-compact-30 {
+    padding: 2px 6px;
+    display: flex;
+    align-items: center;
+  }
+
+  .vb-compact-line {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    width: 100%;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+
+  .vb-compact-time {
+    font-size: 0.67rem;
+    font-weight: 700;
+    opacity: 0.92;
+    flex-shrink: 0;
+  }
+
+  .vb-compact-title {
+    font-size: 0.74rem;
+    font-weight: 800;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    flex: 1;
+    min-width: 0;
+  }
+
+  /* 3. 📺 Lærermøde / Fuldskærm-præsentation */
+  .vsched-present-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 80;
+    background: var(--color-surface-50);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .vpresent-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.65rem 1.15rem;
+    background: var(--color-surface-0);
+    border-bottom: 1px solid var(--color-border-strong);
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
+    flex-wrap: wrap;
+  }
+
+  .vpresent-title-area {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+  }
+
+  .vpresent-h2 {
+    margin: 0;
+    font-size: 1.2rem;
+    font-weight: 800;
+    color: var(--color-text-primary);
+  }
+
+  .vpresent-sub {
+    font-size: 0.82rem;
+    color: var(--color-text-muted);
+    margin-top: 1px;
+  }
+
+  .vpresent-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+  }
+
+  .vpresent-canvas {
+    flex: 1;
+    overflow: auto;
+    padding: 0.75rem 1rem 1.25rem;
+  }
+
+  .vpresent-grid-head {
+    display: grid;
+    position: sticky;
+    top: 0;
+    z-index: 12;
+    background: var(--color-surface-0);
+    border: 1px solid var(--color-border-strong);
+    border-bottom: 2px solid var(--color-text-faint);
+    border-radius: 10px 10px 0 0;
+  }
+
+  .vpresent-col-head {
+    padding: 0.5rem 0.45rem;
+    border-left: 1px solid var(--color-border-subtle);
+  }
+
+  .vpresent-col-head.is-holiday-col {
+    background: var(--color-bad-bg);
+  }
+
+  .vpresent-col-head.is-specday-col {
+    background: var(--color-warn-bg);
+  }
+
+  .vpresent-grid-body {
+    display: grid;
+    background: var(--color-surface-0);
+    border: 1px solid var(--color-border-strong);
+    border-top: none;
+    border-radius: 0 0 10px 10px;
+    position: relative;
+  }
+
+  .vpresent-day-col {
+    position: relative;
+    border-left: 1px solid var(--color-border-subtle);
+  }
+
+  .vpresent-block {
+    position: absolute;
+    left: 4px;
+    right: 4px;
+    border-radius: 7px;
+    padding: 5px 9px;
+    overflow: hidden;
+    cursor: pointer;
+    box-shadow: 0 1px 4px rgba(15, 23, 42, 0.12);
+    transition:
+      transform 0.08s ease,
+      box-shadow 0.12s ease;
+  }
+
+  .vpresent-block:hover {
+    z-index: 10;
+    box-shadow: 0 4px 12px rgba(15, 23, 42, 0.2);
+  }
+
+  .vpresent-block.is-short-pres {
+    padding: 3px 8px;
+    display: flex;
+    align-items: center;
+  }
+
+  .vpb-oneline {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    width: 100%;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+
+  .vpb-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .vpb-time {
+    font-size: 0.78rem;
+    font-weight: 700;
+    opacity: 0.94;
+    flex-shrink: 0;
+  }
+
+  .vpb-title {
+    font-size: 0.92rem;
+    font-weight: 800;
+    line-height: 1.22;
+  }
+
+  .vpb-sub-inline {
+    font-size: 0.82rem;
+    opacity: 0.93;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .vpb-detail {
+    font-size: 0.81rem;
+    line-height: 1.3;
+    margin-top: 2px;
+    opacity: 0.95;
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .vpb-loc {
+    font-size: 0.74rem;
+    margin-top: 2px;
+    opacity: 0.88;
+  }
+
+  /* 4. Sammenfoldelige dage i Hvad sker der i huset? */
+  .hp-collapsible-day {
+    padding: 0;
+    overflow: hidden;
+  }
+
+  .hp-day-summary {
+    list-style: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.6rem 0.85rem;
+    cursor: pointer;
+    user-select: none;
+    background: var(--color-surface-50);
+  }
+
+  .hp-day-summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .hp-day-summary:hover {
+    background: var(--color-surface-100);
+  }
+
+  .hp-day-sum-left {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+  }
+
+  .hp-chevron {
+    display: inline-block;
+    transition: transform 0.14s ease;
+    color: var(--color-text-subtle);
+    font-weight: 800;
+  }
+
+  .hp-collapsible-day[open] .hp-chevron {
+    transform: rotate(90deg);
+  }
+
+  .hp-day-body {
+    padding: 0.6rem 0.85rem 0.75rem;
+    border-top: 1px solid var(--color-border-subtle);
+  }
+
+  /* === v27: Viggo Dags-prik (Grå / Blå), 1-Klik Hurtig-indsæt på Restitutionsdag (Teamdyst / Fællesskab) & Redigerbar Brik-palette === */
+
+  /* Symmetrisk kolonne-top så Dag + Dato forbliver 100% centreret med 2 små prikker til venstre (Lov-tjek + Viggo) og ⚙️ til højre */
+  .vcol-dayline-grid {
+    grid-template-columns: 40px 1fr 40px;
+  }
+
+  .vcol-left-dots {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    justify-self: start;
+  }
+
+  .vcol-right-slot {
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-end;
+    justify-self: end;
+    min-width: 22px;
+  }
+
+  /* Viggo Dags-prik (Grå = mangler i Viggo, Blå = lagt i Viggo, Blå+Rav-ring = ændret siden sidst) */
+  .viggo-day-dot {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    font-size: 0.61rem;
+    font-weight: 900;
+    letter-spacing: -0.2px;
+    line-height: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    cursor: pointer;
+    transition:
+      transform 0.1s ease,
+      background 0.14s ease,
+      color 0.14s ease,
+      box-shadow 0.14s ease;
+  }
+
+  .viggo-day-dot:hover {
+    transform: scale(1.16);
+  }
+
+  .viggo-day-dot.is-pending {
+    background: var(--color-border-subtle);
+    color: var(--color-text-subtle);
+    border: 1.5px solid var(--color-text-faint);
+  }
+
+  .viggo-day-dot.is-synced {
+    background: var(--color-brand-600);
+    color: var(--color-surface-0);
+    border: 1.5px solid var(--color-brand-700);
+    box-shadow: 0 1px 3px rgba(37, 99, 235, 0.32);
+  }
+
+  .viggo-day-dot.is-changed {
+    background: var(--color-brand-600);
+    color: var(--color-surface-0);
+    border: 1.5px solid var(--color-surface-0);
+    box-shadow: 0 0 0 2px var(--color-warn-accent);
+  }
+
+  .vstat-viggo-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    cursor: pointer;
+    border: 1px solid var(--color-border-strong);
+    background: var(--color-surface-50);
+    color: var(--color-text-secondary);
+    transition:
+      background 0.12s ease,
+      border-color 0.12s ease;
+  }
+
+  .vstat-viggo-btn:hover {
+    background: var(--color-brand-50);
+    border-color: var(--color-brand-300);
+  }
+
+  .vstat-viggo-btn.is-all-synced {
+    background: var(--color-brand-50);
+    border-color: var(--color-brand-300);
+    color: var(--color-brand-700);
+  }
+
+  .viggo-mini-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    display: inline-block;
+  }
+
+  .viggo-mini-dot.is-pending {
+    background: var(--color-text-faint);
+  }
+
+  .viggo-mini-dot.is-synced {
+    background: var(--color-brand-600);
+  }
+
+  .vsched-drop-col:hover .vcdc-floating-quickbar {
+    opacity: 1;
+  }
+
+  /* Palette-titel med ✎ Tilpas-knap + Palette-editor rækker */
+  .vsched-palette-title-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+    margin-bottom: 0.25rem;
+  }
+
+  .pal-edit-link-btn {
+    border: none;
+    background: transparent;
+    color: var(--color-brand-600);
+    font-size: 0.7rem;
+    font-weight: 700;
+    padding: 1px 5px;
+    border-radius: 5px;
+    cursor: pointer;
+  }
+
+  .pal-edit-link-btn:hover {
+    background: var(--color-brand-50);
+  }
+
+  .pal-ed-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    max-height: 52vh;
+    overflow-y: auto;
+    padding-right: 2px;
+  }
+
+  .pal-ed-row {
+    display: flex;
+    align-items: center;
+    gap: 0.42rem;
+    flex-wrap: wrap;
+    background: var(--color-surface-50);
+    border: 1px solid var(--color-border-subtle);
+    border-radius: 9px;
+    padding: 0.42rem 0.55rem;
+  }
+
+  .pal-ed-color {
+    width: 30px;
+    height: 30px;
+    padding: 1px;
+    border-radius: 7px;
+    border: 1px solid var(--color-border-strong);
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+
+  .pal-ed-title {
+    flex: 1.5;
+    min-width: 155px;
+    font-weight: 700;
+    font-size: 0.84rem;
+    padding: 0.28rem 0.48rem;
+  }
+
+  .pal-ed-type {
+    width: 132px;
+    font-size: 0.8rem;
+    padding: 0.26rem 0.4rem;
+  }
+
+  .pal-ed-mini-lbl {
+    display: inline-flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 3px;
+    margin: 0;
+    font-size: 0.76rem;
+    color: var(--color-text-muted);
+  }
+
+  .pal-ed-start {
+    width: 86px;
+    font-size: 0.79rem;
+    padding: 0.22rem 0.32rem;
+  }
+
+  .pal-ed-dur,
+  .pal-ed-ubak {
+    width: 54px;
+    font-size: 0.79rem;
+    padding: 0.22rem 0.32rem;
+    text-align: center;
+  }
+
+  .pal-ed-quick-lbl {
+    display: inline-flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 4px;
+    margin: 0;
+    padding: 0.22rem 0.5rem;
+    background: var(--color-surface-0);
+    border: 1px solid var(--color-border-strong);
+    border-radius: 999px;
+    font-size: 0.75rem;
+    font-weight: 700;
+    color: #0f766e;
+    cursor: pointer;
+  }
+
+  .pal-mini-swatch {
+    width: 18px;
+    height: 18px;
+    border-radius: 5px;
+    border: 1px solid rgba(15, 23, 42, 0.18);
+    cursor: pointer;
+    padding: 0;
+  }
+
+  .pal-mini-swatch:hover {
+    transform: scale(1.15);
+  }
+
+  /* === v36: UBAK-badges, Skema-kolonnetop, Viggo-piller, Forslag i Kalender, 12-mdr Årsplan & Praksisfortællinger === */
+
+  /* 1. Ensartet UBAK-badge størrelse på ALLE skemabrikker (inkl. 30-min Morgensamling & Fællessang!) */
+  .vb-ubak,
+  .vb-compact-line .vb-ubak,
+  .vpb-oneline .vb-ubak,
+  .vpresent-block .vb-ubak {
+    font-size: 0.68rem;
+    font-weight: 800;
+    line-height: 1.25;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: rgba(0, 0, 0, 0.2);
+    flex-shrink: 0;
+    margin-left: auto;
+  }
+
+  .vb-compact-title {
+    font-size: 0.76rem;
+    font-weight: 700;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+  }
+
+  /* 2. Forhindr klipning af "Mandag / Tirsdag / Onsdag" i ugeskemaets kolonnetop */
+  .vcol-dayline-grid {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 4px;
+  }
+
+  .vcol-center-title {
+    font-size: 0.8rem;
+    min-width: 0;
+  }
+
+  .vsched-fullscreen-corner-btn {
+    padding: 0.3rem 0.52rem;
+    font-size: 0.95rem;
+    line-height: 1;
+    margin-left: 0.15rem;
+  }
+
+  /* === v37: Luftig, Uafklippet Skemakolonne-top (Kun advarsel ved fejl) & Kompakt Formateret Skemanote === */
+
+  /* 1. Luftig dagskolonne-top i skemaet — kappes ALDRIG over i siderne */
+  .vsched-col-head {
+    position: relative;
+    padding: 6px 5px 5px;
+  }
+
+  .vcol-clean-header {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 4px;
+    width: 100%;
+    min-height: 22px;
+    line-height: 1.25;
+    text-align: center;
+  }
+
+  .vcol-clean-header.has-cog {
+    padding-right: 20px;
+    padding-left: 4px;
+  }
+
+  .vcol-badges-inline {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    flex-shrink: 0;
+  }
+
+  .vcol-day-label {
+    font-weight: 800;
+    font-size: 0.82rem;
+    color: var(--color-text-primary);
+    white-space: nowrap;
+  }
+
+  .vcol-clean-header .vcol-date {
+    font-weight: 700;
+    font-size: 0.78rem;
+    color: var(--color-brand-600);
+    white-space: nowrap;
+  }
+
+  .vcol-cog-float {
+    position: absolute;
+    top: 5px;
+    right: 3px;
+    width: 20px;
+    height: 20px;
+    font-size: 0.73rem;
+  }
+
+  /* 3. Tættere skema-kort & Venstre brik-kolonne i samme bredde som skemakolonnerne */
+  .vsched-card-tight {
+    padding: 0.65rem 0.8rem;
+  }
+
+  .vsched-wrap {
+    gap: 0.55rem;
+  }
+
+  .vsched-topbar {
+    padding-bottom: 0.45rem;
+    gap: 0.5rem;
+  }
+
+  .vsched-main {
+    grid-template-columns: clamp(196px, 17.5%, 236px) minmax(0, 1fr);
+    gap: 0.45rem;
+    align-items: start;
+  }
+
+  @media (max-width: 860px) {
+    .vsched-main {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  .vsched-right-col {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    width: 100%;
+  }
+
+  .vsched-right-col .sched-note-under-box {
+    margin-top: 0.55rem;
+    padding-top: 0;
+    border-top: none;
+    width: 100%;
+  }
+
+  /* 4. Lettere & smallere skrifttype på venstre-kolonnens brikker + skemabrikkerne i selve skemaet */
+  .vsched-palette {
+    padding: 0.45rem;
+    gap: 0.32rem;
+  }
+
+  .vsched-palette-title {
+    font-size: 0.69rem;
+    font-weight: 600;
+    letter-spacing: 0.35px;
+  }
+
+  .palette-chip {
+    padding: 0.34rem 0.48rem;
+    border-radius: 6px;
+    font-size: 0.76rem;
+    font-weight: 400;
+    letter-spacing: -0.01em;
+    gap: 5px;
+    line-height: 1.22;
+  }
+
+  .vsched-block {
+    left: 2px;
+    right: 2px;
+    padding: 3px 6px 6px;
+    border-radius: 6px;
+  }
+
+  .vb-head {
+    font-size: 0.66rem;
+    font-weight: 400;
+    letter-spacing: -0.01em;
+    opacity: 0.92;
+  }
+
+  .vb-title {
+    font-size: 0.77rem;
+    font-weight: 500;
+    letter-spacing: -0.01em;
+    line-height: 1.16;
+    margin-top: 1px;
+  }
+
+  .vb-note {
+    font-size: 0.69rem;
+    font-weight: 400;
+    letter-spacing: -0.01em;
+    line-height: 1.14;
+  }
+
+  .vb-compact-line {
+    gap: 4px;
+  }
+
+  .vb-compact-time {
+    font-size: 0.65rem;
+    font-weight: 400;
+    letter-spacing: -0.01em;
+  }
+
+  .vb-compact-title {
+    font-size: 0.74rem;
+    font-weight: 500;
+    letter-spacing: -0.01em;
+  }
+
+  .vb-ubak,
+  .vb-compact-line .vb-ubak,
+  .vpb-oneline .vb-ubak,
+  .vpresent-block .vb-ubak {
+    font-size: 0.65rem;
+    font-weight: 500;
+    padding: 0 4px;
+  }
+
+  /* 2. Stabil HTML5 Drag & Drop på skemabrikker og palette-brikker:
+   Undgå at indre tekst-spans sluger mousedown/dragstart som tekstmarkering,
+   og undgå at fridagskort blokerer drop-kolonnen under træk! */
+  .palette-chip,
+  .vsched-block {
+    -webkit-user-drag: element;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  .palette-chip > * {
+    pointer-events: none;
+  }
+
+  .vsched-block > *:not(.vb-resize) {
+    pointer-events: none;
+  }
+
+  .vsched-block .vb-resize {
+    pointer-events: auto;
+    z-index: 8;
+  }
+
+  .vsched-closed-day-card {
+    pointer-events: none;
+  }
+
+  body.is-dragging-vsched .vsched-block,
+  body.is-dragging-vsched .vsched-closed-day-card,
+  body.is-dragging-vsched .vsched-closed-day-card *,
+  body.is-dragging-vsched .drop-ghost {
+    pointer-events: none;
+  }
+
+  /* === v49: SIDE-OM-SIDE OVERLAPPENDE SKEMABRIKKER (DESIGN TOKENS) === */
+  .vsched-block.is-side-by-side {
+    padding-left: var(--space-1);
+    padding-right: var(--space-1);
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, 0.35),
+      var(--shadow-sm);
+  }
+
+  .vsched-block.is-side-by-side:hover,
+  .vpresent-block.is-side-by-side:hover {
+    z-index: 12;
+    box-shadow: var(--shadow-md);
+  }
+
+  .vpresent-block.is-side-by-side {
+    padding-left: 6px;
+    padding-right: 6px;
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, 0.35),
+      var(--shadow-sm);
+  }
+
+  .vsched-block-static.is-side-by-side {
+    padding-left: 3px;
+    padding-right: 3px;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.45);
+  }
+
+  /* === v54: FÆLLESSKEMA + SPOR MED NEDARVNING & SKIFTE MELLEM ▦ SKEMA / ☰ LISTE (DESIGN TOKENS) === */
+  .vsched-main.is-no-palette {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .vsched-view-toggle .seg-btn {
+    padding: 0.24rem 0.58rem;
+    font-size: var(--text-xs);
+    font-weight: 700;
+  }
+
+  /* Nedarvede fællesmoduler i ▦ Skema */
+  .vsched-block.is-inherited-common {
+    box-shadow:
+      inset 0 0 0 1.5px var(--color-surface-0),
+      var(--shadow-sm);
+    opacity: 0.93;
+    cursor: pointer;
+  }
+
+  /* Dag-for-dag Listevisning (☰ Liste) */
+  .vslist-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+
+  .vslist-wrap.is-presentation-list {
+    max-width: 1080px;
+    margin: 0 auto;
+    padding: var(--space-3);
+  }
+
+  .vslist-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+    padding: 0.42rem 0.7rem;
+    border-radius: var(--radius-md);
+    background: var(--color-surface-50);
+    border: 1px solid var(--color-border-subtle);
+  }
+
+  .vslist-days-stack {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+
+  .vslist-day-card {
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-lg);
+    background: var(--color-surface-0);
+    overflow: hidden;
+  }
+
+  .vslist-day-card.is-closed-day {
+    background: var(--color-surface-50);
+  }
+
+  .vslist-day-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+    padding: 0.52rem 0.85rem;
+    background: var(--color-surface-100);
+    border-bottom: 1px solid var(--color-border-subtle);
+  }
+
+  .vslist-day-title {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+    font-size: var(--text-base);
+  }
+
+  .vslist-day-date {
+    font-size: var(--text-sm);
+    color: var(--color-text-muted);
+    font-weight: 600;
+  }
+
+  .vslist-day-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .vslist-empty-day {
+    padding: 0.75rem 0.9rem;
+    font-size: var(--text-sm);
+    color: var(--color-text-muted);
+    font-style: italic;
+  }
+
+  .vslist-rows {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .vslist-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.65rem;
+    padding: 0.55rem 0.85rem;
+    border-bottom: 1px solid var(--color-border-subtle);
+    cursor: pointer;
+    transition: background 0.1s ease;
+  }
+
+  .vslist-row:last-child {
+    border-bottom: none;
+  }
+
+  .vslist-row:hover {
+    background: var(--color-brand-50);
+  }
+
+  .vslist-row.is-pause-row {
+    background: var(--color-surface-50);
+    padding-top: 0.36rem;
+    padding-bottom: 0.36rem;
+    opacity: 0.86;
+  }
+
+  .vslist-row.is-pause-row:hover {
+    background: var(--color-surface-100);
+  }
+
+  .vslist-accent {
+    width: 5px;
+    min-height: 22px;
+    align-self: stretch;
+    border-radius: var(--radius-pill);
+    flex-shrink: 0;
+  }
+
+  .vslist-time {
+    min-width: 96px;
+    font-size: var(--text-sm);
+    font-weight: 700;
+    color: var(--color-text-secondary);
+    font-variant-numeric: tabular-nums;
+    padding-top: 1px;
+    flex-shrink: 0;
+  }
+
+  .vslist-main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .vslist-title-line {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    flex-wrap: wrap;
+  }
+
+  .vslist-title {
+    font-size: var(--text-base);
+    color: var(--color-text-primary);
+  }
+
+  .vslist-row.is-pause-row .vslist-title {
+    font-size: var(--text-sm);
+    font-weight: 600;
+    color: var(--color-text-muted);
+  }
+
+  .vslist-inits {
+    margin: 0;
+    font-size: var(--text-xs);
+    padding: 1px 6px;
+  }
+
+  .vslist-loc,
+  .vslist-mini-tag {
+    font-size: var(--text-xs);
+    color: var(--color-text-muted);
+  }
+
+  .vslist-sub {
+    font-size: var(--text-sm);
+    color: var(--color-text-secondary);
+    line-height: 1.38;
+  }
+
+  .vslist-overwrites {
+    font-size: var(--text-xs);
+    color: var(--color-warn-text);
+    font-weight: 600;
+  }
+
+  .vslist-right {
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .vslist-origin-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    border-radius: var(--radius-pill);
+    padding: 1px 7px;
+    font-size: 0.69rem;
+    font-weight: 700;
+  }
+
+  .vslist-origin-badge.is-common {
+    background: var(--color-brand-50);
+    color: var(--color-brand-700);
+    border: 1px solid var(--color-border-strong);
+  }
+
+  .vslist-origin-badge.is-track {
+    background: var(--color-ok-bg);
+    color: var(--color-ok-text);
+  }
+
+  .vslist-origin-badge.is-specday {
+    background: var(--color-warn-bg);
+    color: var(--color-warn-text);
+  }
+
+  @media (max-width: 680px) {
+    .vslist-row {
+      flex-wrap: wrap;
+    }
+    .vslist-time {
+      min-width: auto;
+    }
+  }
+
+  /* 3. Rolig 2-rækkers Skema-Header (Fast højre hjørne + dedikeret optællingsstribe + rolig tom-start) */
+  .vsched-header-box {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    margin-bottom: 0.55rem;
+  }
+
+  .vsched-header-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+  }
+
+  .vsched-context-id {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-width: 0;
+    flex-wrap: wrap;
+  }
+
+  .vsched-ctx-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.2rem 0.6rem;
+    border-radius: var(--radius-pill);
+    font-size: var(--text-xs);
+    font-weight: 800;
+    background: var(--color-ok-bg);
+    color: var(--color-ok-text);
+    border: 1px solid var(--color-border-subtle);
+  }
+
+  .vsched-ctx-badge.is-draft {
+    background: var(--color-warn-bg);
+    color: var(--color-warn-text);
+    border-color: var(--color-warn-text);
+  }
+
+  .vsched-ctx-badge.is-common,
+  .vsched-ctx-badge.is-track {
+    background: var(--color-brand-50);
+    color: var(--color-brand-700);
+    border-color: var(--color-brand-600);
+  }
+
+  .vsched-ctx-title {
+    font-size: var(--text-base);
+    color: var(--color-text-primary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 440px;
+  }
+
+  .vsched-utility-corner {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.38rem;
+    margin-left: auto;
+    flex-wrap: wrap;
+  }
+
+  .vsched-stats-strip {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.35rem 0.6rem;
+    border-radius: var(--radius-md);
+    background: var(--color-surface-50);
+    border: 1px solid var(--color-border-subtle);
+  }
+
+  .vsched-stats-strip .vsched-stats {
+    gap: 0.45rem;
+  }
+
+  .vsched-stats-strip .vstat {
+    background: var(--color-surface-0);
+    border: 1px solid var(--color-border-subtle);
+    font-size: var(--text-xs);
+    padding: 0.18rem 0.55rem;
+  }
+
+  .vsched-stats-strip .vstat.ok {
+    background: var(--color-ok-bg);
+    color: var(--color-ok-text);
+    border-color: transparent;
+  }
+
+  .vsched-empty-starter {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+    padding: 0.48rem 0.75rem;
+    border-radius: var(--radius-md);
+    background: var(--color-brand-50);
+    border: 1px dashed var(--color-brand-600);
+    color: var(--color-text-primary);
+  }
+
+  .vsched-es-btns {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.38rem;
+    flex-wrap: wrap;
+  }
+
+  /* 5. Smallere margen & minimerbare palet-sektioner -> mærkbart bredere skemabrikker! */
+  .vsched-main {
+    grid-template-columns: 166px minmax(0, 1fr);
+    gap: 0.35rem;
+  }
+
+  @media (max-width: 860px) {
+    .vsched-main {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  .vsched-palette {
+    width: auto;
+    padding: 0.38rem;
+    gap: 0.35rem;
+  }
+
+  .pal-sec {
+    border-bottom: 1px solid var(--color-border-subtle);
+    padding-bottom: 0.32rem;
+  }
+
+  .pal-sec:last-child {
+    border-bottom: none;
+    padding-bottom: 0;
+  }
+
+  .pal-sec-summary {
+    list-style: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+    cursor: pointer;
+    padding: 0.12rem 0.1rem;
+    user-select: none;
+  }
+
+  .pal-sec-summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .pal-sec-right {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+  }
+
+  .pal-sec-body {
+    display: flex;
+    flex-direction: column;
+    gap: 0.28rem;
+    margin-top: 0.3rem;
+  }
+
+  .vsched-block {
+    left: 1px;
+    right: 1px;
+    padding: 2px 5px 5px;
+  }
+
+  .vsched-col-head {
+    padding: 0.42rem 0.25rem;
+  }
+
+  .collapsible-summary:hover .summary-chevron,
+  .pal-sec-summary:hover .summary-chevron {
+    border: none;
+    background: transparent;
+    color: var(--color-text-primary);
+  }
+
+  /* === v62: SMART SKEMA-TEKST IMPORT, 2-VEJS EKSPORT & 1-KLIK AI-PROMPT MODAL (DESIGN TOKENS) === */
+  .sim-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+    padding: 0.5rem 0.65rem;
+    border-radius: var(--radius-md);
+    background: var(--color-surface-50);
+    border: 1px solid var(--color-border-subtle);
+    margin-bottom: 0.45rem;
+  }
+
+  .sim-tool-btns {
+    display: flex;
+    align-items: center;
+    gap: 0.38rem;
+    flex-wrap: wrap;
+  }
+
+  .sim-guide-box {
+    padding: 0.65rem 0.75rem;
+    border-radius: var(--radius-md);
+    background: var(--color-brand-50);
+    border: 1px solid var(--color-border-strong);
+    margin-bottom: 0.5rem;
+  }
+
+  .sim-mono-ta {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 0.81rem;
+    line-height: 1.48;
+  }
+
+  .sim-preview-box {
+    margin-top: 0.55rem;
+    padding: 0.6rem 0.75rem;
+    border-radius: var(--radius-md);
+    background: var(--color-surface-50);
+    border: 1px solid var(--color-border-subtle);
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+  }
+
+  .sim-stats-row {
+    display: flex;
+    align-items: center;
+    gap: 0.38rem;
+    flex-wrap: wrap;
+  }
+
+  .sim-warn-list {
+    font-size: var(--text-xs);
+    color: var(--color-warn-text);
+    background: var(--color-warn-bg);
+    padding: 0.38rem 0.55rem;
+    border-radius: var(--radius-sm);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .sim-sample-chips {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    flex-wrap: wrap;
+  }
+
+  .sim-blk-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.18rem 0.5rem;
+    border-radius: var(--radius-sm);
+    background: var(--color-surface-0);
+    border: 1px solid var(--color-border-subtle);
+    font-size: var(--text-xs);
+    color: var(--color-text-primary);
+  }
+
+  .sim-blk-pill small {
+    color: var(--color-text-muted);
+    font-weight: 700;
+  }
+
+  .sim-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+    margin-top: 0.75rem;
+    padding-top: 0.65rem;
+    border-top: 1px solid var(--color-border-subtle);
+  }
+
+  .sim-mode-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.65rem;
+    flex-wrap: wrap;
+  }
+
+  .sim-mode-opt {
+    display: inline-flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 0.32rem;
+    margin: 0;
+    font-size: var(--text-xs);
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  /* === SKEMABRIK-POPUP: KRAFTIG REDIGERBAR TOP-TITEL & 15 FARVER PÅ ÉN RÆKKE === */
+  .vm-editable-modal-head {
+    align-items: flex-start;
+    gap: 0.65rem;
+    padding-bottom: 0.7rem;
+    margin-bottom: 0.8rem;
+    border-bottom: 1px solid var(--border);
+  }
+
+  input[type="text"].vm-inline-title-inp {
+    width: 100%;
+    font-size: 1.32rem;
+    font-weight: 800;
+    line-height: 1.25;
+    letter-spacing: -0.015em;
+    color: var(--color-text-primary);
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    padding: 0.2rem 0.45rem;
+    margin: -0.2rem -0.45rem 0.16rem;
+    transition:
+      background 0.14s ease,
+      border-color 0.14s ease,
+      box-shadow 0.14s ease;
+  }
+
+  input[type="text"].vm-inline-title-inp:hover {
+    background: var(--color-surface-50);
+    border-color: var(--color-border-strong);
+  }
+
+  input[type="text"].vm-inline-title-inp:focus {
+    background: var(--color-surface-0);
+    border-color: var(--color-brand-600);
+    outline: none;
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
+  }
+
+  .swatch-grid {
+    display: grid;
+    grid-template-columns: repeat(15, minmax(0, 1fr));
+    gap: 5px;
+    align-items: center;
+    margin-top: 0.28rem;
+  }
+
+  .swatch-grid .color-swatch-btn {
+    width: 100%;
+    height: 29px;
+    min-width: 0;
+  }
+
+  .vm-type-ubak-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 130px;
+    gap: 0.65rem;
+    align-items: end;
+  }
+
+  .vm-type-ubak-grid:has(#vm-ubak-wrap.hidden) {
+    grid-template-columns: 1fr;
+  }
+
+  .vm-desc-section {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    margin-bottom: 0.35rem;
+  }
+
+  .vm-desc-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .vm-compact-modal .vm-editable-modal-head {
+    padding-bottom: 0.5rem;
+    margin-bottom: 0.55rem;
+  }
+
+  .vm-compact-modal .stack-form {
+    gap: 0.18rem;
+  }
+
+  .vm-compact-modal .stack-form label {
+    margin-bottom: 0.42rem;
+  }
+
+  .vm-compact-modal .vm-desc-section {
+    margin-bottom: 0.28rem;
+  }
+
+  .vm-type-ubak-grid.has-staff-toggle {
+    grid-template-columns: minmax(0, 1fr) 104px auto;
+  }
+
+  .vm-staffonly-pill {
+    display: inline-flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 0.4rem;
+    height: 36px;
+    padding: 0 0.72rem;
+    border-radius: 7px;
+    border: 1px solid var(--color-border-strong);
+    background: var(--color-surface-50);
+    color: var(--color-text-secondary);
+    font-size: 0.81rem;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+    user-select: none;
+  }
+
+  .vm-staffonly-pill input[type="checkbox"] {
+    margin: 0;
+  }
+
+  .vm-staffonly-pill.is-on {
+    background: var(--color-text-strong);
+    border-color: var(--color-text-primary);
+    color: var(--color-surface-0);
+  }
+
+  .vm-notes-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.6rem;
+  }
+
+  @media (max-width: 600px) {
+    .vm-notes-grid {
+      grid-template-columns: 1fr;
+    }
+    .vm-type-ubak-grid.has-staff-toggle {
+      grid-template-columns: 1fr 1fr;
+    }
+  }
+
+  .vsched-block.is-staff-only {
+    outline: 1.5px dashed rgba(255, 255, 255, 0.82);
+    outline-offset: -2px;
+  }
+
+  /* === LIVE TRÆK-OG-SLIP FORHÅNDSVISNING AF NYT TIDSPUNKT I SKEMAET === */
+  .vsched-block.is-being-moved {
+    opacity: 0.25;
+    background: rgba(148, 163, 184, 0.14);
+    border: 1.5px dashed var(--color-text-faint);
+    box-shadow: none;
+  }
+
+  .vsched-block.is-being-moved > * {
+    visibility: hidden;
+  }
+
+  .drop-ghost.hidden,
+  .vsched-drop-col .drop-ghost.hidden,
+  .vsched-drop-col .drop-ghost.is-compact-30.hidden {
+    display: none;
+  }
+
+  .vsched-drop-col .drop-ghost:not(.hidden) {
+    position: absolute;
+    left: 2px;
+    right: 2px;
+    z-index: 45;
+    pointer-events: none;
+    font-family: inherit;
+    font-size: 0.76rem;
+    font-weight: 400;
+    line-height: 1.2;
+    letter-spacing: normal;
+    text-align: left;
+    border-radius: 5px;
+    padding: 3px 5px;
+    border: none;
+    opacity: 0.96;
+    box-shadow:
+      0 0 0 1.5px #ffffff,
+      0 6px 16px rgba(15, 23, 42, 0.24);
+    overflow: hidden;
+    display: block;
+  }
+
+  .vsched-drop-col .drop-ghost.is-compact-30:not(.hidden) {
+    padding: 1px 5px;
+    display: flex;
+    align-items: center;
+  }
+
+  /* === FULDSKÆRM "TILPAS SKÆRM": EKSAKT VIEWPORT-TILPASNING INKL. TOPBAR & BROWSER === */
+  .vsched-present-overlay {
+    min-height: 100vh;
+    height: 100dvh;
+  }
+
+  .vpresent-topbar {
+    flex-shrink: 0;
+  }
+
+  .vpresent-canvas {
+    min-height: 0;
+  }
+
+  .vsched-present-overlay.is-fit-mode .vpresent-topbar {
+    padding: 0.45rem 1rem;
+  }
+
+  .vsched-present-overlay.is-fit-mode .vpresent-canvas {
+    padding: 0.45rem 0.9rem 0.5rem;
+  }
+
+  .vsched-present-overlay.is-fit-mode .vpresent-col-head {
+    padding: 0.35rem 0.45rem;
+  }
+
+  .vpresent-block.is-ultra-short-pres {
+    padding: 0 6px;
+    display: flex;
+    align-items: center;
+  }
+
+  .vpresent-block.is-ultra-short-pres .vpb-time {
+    font-size: 0.7rem;
+  }
+
+  .vpresent-block.is-ultra-short-pres .vpb-title {
+    font-size: 0.76rem;
+    line-height: 1.05;
+  }
+
+  .vpresent-block.is-ultra-short-pres .vpb-sub-inline {
+    font-size: 0.72rem;
+  }
+  @media (max-width: 860px) {
+    .vsched-main,
+    .vsched-main.is-no-palette {
+      grid-template-columns: 1fr;
+    }
+  }
+}

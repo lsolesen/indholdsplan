@@ -1,3 +1,4 @@
+import { getCalendarTrackItems } from './calendar-day-items.js';
 /**
  * Ren domænelogik for semester- og årskalenderens 3 skarpe planlægningsstadier,
  * automatisk semester-datointerval samt flerdages spænd-håndtering (src/domain/).
@@ -240,6 +241,7 @@ export function computeOrphanedSpanDates(origStartIso, origEndIso, newStartIso, 
 
   const effNewStart = newStartIso || origStartIso;
   const effNewEnd = newEndIso && newEndIso >= effNewStart ? newEndIso : effNewStart;
+  /** @type {any[]} */
   const orphans = [];
 
   const cursor = new Date(oS.getTime());
@@ -276,41 +278,47 @@ export function summarizeCalendarRangeStatuses(daysMap, rangeDates, track = 'vih
   let confirmedEvents = 0;
   let overlapDays = 0;
 
-  let prevSig = '';
+  /** @type {Set<string>} */
+  let prevSigs = new Set();
 
   for (const iso of rangeDates || []) {
     const dObj = days[iso] || {};
-    const vihOk = Boolean(!dObj.vih?._cleared && String(dObj.vih?.title || '').trim());
-    const viesOk = Boolean(!dObj.vies?._cleared && String(dObj.vies?.title || '').trim());
-    const kursusOk = Boolean(!dObj.kursus?._cleared && String(dObj.kursus?.title || '').trim());
+    const vihOk = getCalendarTrackItems(dObj, 'vih').length > 0;
+    const viesOk = getCalendarTrackItems(dObj, 'vies').length > 0;
+    const kursusOk = getCalendarTrackItems(dObj, 'kursus').length > 0;
     const coordOk = Boolean(String(dObj.coordNote || '').trim());
 
     if ((vihOk ? 1 : 0) + (viesOk ? 1 : 0) + (kursusOk ? 1 : 0) >= 2 || coordOk) {
       overlapDays += 1;
     }
 
-    const item = dObj[track];
-    const title = !item?._cleared ? String(item?.title || '').trim() : '';
-    if (!title) {
-      prevSig = '';
+    const trackItems = getCalendarTrackItems(dObj, track);
+    if (trackItems.length === 0) {
+      prevSigs = new Set();
       continue;
     }
 
-    const st = normalizeCalendarStatus(item.status, title);
-    const sig = `${st}::${title}`;
-    const isNewEvent = sig !== prevSig;
-    prevSig = sig;
+    /** @type {Set<string>} */
+    const nextSigs = new Set();
+    for (const item of trackItems) {
+      const title = item.title;
+      const st = normalizeCalendarStatus(item.status, title);
+      const sig = `${st}::${item.id || title}`;
+      const isNewEvent = !prevSigs.has(sig);
+      nextSigs.add(sig);
 
-    if (st === 'proposal') {
-      proposalDays += 1;
-      if (isNewEvent) proposalEvents += 1;
-    } else if (st === 'planned') {
-      plannedDays += 1;
-      if (isNewEvent) plannedEvents += 1;
-    } else {
-      confirmedDays += 1;
-      if (isNewEvent) confirmedEvents += 1;
+      if (st === 'proposal') {
+        proposalDays += 1;
+        if (isNewEvent) proposalEvents += 1;
+      } else if (st === 'planned') {
+        plannedDays += 1;
+        if (isNewEvent) plannedEvents += 1;
+      } else {
+        confirmedDays += 1;
+        if (isNewEvent) confirmedEvents += 1;
+      }
     }
+    prevSigs = nextSigs;
   }
 
   return {

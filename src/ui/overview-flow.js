@@ -42,6 +42,7 @@ import {
 } from './special-week-tracks-bar.js';
 import { selectSpecialWeekInView } from './special-weeks.js';
 import { escapeHtml, showToast, showUndoToast } from './utils.js';
+import { preserveViewportDuring } from './viewport-anchor.js';
 import { mountVisualScheduleEditor } from './visual-schedule.js';
 
 let flowSubTab = 'weeks';
@@ -79,7 +80,6 @@ export function renderOverviewFlow(container, store, _navigateToCourse) {
       </div>
       <div class="head-actions">
         ${renderLivePresenceHostHtml({ semId: sem.id, view: 'overview' })}
-        <button type="button" class="btn btn-outline btn-sm" id="btn-ov-goto-compliance">⚖️ Lovkrav & UBAK →</button>
         ${
           store.isAdmin()
             ? `
@@ -108,10 +108,6 @@ export function renderOverviewFlow(container, store, _navigateToCourse) {
 
     <div id="flow-sub-body"></div>
   `;
-
-  container.querySelector('#btn-ov-goto-compliance')?.addEventListener('click', () => {
-    window.dispatchEvent(new CustomEvent('vih:navigate', { detail: { view: 'compliance' } }));
-  });
 
   container.querySelectorAll('.subtab-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -613,7 +609,8 @@ function renderWeekByWeekView(body, store, sem, templates) {
         (!c.sourceId || c.sourceType !== 'special' || c.sourceId === chosenSw.id)
     );
 
-    const rerenderOvWeek = () => renderWeekByWeekView(body, store, sem, templates);
+    const rerenderOvWeek = () =>
+      preserveViewportDuring(body, () => renderWeekByWeekView(body, store, sem, templates));
 
     const insertInlineTemplate = async () => {
       const tplBlocks = [];
@@ -1187,7 +1184,8 @@ function renderWeekByWeekView(body, store, sem, templates) {
         targetKind: 'week',
         targetId: activeWeek.week,
         proposals: wkProposals,
-        onRerender: () => renderWeekByWeekView(body, store, sem, templates)
+        onRerender: () =>
+          preserveViewportDuring(body, () => renderWeekByWeekView(body, store, sem, templates))
       });
     bindWkProps();
 

@@ -9,7 +9,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "typecheck": "tsc -p jsconfig.json --noEmit",
+    "typecheck": "tsc -p jsconfig.json --noEmit && tsc -p jsconfig.domain.json --noEmit",
     "lint": "biome check --diagnostic-level=error .",
     "lint:fix": "biome check --write .",
     "audit": "fallow dead-code",

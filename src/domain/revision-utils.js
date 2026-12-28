@@ -101,8 +101,11 @@ export function makeCourseSnapshot(course, includeProse = false) {
  * @returns {Array<any>}
  */
 export function pruneCourseRevisions(revs) {
+  /** @type {any[]} */
   const pinned = [];
+  /** @type {any[]} */
   const daily = [];
+  /** @type {any[]} */
   const auto = [];
   const seenDailyDates = new Set();
 

@@ -12,8 +12,6 @@ import {
   isPlanClosed
 } from '../domain/pulse-status-engine.js';
 import { flushAllPendingSaves } from './flush-queue.js';
-import { selectShortCourseSubTab } from './short-courses-view.js';
-import { selectSpecialWeekInView } from './special-weeks.js';
 import { escapeHtml, showToast } from './utils.js';
 
 const GROUP_TO_VIEW = {
@@ -541,9 +539,10 @@ export function bindPulseStatusPanelsEvents(
   });
 
   container.querySelector('#btn-pulse-goto-short')?.addEventListener('click', () => {
-    selectShortCourseSubTab('courses', null);
     window.dispatchEvent(
-      new CustomEvent('vih:navigate', { detail: { view: 'shortcourses', sub: 'courses' } })
+      new CustomEvent('vih:navigate', {
+        detail: { view: 'shortcourses', sub: 'courses', shortSubTab: 'courses', shortCourseId: null }
+      })
     );
   });
 
@@ -640,15 +639,22 @@ export function bindPulseStatusPanelsEvents(
           await store.setCurrentShortYear(planId);
         }
         if (iKind === 'short_framework') {
-          selectShortCourseSubTab('framework', null);
           window.dispatchEvent(
             new CustomEvent('vih:navigate', {
-              detail: { view: 'shortcourses', sub: 'framework' }
+              detail: {
+                view: 'shortcourses',
+                sub: 'framework',
+                shortSubTab: 'framework',
+                shortCourseId: null
+              }
             })
           );
         } else {
-          selectShortCourseSubTab('courses', eid || null);
-          window.dispatchEvent(new CustomEvent('vih:navigate', { detail: { view: 'shortcourses' } }));
+          window.dispatchEvent(
+            new CustomEvent('vih:navigate', {
+              detail: { view: 'shortcourses', shortSubTab: 'courses', shortCourseId: eid || null }
+            })
+          );
         }
         return;
       }
@@ -657,8 +663,9 @@ export function bindPulseStatusPanelsEvents(
         await store.setCurrentSemester(planId);
       }
       if (iKind === 'special') {
-        selectSpecialWeekInView(eid);
-        window.dispatchEvent(new CustomEvent('vih:navigate', { detail: { view: 'special' } }));
+        window.dispatchEvent(
+          new CustomEvent('vih:navigate', { detail: { view: 'special', specialWeekId: eid || null } })
+        );
       } else if (iKind === 'compliance') {
         window.dispatchEvent(new CustomEvent('vih:navigate', { detail: { view: 'compliance' } }));
       } else {

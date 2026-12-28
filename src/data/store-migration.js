@@ -6,7 +6,7 @@
 import { computeVisualScheduleStats } from '../domain/calendar-engine.js';
 import { pruneCourseRevisions } from '../domain/revision-utils.js';
 import { DISRUPTION_PALETTE } from '../domain/schedule-palette.js';
-import { healSemesterIntegrity } from '../domain/semester-integrity.js';
+import { healSemesterIntegrity, healShortCourseYearIntegrity } from '../domain/semester-integrity.js';
 import { createInitialAnnualPlans } from './seed-aarsplan.js';
 import { createInitialShortCourseYears } from './seed-short-courses.js';
 import {
@@ -15,7 +15,7 @@ import {
   mergeShortCourseYearGranular
 } from './sync-engine.js';
 
-export const SCHEMA_VERSION = 41;
+export const SCHEMA_VERSION = 42;
 
 function timeToMin(t) {
   const [h, m] = (t || '08:00').split(':').map(Number);
@@ -101,6 +101,11 @@ export function migrateAndNormalizeState(rawState, seeds) {
   }
 
   const seedF27 = seed.semesters.F2027;
+  if (st.shortCourseYears && typeof st.shortCourseYears === 'object') {
+    for (const scYr of Object.values(st.shortCourseYears)) {
+      healShortCourseYearIntegrity(scYr);
+    }
+  }
   for (const sem of Object.values(st.semesters)) {
     healSemesterIntegrity(sem);
     if (!Array.isArray(sem.periods) || sem.periods.length === 0) sem.periods = seedF27.periods;

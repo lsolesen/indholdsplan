@@ -159,6 +159,7 @@ export function calculateTeacherHoursBreakdown(semester, teachersList) {
   let totalCourseHours = 0;
   let fastTeacherHours = 0;
   let hourlyTeacherHours = 0;
+  /** @type {any[]} */
   const hourlyCoursesBreakdown = [];
   const perTeacherMap = new Map();
 
@@ -174,6 +175,7 @@ export function calculateTeacherHoursBreakdown(semester, teachersList) {
     totalCourseHours += hrs;
     const share = hrs / ts.length;
     let courseHourlyHrs = 0;
+    /** @type {any[]} */
     const courseHourlyTeachers = [];
 
     for (const email of ts) {
@@ -243,7 +245,7 @@ export function calculateCompliance(semester, teachersList) {
     const items = activeOfferings.filter((o) => o.group === group && (!periodId || o.periodId === periodId));
     if (items.length === 0) return { count: 0, min: 0, avg: 0, minCourse: null };
     let minVal = Infinity,
-      minCourse = null,
+      minCourse = /** @type {any} */ (null),
       sum = 0;
     for (const o of items) {
       const pct = getEffectiveUbakPct(o);
@@ -389,6 +391,7 @@ export function calculateCompliance(semester, teachersList) {
     const avgPctWk = th > 0 ? round1((weekAvgUbakH / th) * 100) : 0;
     const worstPctWk = th > 0 ? round1((weekWorstUbakH / th) * 100) : 0;
 
+    /** @type {any[]} */
     const warnings = [];
     if (th < reqHours) warnings.push(`Mangler ${round1(reqHours - th)} UV-timer (krav: ${reqHours} t.)`);
     if (days < reqDays) warnings.push(`Mangler ${reqDays - days} aktivitetsdag(e) (krav: ${reqDays})`);

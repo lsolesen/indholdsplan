@@ -1,5 +1,9 @@
+import fs from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { renderCalendarQuickModalHtml } from '../src/ui/master-calendar-modal.js';
 import { filterEligiblePlanModules, renderModulePlanFilterPillsHtml } from '../src/ui/module-plan-filter.js';
+import { computePresentationFitMetrics } from '../src/ui/schedule-overlays.js';
+import { mountVisualScheduleEditor } from '../src/ui/visual-schedule.js';
 import {
   clearCapturedPrintWindows,
   createTestContainer,
@@ -97,7 +101,7 @@ describe('UI Smoke & Integration Suite: Alle menupunkter, underfaner, modaler, p
     ui.setPulseSubTab('week');
   });
 
-  it('renderer Kalender i alle 3 underfaner (Halvårskalender, Afdelinger på tværs & SLKS Årsplan) + 1-sides print', () => {
+  it('renderer Kalender i alle 3 underfaner (Kalender, Afdelinger på tværs & SLKS Årsplan), Redaktion + 1-sides print', () => {
     const root = createTestContainer();
 
     for (const sub of ['matrix', 'sheets', 'aarsplan']) {
@@ -105,6 +109,11 @@ describe('UI Smoke & Integration Suite: Alle menupunkter, underfaner, modaler, p
       ui.renderMasterCalendarView(root, store);
       expect(root.innerHTML.length).toBeGreaterThan(300);
     }
+    ui.setMasterCalendarSubView('matrix');
+    ui.renderMasterCalendarView(root, store);
+    /** @type {HTMLElement | null} */ (root.querySelector('#btn-mcal-editorial'))?.click();
+    expect(root.innerHTML).toContain('Viggo-huskeliste');
+    /** @type {HTMLElement | null} */ (root.querySelector('#btn-mcal-editorial'))?.click();
 
     clearCapturedPrintWindows();
     ui.openMasterCalendarPrintWindow(
@@ -152,12 +161,10 @@ describe('UI Smoke & Integration Suite: Alle menupunkter, underfaner, modaler, p
   it('renderer Oversigt over forløb (overview-flow.js) på både Normaluge, Specialuge (La Santa), Halvår, Fridage & Grundskemaer', () => {
     const root = createTestContainer();
 
-    // Normaluge (Uge 2)
     ui.selectOverviewWeekInView(2);
     ui.renderOverviewFlow(root, store, () => {});
     expect(root.innerHTML).toContain('Oversigt over forløb');
 
-    // Inline Specialuge med spor (Uge 9 — La Santa) inkl. Modul-indholdsplan direkte under skemaet
     ui.selectOverviewWeekInView(9);
     ui.renderOverviewFlow(root, store, () => {});
     expect(root.innerHTML).toContain('sw-modules-plan-card');
@@ -271,7 +278,6 @@ describe('UI Smoke & Integration Suite: Alle menupunkter, underfaner, modaler, p
       {},
       false
     );
-    // Opret nyt kort kursus direkte i Årsplanen -> dukker automatisk op i Korte kurser!
     const apCreated = await store.addAnnualPlanCourse('2026/2027', null, {
       courseType: 'short',
       title: 'Vinterhøjskole fra Årsplan',
@@ -320,7 +326,6 @@ describe('UI Smoke & Integration Suite: Alle menupunkter, underfaner, modaler, p
     expect(root.innerHTML).toContain('Korte kurser');
     expect(root.innerHTML).toContain('2026/2027');
 
-    // Ikke-admin lærer kan hverken åbne versions-admin eller lukke planer
     const adminEmail = store.currentUser.id;
     const regularTeacher = store.state.teachers.find((t) => t.role === 'teacher' && !t.archived);
     if (regularTeacher) {
@@ -334,7 +339,6 @@ describe('UI Smoke & Integration Suite: Alle menupunkter, underfaner, modaler, p
     }
     const scYearId = store.currentShortYearId;
 
-    // Lås snapshot, eksportér, slet & gendan kortkursus-skoleår
     const scSnap = await store.createApprovedShortCourseSnapshot(scYearId, 'v1.0 Sommer', 'Godkendt', {
       readyCount: 2,
       totalCourses: 2
@@ -356,7 +360,6 @@ describe('UI Smoke & Integration Suite: Alle menupunkter, underfaner, modaler, p
     ui.renderSettingsView(root, store);
     expect(root.innerHTML).toContain('Sangbog');
 
-    // Smart Skema-tekst & AI-import modal
     const modalEl = document.createElement('div');
     modalEl.innerHTML = ui.renderScheduleImportModalHtml({
       title: 'Testskema',
@@ -380,7 +383,6 @@ describe('UI Smoke & Integration Suite: Alle menupunkter, underfaner, modaler, p
     expect(modalEl.querySelector('#sim-live-preview')?.innerHTML).toContain('moduler');
     modalEl.remove();
 
-    // Login-fri Elev-portal (#/elev/<shareId>)
     const sampleSw = store.getSemester().specialWeeks[0];
     const swShareCfg = await store.saveSpecialWeekStudentShareConfig(sampleSw.id, { enabled: true });
     expect(swShareCfg?.shareId).toMatch(/^sh_/);
@@ -388,5 +390,383 @@ describe('UI Smoke & Integration Suite: Alle menupunkter, underfaner, modaler, p
     await ui.mountStudentPortalRoute(root, store, swShareCfg.shareId);
     expect(root.innerHTML.length).toBeGreaterThan(150);
     ui.unmountStudentPortalRoute();
+  });
+
+  it('håndterer hele skemaredigeringen stabilt: træk-og-slip, flytning uden dublering, oprettelse/gem uden titelarv, fuld bredde, resize og sletning', async () => {
+    const host = createTestContainer();
+    const customDays = [
+      { key: '2027-01-06', label: 'Onsdag', isoDate: '2027-01-06', weekdayKey: 'ons' },
+      { key: '2027-01-07', label: 'Torsdag', isoDate: '2027-01-07', weekdayKey: 'tor' },
+      { key: '2027-01-08', label: 'Fredag', isoDate: '2027-01-08', weekdayKey: 'fre' }
+    ];
+    /** @type {Array<any>} */
+    let savedSchedule = [];
+
+    mountVisualScheduleEditor(host, {
+      schedule: savedSchedule,
+      mode: 'special',
+      dayCount: 3,
+      customDays,
+      title: 'Introuge (Ankomst 6/1)',
+      semesterTitle: 'Forår 2027',
+      onChange: (next) => {
+        savedSchedule = next.map((b) => ({ ...b }));
+      }
+    });
+
+    const makeDt = () => ({
+      effectAllowed: '',
+      dropEffect: '',
+      setData() {},
+      getData() {
+        return '';
+      },
+      setDragImage() {}
+    });
+
+    const chips = [...host.querySelectorAll('.palette-chip')];
+    expect(chips.length).toBeGreaterThanOrEqual(2);
+    const firstChip = /** @type {HTMLElement} */ (chips[0]);
+    const secondChip = /** @type {HTMLElement} */ (chips[1]);
+    const wedCol = /** @type {HTMLElement} */ (host.querySelector('.vsched-drop-col[data-day="2027-01-06"]'));
+    const thuCol = /** @type {HTMLElement} */ (host.querySelector('.vsched-drop-col[data-day="2027-01-07"]'));
+
+    firstChip.dispatchEvent(
+      Object.assign(new Event('dragstart', { bubbles: true, cancelable: true }), {
+        clientY: 10,
+        dataTransfer: makeDt()
+      })
+    );
+    wedCol.dispatchEvent(
+      Object.assign(new Event('drop', { bubbles: true, cancelable: true }), {
+        clientY: 86,
+        dataTransfer: makeDt()
+      })
+    );
+
+    secondChip.dispatchEvent(
+      Object.assign(new Event('dragstart', { bubbles: true, cancelable: true }), {
+        clientY: 10,
+        dataTransfer: makeDt()
+      })
+    );
+    thuCol.dispatchEvent(
+      Object.assign(new Event('drop', { bubbles: true, cancelable: true }), {
+        clientY: 162,
+        dataTransfer: makeDt()
+      })
+    );
+
+    expect(savedSchedule).toHaveLength(2);
+    expect(savedSchedule[0].id).not.toBe(savedSchedule[1].id);
+    expect(savedSchedule[0].id).not.toContain('$Date');
+
+    // Flyt brik nr. 2 fra Torsdag til Fredag -> må ikke dublere sig selv
+    const secondId = savedSchedule[1].id;
+    const secondDomBlk = /** @type {HTMLElement} */ (
+      host.querySelector(`.vsched-block[data-bid="${secondId}"]`)
+    );
+    secondDomBlk.dispatchEvent(
+      Object.assign(new Event('dragstart', { bubbles: true, cancelable: true }), {
+        clientY: 0,
+        dataTransfer: makeDt()
+      })
+    );
+    const freshFriCol = /** @type {HTMLElement} */ (
+      host.querySelector('.vsched-drop-col[data-day="2027-01-08"]')
+    );
+    freshFriCol.dispatchEvent(
+      Object.assign(new Event('drop', { bubbles: true, cancelable: true }), {
+        clientY: 266,
+        dataTransfer: makeDt()
+      })
+    );
+
+    expect(savedSchedule).toHaveLength(2);
+    expect(savedSchedule.find((b) => b.id === secondId)?.day).toBe('2027-01-08');
+    expect(savedSchedule.filter((b) => b.day === '2027-01-07')).toHaveLength(0);
+
+    await new Promise((r) => setTimeout(r, 240));
+
+    // Klik på tomt felt på Onsdag -> omdøb -> klik Gem
+    const wedColForClick1 = /** @type {HTMLElement} */ (
+      host.querySelector('.vsched-drop-col[data-day="2027-01-06"]')
+    );
+    wedColForClick1.dispatchEvent(
+      Object.assign(new Event('click', { bubbles: true, cancelable: true }), { clientY: 361 })
+    );
+
+    const modal = host.querySelector('#vsched-modal');
+    expect(modal?.classList.contains('hidden')).toBe(false);
+    let titleInp = /** @type {HTMLInputElement} */ (host.querySelector('#vm-form input[name="title"]'));
+    expect(titleInp.value).toBe('Ny aktivitet');
+    titleInp.value = 'Aftensmad & hygge';
+    const form1 = /** @type {HTMLFormElement} */ (host.querySelector('#vm-form'));
+    form1.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await Promise.resolve();
+
+    expect(savedSchedule).toHaveLength(3);
+    const savedDinner = savedSchedule.find((b) => b.title === 'Aftensmad & hygge');
+    expect(savedDinner).toBeTruthy();
+    const dinnerDom = /** @type {HTMLElement} */ (
+      host.querySelector(`.vsched-block[data-bid="${savedDinner.id}"]`)
+    );
+    expect(dinnerDom.getAttribute('style')).toContain('left:1px;right:1px;');
+    expect(dinnerDom.classList.contains('is-side-by-side')).toBe(false);
+
+    // Klik på nyt tomt felt på Torsdag -> må ikke arve titlen fra forrige brik
+    const thuColForClick2 = /** @type {HTMLElement} */ (
+      host.querySelector('.vsched-drop-col[data-day="2027-01-07"]')
+    );
+    thuColForClick2.dispatchEvent(
+      Object.assign(new Event('click', { bubbles: true, cancelable: true }), { clientY: 114 })
+    );
+    titleInp = /** @type {HTMLInputElement} */ (host.querySelector('#vm-form input[name="title"]'));
+    expect(titleInp.value).toBe('Ny aktivitet');
+    titleInp.value = 'Morgensamling Torsdag';
+    const form2 = /** @type {HTMLFormElement} */ (host.querySelector('#vm-form'));
+    form2.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await Promise.resolve();
+
+    expect(savedSchedule).toHaveLength(4);
+
+    // Slet én enkelt brik -> kun den valgte brik fjernes
+    const blockToDelete = /** @type {HTMLElement} */ (
+      host.querySelector(`.vsched-block[data-bid="${secondId}"]`)
+    );
+    blockToDelete.click();
+    /** @type {HTMLElement} */ (host.querySelector('#vm-delete')).click();
+
+    expect(savedSchedule).toHaveLength(3);
+    expect(savedSchedule.find((b) => b.id === secondId)).toBeUndefined();
+
+    // Resize af modullængde (.vb-resize)
+    const firstId = savedSchedule[0].id;
+    const origEnd = savedSchedule[0].end;
+    const resizeHandle = /** @type {HTMLElement} */ (host.querySelector(`.vb-resize[data-bid="${firstId}"]`));
+    resizeHandle.dispatchEvent(
+      Object.assign(new Event('mousedown', { bubbles: true, cancelable: true }), { clientY: 100 })
+    );
+    window.dispatchEvent(
+      Object.assign(new Event('mouseup', { bubbles: true, cancelable: true }), { clientY: 138 })
+    );
+    expect(savedSchedule.find((b) => b.id === firstId)?.end).not.toBe(origEnd);
+  });
+
+  it('starter Samspil med indholdsplan lukket i kalendermodalen, skjuler link/Viggo-ikoner på 6-mdr. kalenderen og viser flere punkter på samme dato', async () => {
+    await store.updateMasterCalendarVihDetail({
+      startIso: '2027-02-05',
+      endIso: '2027-02-07',
+      title: 'Restitutionsweekend',
+      category: 'weekend',
+      status: 'confirmed'
+    });
+    await store.updateMasterCalendarVihDetail({
+      startIso: '2027-02-05',
+      endIso: '2027-02-05',
+      appendNew: true,
+      title: 'PF-møde',
+      category: 'personale',
+      audience: 'staff',
+      status: 'confirmed'
+    });
+
+    const root = createTestContainer();
+    ui.setMasterCalendarSubView('matrix');
+    ui.renderMasterCalendarView(root, store);
+
+    expect(root.querySelector('.mm-plan-badge')).toBeNull();
+    expect(root.querySelector('.mm-vdot')).toBeNull();
+    const feb5Row = root.querySelector('[data-matrix-iso="2027-02-05"]');
+    expect(feb5Row?.textContent).toContain('Restitutionsweekend');
+    expect(feb5Row?.textContent).toContain('PF-møde');
+
+    const modalHtml = renderCalendarQuickModalHtml({
+      startIso: '2027-03-01',
+      endIso: '2027-03-01',
+      track: 'vih',
+      cal: store.getMasterCalendar(),
+      holidayMap: new Map(),
+      store
+    });
+    const tmp = createTestContainer();
+    tmp.innerHTML = modalHtml;
+    const pushDetails = tmp.querySelector('details.mcal-push-details');
+    expect(pushDetails).toBeTruthy();
+    expect(pushDetails?.hasAttribute('open')).toBe(false);
+  });
+
+  it('efterlader ikke hængende drop-ghosts ved træk hen over dagene og tilpasser fuldskærm til skærmhøjde inkl. topbar og browser', () => {
+    const stylesDirUrl = new URL('../src/styles/', import.meta.url);
+    const cssText = [
+      fs.readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8'),
+      ...fs
+        .readdirSync(stylesDirUrl)
+        .filter((f) => f.endsWith('.css'))
+        .map((f) => fs.readFileSync(new URL(f, stylesDirUrl), 'utf8'))
+    ].join('\n');
+    expect(cssText).toContain('@layer tokens, base, views, states;');
+    expect(cssText).toContain('--color-brand-600');
+    const domainTsCfg = JSON.parse(
+      fs.readFileSync(new URL('../jsconfig.domain.json', import.meta.url), 'utf8')
+    );
+    expect(domainTsCfg.compilerOptions?.strictNullChecks).toBe(true);
+    expect(cssText).toContain('.vsched-drop-col .drop-ghost.hidden');
+    expect(cssText.replace(/\/\*[\s\S]*?\*\//g, '')).not.toContain('!important');
+
+    const fit = computePresentationFitMetrics({
+      spanH: 15,
+      viewportHeight: 720,
+      topbarHeight: 68,
+      gridHeadHeight: 54,
+      verticalChromePx: 22
+    });
+    expect(fit.availBodyH).toBe(576);
+    expect(fit.totalHeight).toBeLessThanOrEqual(fit.availBodyH);
+
+    const host = createTestContainer();
+    const customDays = [
+      { key: '2027-01-06', label: 'Onsdag', isoDate: '2027-01-06', weekdayKey: 'ons' },
+      { key: '2027-01-07', label: 'Torsdag', isoDate: '2027-01-07', weekdayKey: 'tor' },
+      { key: '2027-01-08', label: 'Fredag', isoDate: '2027-01-08', weekdayKey: 'fre' }
+    ];
+    mountVisualScheduleEditor(host, {
+      schedule: [
+        { id: 'b1', day: '2027-01-06', start: '07:15', end: '08:00', title: 'Morgenmad', type: 'pause' },
+        { id: 'b2', day: '2027-01-06', start: '19:30', end: '21:30', title: 'Højskoleaften', type: 'samvaer' }
+      ],
+      mode: 'special',
+      dayCount: 3,
+      customDays,
+      title: 'Testskema'
+    });
+
+    const makeDt = () => ({
+      effectAllowed: '',
+      dropEffect: '',
+      setData() {},
+      getData() {
+        return '';
+      },
+      setDragImage() {}
+    });
+
+    const countVisibleGhosts = () =>
+      [...host.querySelectorAll('.drop-ghost')].filter((g) => !g.classList.contains('hidden')).length;
+
+    const chip = /** @type {HTMLElement} */ (host.querySelector('.palette-chip'));
+    const wedCol = /** @type {HTMLElement} */ (host.querySelector('.vsched-drop-col[data-day="2027-01-06"]'));
+    const thuCol = /** @type {HTMLElement} */ (host.querySelector('.vsched-drop-col[data-day="2027-01-07"]'));
+    const friCol = /** @type {HTMLElement} */ (host.querySelector('.vsched-drop-col[data-day="2027-01-08"]'));
+
+    chip.dispatchEvent(
+      Object.assign(new Event('dragstart', { bubbles: true, cancelable: true }), {
+        clientY: 10,
+        dataTransfer: makeDt()
+      })
+    );
+    wedCol.dispatchEvent(
+      Object.assign(new Event('dragenter', { bubbles: true, cancelable: true }), {
+        clientY: 120,
+        dataTransfer: makeDt()
+      })
+    );
+    expect(countVisibleGhosts()).toBe(1);
+
+    thuCol.dispatchEvent(
+      Object.assign(new Event('dragenter', { bubbles: true, cancelable: true }), {
+        clientY: 140,
+        dataTransfer: makeDt()
+      })
+    );
+    expect(countVisibleGhosts()).toBe(1);
+    expect(wedCol.querySelector('.drop-ghost')?.classList.contains('hidden')).toBe(true);
+    expect(wedCol.querySelector('.drop-ghost')?.innerHTML).toBe('');
+
+    friCol.dispatchEvent(
+      Object.assign(new Event('dragenter', { bubbles: true, cancelable: true }), {
+        clientY: 160,
+        dataTransfer: makeDt()
+      })
+    );
+    expect(countVisibleGhosts()).toBe(1);
+    expect(thuCol.querySelector('.drop-ghost')?.classList.contains('hidden')).toBe(true);
+
+    friCol.dispatchEvent(
+      Object.assign(new Event('drop', { bubbles: true, cancelable: true }), {
+        clientY: 160,
+        dataTransfer: makeDt()
+      })
+    );
+    expect(countVisibleGhosts()).toBe(0);
+
+    let fsRequested = 0;
+    if (!document.documentElement) {
+      // @ts-expect-error
+      document.documentElement = document.createElement('html');
+    }
+    const origReqFs = document.documentElement.requestFullscreen;
+    document.documentElement.requestFullscreen = () => {
+      fsRequested += 1;
+      return Promise.resolve();
+    };
+    const prevInnerH = window.innerHeight;
+    window.innerHeight = 740;
+
+    /** @type {HTMLElement} */ (host.querySelector('#btn-vsched-present')).click();
+    expect(fsRequested).toBe(1);
+    const presBody = host.querySelector('.vpresent-grid-body');
+    expect(presBody).toBeTruthy();
+    const renderedTotalH = Number(presBody?.getAttribute('data-fit-total-h') || 0);
+    expect(renderedTotalH).toBeGreaterThan(0);
+    expect(renderedTotalH).toBeLessThanOrEqual(740 - 64 - 52 - 22);
+
+    /** @type {HTMLElement | null} */ (host.querySelector('#vp-close'))?.click();
+    window.innerHeight = prevInnerH;
+    document.documentElement.requestFullscreen = origReqFs;
+  });
+
+  it('fastholder scroll-position og fokus ved skift mellem Gældende og Forslag på ugeskemaet', async () => {
+    const prop = await store.createScheduleProposal({
+      targetKind: 'week',
+      targetId: 2,
+      name: 'Forslag Test',
+      basis: 'current'
+    });
+    expect(prop?.id).toBeTruthy();
+
+    const root = createTestContainer();
+    ui.selectOverviewWeekInView(2);
+    ui.renderOverviewFlow(root, store, () => {});
+
+    window.scrollY = 460;
+    let lastScrollToY = 460;
+    const origScrollTo = window.scrollTo;
+    window.scrollTo = (_x, y) => {
+      window.scrollY = Number(y) || 0;
+      lastScrollToY = window.scrollY;
+    };
+
+    // Simulér at browseren forsøger at nulstille window.scrollY under innerHTML-skift, og verificér at preserveViewportDuring genskaber 460px
+    const draftTab = /** @type {HTMLElement | null} */ (
+      root.querySelector(`[data-select-prop="${prop.id}"]`)
+    );
+    expect(draftTab).toBeTruthy();
+    window.scrollY = 0;
+    window.scrollY = 460;
+    draftTab?.click();
+    await new Promise((r) => setTimeout(r, 25));
+    expect(window.scrollY).toBe(460);
+    expect(lastScrollToY).toBe(460);
+
+    const liveTab = /** @type {HTMLElement | null} */ (root.querySelector('[data-select-prop=""]'));
+    expect(liveTab).toBeTruthy();
+    liveTab?.click();
+    await new Promise((r) => setTimeout(r, 25));
+    expect(window.scrollY).toBe(460);
+
+    window.scrollTo = origScrollTo;
+    window.scrollY = 0;
+    await store.deleteScheduleProposal({ targetKind: 'week', targetId: 2, proposalId: prop.id });
   });
 });

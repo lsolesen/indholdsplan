@@ -1,0 +1,193 @@
+@layer views {
+  /* 2. Korte kurser: Ugegrupper, Kursuskort & 6-punkts Færdighedsbjælke */
+  .sc-week-group {
+    margin-bottom: 1.2rem;
+  }
+
+  .sc-week-group-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+    padding: 0.45rem 0.2rem;
+    margin-bottom: 0.45rem;
+    border-bottom: 1px solid var(--color-border-strong);
+  }
+
+  .sc-courses-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+  }
+
+  .sc-course-row-card {
+    padding: 0.85rem 1.05rem;
+    cursor: pointer;
+    transition:
+      border-color 0.12s ease,
+      box-shadow 0.12s ease;
+  }
+
+  .sc-course-row-card:hover {
+    border-color: var(--color-brand-600);
+    box-shadow: var(--shadow-md);
+  }
+
+  .sc-crc-top {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--space-3);
+    flex-wrap: wrap;
+  }
+
+  .sc-crc-title {
+    font-size: 1.04rem;
+    color: var(--color-text-primary);
+  }
+
+  .sc-crc-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.38rem;
+    flex-wrap: wrap;
+  }
+
+  .sc-readiness-strip {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    flex-wrap: wrap;
+    margin-top: 0.65rem;
+    padding-top: 0.55rem;
+    border-top: 1px solid var(--color-border-subtle);
+  }
+
+  .sc-step-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.26rem;
+    padding: 0.16rem 0.52rem;
+    border-radius: var(--radius-pill);
+    font-size: var(--text-xs);
+    border: 1px solid var(--color-border-subtle);
+    background: var(--color-surface-50);
+    color: var(--color-text-muted);
+  }
+
+  .sc-step-pill.is-ok {
+    background: var(--color-ok-bg);
+    color: var(--color-ok-text);
+    border-color: transparent;
+  }
+
+  .sc-step-pill.is-pending {
+    background: var(--color-warn-bg);
+    color: var(--color-warn-text);
+    border-color: transparent;
+  }
+
+  /* 3. Kursusspecifik overstyring af skoleårets generelle rammer */
+  .sc-doc-override-box {
+    padding: 0.7rem 0.85rem;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--color-border-subtle);
+    background: var(--color-surface-50);
+  }
+
+  .sc-doc-override-box.is-overridden {
+    border-color: var(--color-brand-600);
+    background: var(--color-surface-0);
+  }
+
+  .sc-inherited-doc-preview p {
+    margin: 0.22rem 0;
+  }
+
+  /* === KORTE KURSER: SÆSON-DASHBOARD & VALGFRIE FÆLLESRAMMER PR. UGE === */
+  .sc-sdash-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+    margin-bottom: 0.65rem;
+  }
+
+  .sc-sdash-bar {
+    width: 240px;
+    max-width: 100%;
+    height: 7px;
+    background: var(--color-border-subtle);
+    border-radius: 999px;
+    overflow: hidden;
+    margin-top: 0.38rem;
+  }
+
+  .sc-sdash-bar-fill {
+    height: 100%;
+    background: #16a34a;
+    border-radius: 999px;
+    transition: width 0.2s ease;
+  }
+
+  .sc-sdash-pills {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    flex-wrap: wrap;
+  }
+
+  .sc-dash-filter-btn.has-missing:not(.is-active-preset) {
+    background: var(--color-warn-bg);
+    border-color: var(--color-warn-border);
+    color: var(--color-warn-text);
+  }
+
+  .sc-dash-filter-btn.all-ok:not(.is-active-preset) {
+    background: #f0fdf4;
+    border-color: #bbf7d0;
+    color: #166534;
+  }
+
+  .sc-course-frames-strip {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    flex-wrap: wrap;
+    margin: 0.45rem 0 0.2rem;
+    padding: 0.38rem 0.55rem;
+    background: var(--color-surface-50);
+    border: 1px dashed var(--color-border-strong);
+    border-radius: 8px;
+  }
+
+  .sc-frame-toggle-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    font-size: 0.77rem;
+    font-weight: 700;
+    padding: 0.22rem 0.55rem;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: all 0.14s ease;
+  }
+
+  .sc-frame-toggle-chip.is-on {
+    background: var(--color-brand-50);
+    border: 1px solid var(--color-brand-300);
+    color: var(--color-brand-700);
+  }
+
+  .sc-frame-toggle-chip.is-off {
+    background: var(--color-surface-0);
+    border: 1px solid var(--color-border-strong);
+    color: var(--color-text-subtle);
+  }
+
+  .sc-frame-toggle-chip:hover {
+    border-color: var(--color-brand-600);
+  }
+}

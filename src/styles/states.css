@@ -1,0 +1,60 @@
+/* Globale synligheds-, print-, drag- og portal-tilstande (højeste kaskadelag) */
+@layer states {
+  .hidden,
+  [hidden],
+  .drop-ghost.hidden,
+  .vsched-drop-col .drop-ghost.hidden,
+  .vsched-drop-col .drop-ghost.is-compact-30.hidden {
+    display: none;
+  }
+
+  .is-hidden-in-read-mode {
+    display: none;
+  }
+
+  body.is-student-portal-mode .sidebar,
+  body.is-student-portal-mode .mobile-bottom-nav,
+  .app-shell.is-calendar-solo .sidebar,
+  .app-shell.is-calendar-solo .mobile-bottom-nav {
+    display: none;
+  }
+
+  body.is-student-portal-mode .app-shell {
+    display: block;
+  }
+
+  body.is-student-portal-mode .main-canvas {
+    max-width: 860px;
+    margin: 0 auto;
+    padding: 0.85rem 0.75rem 2.4rem;
+  }
+
+  body.is-dragging-vsched .vsched-block,
+  body.is-dragging-vsched .vsched-closed-day-card,
+  body.is-dragging-vsched .vsched-closed-day-card *,
+  body.is-dragging-vsched .drop-ghost {
+    pointer-events: none;
+  }
+
+  body.is-dragging-vsched .vsched-block.is-being-moved,
+  .vsched-block.is-being-moved {
+    opacity: 0.25;
+    box-shadow: none;
+  }
+
+  .vsched-block.is-being-moved > * {
+    visibility: hidden;
+  }
+
+  @media (max-width: 768px) {
+    .main-canvas {
+      padding: 0.75rem 0.75rem calc(76px + env(safe-area-inset-bottom, 0px));
+    }
+  }
+
+  @media print {
+    .no-print {
+      display: none;
+    }
+  }
+}

@@ -239,6 +239,7 @@ export function extractCandidateSemestersFromJson(rawJsonText) {
 
 function generateWeeksForDateRange(startDate, endDate, rawWeeks = []) {
   const rawByWk = new Map();
+  /** @type {any[]} */
   const rawByIndex = [];
   for (const rw of rawWeeks || []) {
     if (!rw || typeof rw !== 'object') continue;
@@ -272,6 +273,7 @@ function generateWeeksForDateRange(startDate, endDate, rawWeeks = []) {
   const dow = cur.getUTCDay() || 7;
   cur.setUTCDate(cur.getUTCDate() - (dow - 1)); // Mandag i startugen
 
+  /** @type {any[]} */
   const generated = [];
   let idx = 0;
   let guard = 0;
@@ -419,7 +421,7 @@ export function normalizeSingleSemesterForImport(
     rawTeachers = [],
     archiveUnknownTeachers = true,
     createUnknownTeachers = true,
-    templateFallbackSem = null
+    templateFallbackSem = /** @type {any} */ (null)
   } = {}
 ) {
   const src = structuredCloneSafe(rawSem || {});
@@ -591,6 +593,7 @@ export function normalizeSingleSemesterForImport(
 
   const resolveTeacherArray = (rawList) => {
     if (!rawList) return [];
+    /** @type {any[]} */
     const tokens = [];
     const arr = Array.isArray(rawList) ? rawList : [rawList];
     for (const item of arr) {

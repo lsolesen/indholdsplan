@@ -26,7 +26,8 @@ function renderStaticBlockHtml(b, bIdx, { startH, pxPerHour, staticLayoutMap, op
   const top = ((timeToMinutes(b.start) - startH * 60) / 60) * pxPerHour;
   const height = Math.max(17, (durMin / 60) * pxPerHour - 2);
   const isShort = height < 28;
-  const blkLayout = staticLayoutMap.get(String(b.id || `idx_${bIdx}`));
+  const blkKeyBase = String(b.id || `idx_${bIdx}`);
+  const blkLayout = staticLayoutMap.get(`${blkKeyBase}__idx_${bIdx}`) || staticLayoutMap.get(blkKeyBase);
   const posStyle = formatBlockHorizontalStyle(blkLayout, 2, 2);
 
   const link =

@@ -22,12 +22,18 @@ export function computeDayBlocksSideBySideLayout(blocks) {
   const result = new Map();
   if (!Array.isArray(blocks) || blocks.length === 0) return result;
 
+  /** @type {Set<string>} */
+  const seenBaseKeys = new Set();
   const items = blocks.map((b, origIdx) => {
     const startMin = timeToMinutes(b.start);
     const rawEnd = timeToMinutes(b.end);
     const endMin = Math.max(startMin + 15, rawEnd);
+    const baseKey = String(b.id || `idx_${origIdx}`);
+    const isDupKey = seenBaseKeys.has(baseKey);
+    seenBaseKeys.add(baseKey);
+    const key = isDupKey ? `${baseKey}__idx_${origIdx}` : baseKey;
     return {
-      key: String(b.id || `idx_${origIdx}`),
+      key,
       startMin,
       endMin,
       dur: endMin - startMin,
@@ -42,6 +48,7 @@ export function computeDayBlocksSideBySideLayout(blocks) {
   // 1) Opdel i uafhængige overlap-klynger (connected components)
   /** @type {Array<typeof items>} */
   const clusters = [];
+  /** @type {any[]} */
   let curCluster = [];
   let clusterMaxEnd = -1;
 

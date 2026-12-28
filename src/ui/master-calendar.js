@@ -1,3 +1,4 @@
+import { getCalendarTrackItems } from '../domain/calendar-day-items.js';
 /**
  * Tværgående Semester- & Årskalender (🔵 VIH · 🟠 VIES · 🟣 KURSUS)
  * - Ensrettet sidehierarki: Overskrift + Undertekst (+ kompakte top-højre ikoner) -> Tabs (.subtabs) -> Værktøjslinje & Kalender.
@@ -40,6 +41,7 @@ import {
 } from '../domain/calendar-status.js';
 import { renderAnnualPlanSubView, selectAnnualPlanYear } from './aarsplan-view.js';
 import { flushAllPendingSaves, registerPendingFlush } from './flush-queue.js';
+import { renderEditorialCalendarHtml } from './master-calendar-editorial.js';
 import { bindSeasonMatrixInteractions, renderSeasonMatrixHtml } from './master-calendar-matrix.js';
 import { bindCalendarQuickModalEvents, renderCalendarQuickModalHtml } from './master-calendar-modal.js';
 import { openMasterCalendarPrintWindow } from './master-calendar-print.js';
@@ -76,7 +78,8 @@ const CATEGORY_SHORT_ICONS = {
 const savedCalPrefs = idbStorage.loadPrefs();
 
 const calUiState = {
-  subView: 'matrix', // 'matrix' (Fane 1: Halvårskalender) | 'sheets' (Fane 2: Afdelinger på tværs) | 'aarsplan' (Fane 3: Årsplan)
+  subView: 'matrix', // 'matrix' (Fane 1: Kalender) | 'sheets' (Fane 2: Afdelinger på tværs) | 'aarsplan' (Fane 3: Årsplan)
+  editorialMode: false,
   presetId: 'F2027',
   startDate: '2027-01-01',
   endDate: '2027-06-30',
@@ -143,7 +146,7 @@ function getViggoDotState(trackItem, isoDate) {
   }
   const normSt = normalizeCalendarStatus(trackItem.status, trackItem.title);
   const isSynced = Boolean(trackItem.viggo?.synced);
-  if (normSt !== 'confirmed' && !isSynced) {
+  if (normSt === 'proposal' && !isSynced) {
     return { show: false, status: 'none' };
   }
   if (!isSynced) return { show: true, status: 'pending' };
@@ -175,8 +178,8 @@ function renderMultiToggleFilterBarHtml(summary, planLinkCounts, showCategoryTog
   const fs = calUiState.filters;
   const allOn = isAllCalendarFiltersEnabled(fs);
   const propOn = fs.enabledStages.includes('proposal');
-  const planOn = fs.enabledStages.includes('planned');
-  const confOn = fs.enabledStages.includes('confirmed');
+  const planAllOn = fs.enabledStages.includes('planned') || fs.enabledStages.includes('confirmed');
+  const totalPlannedEvents = summary.plannedEvents + summary.confirmedEvents;
   const drawerExtra = summary.unplacedDrawerCount > 0 ? `+${summary.unplacedDrawerCount}` : '';
 
   return `
@@ -198,16 +201,10 @@ function renderMultiToggleFilterBarHtml(summary, planLinkCounts, showCategoryTog
           💡 Forslag <strong>${summary.proposalEvents}${drawerExtra}</strong>
         </button>
         <button type="button"
-                class="mft-pill is-stage is-st-plan ${planOn ? 'is-on' : 'is-off'}"
-                data-toggle-stage="planned"
-                title="Slå 📅 Planlagte begivenheder til eller fra">
-          📅 Planlagt <strong>${summary.plannedEvents}</strong>
-        </button>
-        <button type="button"
-                class="mft-pill is-stage is-st-conf ${confOn ? 'is-on' : 'is-off'}"
-                data-toggle-stage="confirmed"
-                title="Slå ✅ Fastlagte begivenheder til eller fra">
-          ✅ Fastlagt <strong>${summary.confirmedEvents}</strong>
+                class="mft-pill is-stage is-st-conf ${planAllOn ? 'is-on' : 'is-off'}"
+                data-toggle-stage="planned_all"
+                title="Slå ☑️ Planlagte begivenheder til eller fra">
+          ☑️ Planlagt <strong>${totalPlannedEvents}</strong>
         </button>
 
         ${
@@ -300,9 +297,11 @@ export function renderMasterCalendarView(container, store) {
   const viggoTrack = primaryTrack === 'vies' ? 'vies' : 'vih';
   const pendingViggoSet = new Set();
   for (const iso of allRangeDates) {
-    const vs = getViggoDotState(cal.days?.[iso]?.[viggoTrack], iso);
-    if (vs.show && (vs.status === 'pending' || vs.status === 'changed')) {
-      pendingViggoSet.add(iso);
+    for (const it of getCalendarTrackItems(cal.days?.[iso], viggoTrack)) {
+      const vs = getViggoDotState(it, iso);
+      if (vs.show && (vs.status === 'pending' || vs.status === 'changed')) {
+        pendingViggoSet.add(iso);
+      }
     }
   }
   const pendingViggoDates = [...pendingViggoSet];
@@ -310,7 +309,7 @@ export function renderMasterCalendarView(container, store) {
   const bridgeIdx = createCalendarPlanBridgeIndex(store.state.semesters);
   const visibleDates = allRangeDates.filter((iso) => {
     const dObj = cal.days?.[iso] || {};
-    const planConn = resolveIsoPlanConnection(bridgeIdx, iso, dObj.vih);
+    const planConn = resolveIsoPlanConnection(bridgeIdx, iso, getCalendarTrackItems(dObj, 'vih')[0] || null);
     return matchesSheetsMultiFilter({
       iso,
       dObj,
@@ -339,7 +338,11 @@ export function renderMasterCalendarView(container, store) {
   let unlinkedHintDays = 0;
   if (!isCalOnly && statusTrack === 'vih') {
     for (const iso of allRangeDates) {
-      const pc = resolveIsoPlanConnection(bridgeIdx, iso, cal.days?.[iso]?.vih);
+      const pc = resolveIsoPlanConnection(
+        bridgeIdx,
+        iso,
+        getCalendarTrackItems(cal.days?.[iso], 'vih')[0] || null
+      );
       if (pc.hasPlanLink) linkedDays += 1;
       else if (pc.needsPlanLinkHint) unlinkedHintDays += 1;
     }
@@ -442,7 +445,7 @@ export function renderMasterCalendarView(container, store) {
     <!-- 2. ENSRETTEDE TABS (Altid første element lige under overskrift + undertekst!) -->
     <div class="subtabs" role="tablist" aria-label="Kalendervisninger">
       <button type="button" class="subtab-btn mcal-view-btn ${calUiState.subView === 'matrix' ? 'active' : ''}" data-sv="matrix">
-        🗓️ Halvårskalender
+        🗓️ Kalender
       </button>
       <button type="button" class="subtab-btn mcal-view-btn ${calUiState.subView === 'sheets' ? 'active' : ''}" data-sv="sheets">
         📋 Afdelinger på tværs
@@ -495,11 +498,11 @@ export function renderMasterCalendarView(container, store) {
           </div>
 
           <div class="seg-group mcal-span-seg" role="group" aria-label="Antal viste måneder">
-            ${[1, 3, 6, 12]
+            ${[1, 3, 6]
               .map(
                 (mCnt) => `
               <button type="button"
-                      class="seg-btn btn-mcal-span ${activeMonthSpan === mCnt ? 'active' : ''}"
+                      class="seg-btn btn-mcal-span ${!calUiState.editorialMode && activeMonthSpan === mCnt ? 'active' : ''}"
                       data-mspan="${mCnt}"
                       title="Vis ${mCnt} ${mCnt === 1 ? 'måned' : 'måneder'} fra startdatoen">
                 ${mCnt} mdr
@@ -508,6 +511,19 @@ export function renderMasterCalendarView(container, store) {
               )
               .join('')}
           </div>
+
+          ${
+            calUiState.subView === 'matrix'
+              ? `
+            <button type="button"
+                    class="btn btn-sm ${calUiState.editorialMode ? 'btn-primary' : 'btn-outline'} mcal-editorial-toggle-btn"
+                    id="btn-mcal-editorial"
+                    title="Redaktionelt overblik: Ving Lagt i Viggo af med ét klik og tjek koblinger til indholdsplanen">
+              ☑️ Redaktion${pendingViggoDates.length > 0 ? ` <span class="mcal-ed-badge">${pendingViggoDates.length}</span>` : ''}
+            </button>
+          `
+              : ''
+          }
 
           <div class="mcal-right-tools">
             <input type="search"
@@ -536,7 +552,16 @@ export function renderMasterCalendarView(container, store) {
           ${
             calUiState.subView === 'sheets'
               ? renderSheetsTableHtml(visibleDates, cal, holidayMap, store, bridgeIdx)
-              : renderSeasonMatrixHtml(cal, holidayMap, calUiState, bridgeIdx)
+              : calUiState.editorialMode
+                ? renderEditorialCalendarHtml({
+                    allRangeDates,
+                    cal,
+                    holidayMap,
+                    uiState: calUiState,
+                    store,
+                    bridgeIdx
+                  })
+                : renderSeasonMatrixHtml(cal, holidayMap, calUiState, bridgeIdx)
           }
         </div>
 
@@ -585,8 +610,7 @@ export function renderMasterCalendarView(container, store) {
     allRangeDates,
     statusTrack,
     pendingViggoDates,
-    viggoTrack,
-    weekendQuotas
+    viggoTrack
   );
 
   if (calUiState.subView === 'aarsplan') {
@@ -651,10 +675,7 @@ function renderCalendarOnlyTopbarHtml(store) {
 
 function renderSheetsRowStatusChipHtml(iso, track, normSt) {
   if (normSt === 'proposal') {
-    return `<button type="button" class="mcal-status-chip is-prop btn-mcal-cycle-st" data-iso="${iso}" data-track="${track}" title="Status: 💡 Forslag — klik for at rykke til 📅 Planlagt">💡 Forslag</button>`;
-  }
-  if (normSt === 'planned') {
-    return `<button type="button" class="mcal-status-chip is-plan btn-mcal-cycle-st" data-iso="${iso}" data-track="${track}" title="Status: 📅 Planlagt i arbejdsplan — klik for at fastlægge (✅ Fastlagt)">📅 Planlagt</button>`;
+    return `<button type="button" class="mcal-status-chip is-prop btn-mcal-cycle-st" data-iso="${iso}" data-track="${track}" title="Status: 💡 Forslag — klik for at ændre til ☑️ Planlagt">💡 Forslag</button>`;
   }
   return '';
 }
@@ -708,9 +729,15 @@ function renderSheetsTableHtml(visibleDates, cal, holidayMap, store, bridgeIdx =
 
                 const holName = holidayMap.get(iso) || '';
                 const dObj = cal.days?.[iso] || {};
-                const vih = !dObj.vih?._cleared && dObj.vih?.title ? dObj.vih : null;
-                const vies = !dObj.vies?._cleared && dObj.vies?.title ? dObj.vies : null;
-                const kursus = !dObj.kursus?._cleared && dObj.kursus?.title ? dObj.kursus : null;
+                const vihAll = getCalendarTrackItems(dObj, 'vih');
+                const viesAll = getCalendarTrackItems(dObj, 'vies');
+                const kursusAll = getCalendarTrackItems(dObj, 'kursus');
+                const vih = vihAll[0] || null;
+                const vies = viesAll[0] || null;
+                const kursus = kursusAll[0] || null;
+                const vihExtras = vihAll.slice(1);
+                const viesExtras = viesAll.slice(1);
+                const kursusExtras = kursusAll.slice(1);
                 const coordNote = dObj.coordNote || '';
 
                 const vihSt = vih ? normalizeCalendarStatus(vih.status, vih.title) : 'confirmed';
@@ -773,9 +800,16 @@ function renderSheetsTableHtml(visibleDates, cal, holidayMap, store, bridgeIdx =
                             : ''
                         }
                         ${vih ? `<button type="button" class="mcal-filldown-btn" data-iso="${iso}" data-field="vih" title="Gentag til næste dag (Alt+PilNed)">↧</button>` : ''}
-                        <button type="button" class="mcal-cog-btn btn-mcal-open-detail" data-iso="${iso}" data-track="vih" title="Redigér stadie (Forslag/Planlagt/Fastlagt), kategori, flerdages-spænd &amp; Indholdsplan">⚙️</button>
+                        ${vih ? `<button type="button" class="mcal-cog-btn btn-mcal-open-detail" data-iso="${iso}" data-track="vih" data-create-new="1" title="Tilføj endnu et kalenderpunkt på denne dato">➕</button>` : ''}
+                        <button type="button" class="mcal-cog-btn btn-mcal-open-detail" data-iso="${iso}" data-track="vih" title="Redigér punkt, kategori, flerdages-spænd &amp; Indholdsplan">⚙️</button>
                       </div>
                     </div>
+                    ${vihExtras
+                      .map((ex) => {
+                        const exCat = CALENDAR_CATEGORIES[ex.category] || CALENDAR_CATEGORIES.faellesskab;
+                        return `<div class="mcal-extra-chip-row"><button type="button" class="mcal-extra-item-chip btn-mcal-open-detail" data-iso="${iso}" data-track="vih" data-item-id="${escapeHtml(ex.id || '')}" data-item-title="${escapeHtml(ex.title)}" style="background:${exCat.bg};color:${exCat.fg};" title="Klik for at redigere dette punkt">${ex.audience === 'staff' ? '👥 ' : ''}${escapeHtml(ex.title)}${ex.time ? ` (${escapeHtml(ex.time)})` : ''} ✎</button></div>`;
+                      })
+                      .join('')}
                     ${(proposalsByDate.get(iso) || [])
                       .map(
                         (pr) => `
@@ -809,9 +843,11 @@ function renderSheetsTableHtml(visibleDates, cal, holidayMap, store, bridgeIdx =
                             : ''
                         }
                         ${vies ? `<button type="button" class="mcal-filldown-btn" data-iso="${iso}" data-field="vies" title="Gentag til næste dag (Alt+PilNed)">↧</button>` : ''}
-                        <button type="button" class="mcal-cog-btn btn-mcal-open-detail" data-iso="${iso}" data-track="vies" title="Flerdages-spænd &amp; stadie for VIES">⚙️</button>
+                        ${vies ? `<button type="button" class="mcal-cog-btn btn-mcal-open-detail" data-iso="${iso}" data-track="vies" data-create-new="1" title="Tilføj endnu et VIES-punkt på denne dato">➕</button>` : ''}
+                        <button type="button" class="mcal-cog-btn btn-mcal-open-detail" data-iso="${iso}" data-track="vies" title="Flerdages-spænd &amp; detaljer for VIES">⚙️</button>
                       </div>
                     </div>
+                    ${viesExtras.map((ex) => `<div class="mcal-extra-chip-row"><button type="button" class="mcal-extra-item-chip btn-mcal-open-detail" data-iso="${iso}" data-track="vies" data-item-id="${escapeHtml(ex.id || '')}" data-item-title="${escapeHtml(ex.title)}">${escapeHtml(ex.title)} ✎</button></div>`).join('')}
                   </td>
 
                   <!-- 🟣 KURSUS CELLE -->
@@ -824,9 +860,11 @@ function renderSheetsTableHtml(visibleDates, cal, holidayMap, store, bridgeIdx =
                              value="${escapeHtml(kursus?.title || '')}" />
                       <div class="mcal-cell-addons">
                         ${kursus ? `<button type="button" class="mcal-filldown-btn" data-iso="${iso}" data-field="kursus" title="Gentag til næste dag (Alt+PilNed)">↧</button>` : ''}
+                        ${kursus ? `<button type="button" class="mcal-cog-btn btn-mcal-open-detail" data-iso="${iso}" data-track="kursus" data-create-new="1" title="Tilføj endnu et Kursus-punkt på denne dato">➕</button>` : ''}
                         <button type="button" class="mcal-cog-btn btn-mcal-open-detail" data-iso="${iso}" data-track="kursus" title="Flerdages-spænd &amp; detaljer for Kursus">⚙️</button>
                       </div>
                     </div>
+                    ${kursusExtras.map((ex) => `<div class="mcal-extra-chip-row"><button type="button" class="mcal-extra-item-chip btn-mcal-open-detail" data-iso="${iso}" data-track="kursus" data-item-id="${escapeHtml(ex.id || '')}" data-item-title="${escapeHtml(ex.title)}">${escapeHtml(ex.title)} ✎</button></div>`).join('')}
                   </td>
 
                   <!-- ⚠️ AFTALE / KOORDINERING CELLE -->
@@ -971,8 +1009,7 @@ function bindMasterCalendarEvents(
   allRangeDates,
   statusTrack,
   pendingViggoDates,
-  viggoTrack,
-  weekendQuotas
+  viggoTrack
 ) {
   container.querySelector('#cal-only-user-switch')?.addEventListener('change', (e) => {
     flushAllPendingSaves();
@@ -1039,12 +1076,58 @@ function bindMasterCalendarEvents(
   container.querySelectorAll('.btn-mcal-span').forEach((btn) => {
     btn.addEventListener('click', () => {
       flushAllPendingSaves();
+      calUiState.editorialMode = false;
       const mCnt = Number(/** @type {HTMLElement} */ (btn).dataset.mspan || 6);
       const next = applyCalendarMonthSpan(calUiState.startDate, mCnt);
       calUiState.presetId = 'custom';
       calUiState.startDate = next.startDate;
       calUiState.endDate = next.endDate;
       renderMasterCalendarView(container, store);
+    });
+  });
+
+  container.querySelector('#btn-mcal-editorial')?.addEventListener('click', () => {
+    flushAllPendingSaves();
+    calUiState.editorialMode = !calUiState.editorialMode;
+    if (!calUiState.editorialMode) calUiState.filters.onlyViggoPending = false;
+    renderMasterCalendarView(container, store);
+  });
+
+  container.querySelector('#btn-ed-only-missing-viggo')?.addEventListener('click', () => {
+    calUiState.filters.onlyViggoPending = !calUiState.filters.onlyViggoPending;
+    renderMasterCalendarView(container, store);
+  });
+
+  container.querySelectorAll('.btn-ed-toggle-viggo-span').forEach((btn) => {
+    btn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const bEl = /** @type {HTMLElement} */ (btn);
+      const dates = (bEl.dataset.dates || '').split(',').filter(Boolean);
+      const tr = /** @type {'vih' | 'vies'} */ (bEl.dataset.track || 'vih');
+      const targetSync = bEl.dataset.synced !== '1';
+      const itemId = bEl.dataset.itemId || null;
+      await store.batchMasterCalendarViggo(dates, tr, targetSync, itemId);
+      showToast(targetSync ? '🔵 Markeret som lagt i Viggo' : '⚪ Viggo-markering fjernet');
+    });
+  });
+
+  container.querySelectorAll('.btn-ed-create-and-viggo').forEach((btn) => {
+    btn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const bEl = /** @type {HTMLElement} */ (btn);
+      const sIso = bEl.dataset.start || '';
+      const eIso = bEl.dataset.end || sIso;
+      if (!sIso) return;
+      await store.updateMasterCalendarVihDetail({
+        startIso: sIso,
+        endIso: eIso,
+        title: bEl.dataset.title || 'Forløb',
+        category: bEl.dataset.cat || 'rejse_tema',
+        status: 'confirmed'
+      });
+      const dates = enumerateIsoDates(sIso, eIso, 60);
+      await store.batchMasterCalendarViggo(dates, 'vih', true);
+      showToast('🔵 Markeret som lagt i Viggo');
     });
   });
 
@@ -1104,12 +1187,23 @@ function bindMasterCalendarEvents(
   container.querySelectorAll('[data-toggle-stage]').forEach((btn) => {
     btn.addEventListener('click', () => {
       flushAllPendingSaves();
-      const stageId = /** @type {'proposal' | 'planned' | 'confirmed'} */ (
-        /** @type {HTMLElement} */ (btn).dataset.toggleStage || 'planned'
-      );
-      calUiState.filters.enabledStages = /** @type {Array<'proposal' | 'planned' | 'confirmed'>} */ (
-        toggleIdInFilterList(calUiState.filters.enabledStages, stageId, ALL_STAGE_IDS)
-      );
+      const rawStage = /** @type {HTMLElement} */ (btn).dataset.toggleStage || 'planned_all';
+      if (rawStage === 'planned_all') {
+        const cur = new Set(calUiState.filters.enabledStages);
+        const isOn = cur.has('planned') || cur.has('confirmed');
+        if (isOn) {
+          cur.delete('planned');
+          cur.delete('confirmed');
+        } else {
+          cur.add('planned');
+          cur.add('confirmed');
+        }
+        calUiState.filters.enabledStages = ALL_STAGE_IDS.filter((id) => cur.has(id));
+      } else {
+        calUiState.filters.enabledStages = /** @type {Array<'proposal' | 'planned' | 'confirmed'>} */ (
+          toggleIdInFilterList(calUiState.filters.enabledStages, 'proposal', ALL_STAGE_IDS)
+        );
+      }
       renderMasterCalendarView(container, store);
     });
   });
@@ -1147,8 +1241,9 @@ function bindMasterCalendarEvents(
     topMoreDrop?.classList.add('hidden');
     flushAllPendingSaves();
     calUiState.filters.onlyViggoPending = !calUiState.filters.onlyViggoPending;
-    if (calUiState.filters.onlyViggoPending && calUiState.subView !== 'sheets') {
-      calUiState.subView = 'sheets';
+    if (calUiState.filters.onlyViggoPending) {
+      calUiState.subView = 'matrix';
+      calUiState.editorialMode = true;
     }
     renderMasterCalendarView(container, store);
   });
@@ -1461,17 +1556,28 @@ function bindMasterCalendarEvents(
       const bEl = /** @type {HTMLElement} */ (btn);
       const iso = bEl.dataset.iso || '';
       const track = bEl.dataset.track || 'vih';
-      calUiState.detailModal = { startIso: iso, endIso: iso, explicitRange: false, track };
+      calUiState.detailModal = {
+        startIso: iso,
+        endIso: iso,
+        explicitRange: false,
+        track,
+        itemId: bEl.dataset.itemId || '',
+        itemTitle: bEl.dataset.itemTitle || '',
+        createNew: bEl.dataset.createNew === '1'
+      };
       renderMasterCalendarView(container, store);
     });
   });
 
-  bindSeasonMatrixInteractions(container, (startIso, endIso, wasRangeDrag) => {
+  bindSeasonMatrixInteractions(container, (startIso, endIso, wasRangeDrag, meta = {}) => {
     calUiState.detailModal = {
       startIso,
       endIso,
       explicitRange: wasRangeDrag,
-      track: calUiState.matrixTrack || 'vih'
+      track: calUiState.matrixTrack || 'vih',
+      itemId: meta.itemId || '',
+      itemTitle: meta.itemTitle || '',
+      createNew: Boolean(meta.createNew)
     };
     renderMasterCalendarView(container, store);
   });
@@ -1559,8 +1665,24 @@ function bindMasterCalendarEvents(
         calUiState.detailModal = {
           startIso: s,
           endIso: e,
-          explicitRange: e > s,
-          track: nextTrack
+          explicitRange: false,
+          track: nextTrack,
+          itemId: '',
+          itemTitle: '',
+          createNew: false
+        };
+        renderMasterCalendarView(container, store);
+      },
+      onSwitchItem: ({ itemId = '', itemTitle = '', createNew = false }) => {
+        const anchor = calUiState.detailModal.startIso;
+        calUiState.detailModal = {
+          ...calUiState.detailModal,
+          startIso: anchor,
+          endIso: anchor,
+          explicitRange: false,
+          itemId,
+          itemTitle,
+          createNew
         };
         renderMasterCalendarView(container, store);
       }

@@ -1,3 +1,4 @@
+import { getCalendarTrackItems } from './calendar-day-items.js';
 import { autoInferVihMetaFromTitle } from './calendar-meta.js';
 import { getSpecialWeekCoverageForDate } from './special-week-coverage.js';
 
@@ -58,11 +59,13 @@ export function buildMonthCalendarGrid(year, monthIndex) {
   const gridStart = new Date(firstOfMonth);
   gridStart.setUTCDate(firstOfMonth.getUTCDate() - (firstDow - 1));
 
+  /** @type {any[]} */
   const weeks = [];
   const cursor = new Date(gridStart);
   for (let w = 0; w < 6; w++) {
     const mondayIso = formatIsoDate(cursor);
     const weekNum = Number(getIsoWeekNumber(mondayIso)) || 0;
+    /** @type {any[]} */
     const days = [];
     for (let d = 0; d < 7; d++) {
       const iso = formatIsoDate(cursor);
@@ -217,27 +220,19 @@ function getDayKeyFromIso(isoStr) {
  * og hvilke normal-brikker fra grundskemaet der bliver overskrevet (`isOverwritten: true`, `overwrittenBy`),
  * så både ugeskemaet kan vise dem side-om-side OG timeberegningen aldrig dobbelttæller!
  */
-export function annotateWeekDisruptions(schedule, baseSchedule = null) {
+export function annotateWeekDisruptions(schedule, baseSchedule = /** @type {any} */ (null)) {
   const list = (schedule || []).map((b) => ({ ...b }));
   if (!baseSchedule || !Array.isArray(baseSchedule) || baseSchedule.length === 0) {
     return list;
   }
 
-  const baseIds = new Set(baseSchedule.map((b) => b.id));
-  const baseSignatures = new Set(
-    baseSchedule.map((b) => `${b.day}|${b.start}|${b.end}|${(b.title || '').toLowerCase().trim()}`)
-  );
-
-  // Find alle forstyrrelses-/overlejringsbrikker i ugen, der aflyser normalskemaet
-  // (brikker markeret som parallelle med normalskemaet overskriver IKKE, men lægger sig side om side)
+  // Kun eksplicitte elev-forstyrrelser (eller tjekliste-indslag) aflyser normalskemaet.
+  // Flyttede/duplikerede fagbrikker, måltider og 🔒 lærerbrikker (staffOnly) lægger sig side om side.
   const disruptions = list.filter((b) => {
+    if (b.staffOnly || b.type === 'pause') return false;
     if (b.parallelWithNormal === true) return false;
     if (b.isDisruption === false) return false;
-    if (b.isDisruption || b.checklistId) return true;
-    if (baseIds.has(b.id)) return false;
-    if (baseSignatures.has(`${b.day}|${b.start}|${b.end}|${(b.title || '').toLowerCase().trim()}`))
-      return false;
-    return true;
+    return Boolean(b.isDisruption || b.checklistId);
   });
 
   if (disruptions.length === 0) return list;
@@ -250,9 +245,10 @@ export function annotateWeekDisruptions(schedule, baseSchedule = null) {
     }
   }
 
-  // Markér normal-moduler (undtagen måltider), som overlappes med >5 min af en forstyrrelse
+  // Markér normal-moduler (undtagen parallelle brikker, lærerbrikker og delvist overlappende måltider),
+  // som overlappes med >5 min af en aktiv forstyrrelse
   for (const item of list) {
-    if (item._isDisruption) continue;
+    if (item._isDisruption || item.parallelWithNormal === true || item.staffOnly) continue;
     const isMeal = item.type === 'pause' && MEAL_REGEX.test((item.title || '').trim());
     const iStart = parseTimeToMin(item.start);
     const iEnd = parseTimeToMin(item.end);
@@ -266,9 +262,12 @@ export function annotateWeekDisruptions(schedule, baseSchedule = null) {
       const overlap = Math.min(iEnd, dEnd) - Math.max(iStart, dStart);
       if (overlap > 5) {
         if (isMeal) {
-          // Notér måltidspause så måltidets minutter ikke tælles som UV-timer i en lang forstyrrelse (fx U-Days 08:45-18:15)
+          // Notér måltidspause så måltidets minutter ikke tælles som UV-timer i en lang forstyrrelse (fx U-Days 08:45-18:15).
+          // Skjul kun selve måltidsbrikken visuelt, hvis forstyrrelsen spænder hen over hele måltidet.
           dis._mealOverlapMin = (dis._mealOverlapMin || 0) + overlap;
-          item._underDisruptionMeal = true;
+          if (dStart <= iStart && dEnd >= iEnd) {
+            item._underDisruptionMeal = true;
+          }
         } else {
           item._isOverwritten = true;
           item._overwrittenBy = dis.title;
@@ -407,7 +406,12 @@ function getSpecialDaysForIsoDate(semester, isoDate) {
  *    Hvis `sw.weekIntegration !== 'separate'`, vises sær-dagens egne moduler direkte på ugedagen og erstatter
  *    enten dagskemaet kl. 07–18 (`'replace_daytime'`, standard — bevarer fx Højskoleaften kl. 19) eller hele dagen (`'replace_all'`).
  */
-export function buildEffectiveNormalWeekSchedule(semester, weekObj, rawSchedule, baseSchedule = null) {
+export function buildEffectiveNormalWeekSchedule(
+  semester,
+  weekObj,
+  rawSchedule,
+  baseSchedule = /** @type {any} */ (null)
+) {
   const annotated = baseSchedule
     ? annotateWeekDisruptions(rawSchedule, baseSchedule)
     : (rawSchedule || []).map((b) => ({ ...b }));
@@ -454,6 +458,7 @@ export function buildEffectiveNormalWeekSchedule(semester, weekObj, rawSchedule,
     }
   }
 
+  /** @type {any[]} */
   const outBlocks = [];
 
   for (const b of annotated) {
@@ -691,6 +696,7 @@ export function generateLessonsForOffering(semester, offering) {
 
   const defaultTeachers = offering.teachers ? [...offering.teachers] : [];
   const defaultTeacher = defaultTeachers[0] || '';
+  /** @type {any[]} */
   const generated = [];
 
   const pushSlot = (iso, timeStr) => {
@@ -776,6 +782,7 @@ export function calculatePeriodBlockCounts(semester) {
   const schedLookup = buildSemesterScheduleLookup(semester);
   const { weeksMap } = schedLookup;
 
+  /** @type {any[]} */
   const results = [];
   for (const p of semester.periods || []) {
     for (const grp of p.groups || []) {
@@ -828,6 +835,7 @@ export function calculatePeriodBlockCounts(semester) {
 
 export function analyzeOfferingSchedule(semester, offering, activeLessons, periodObj) {
   const lessonAlerts = new Map();
+  /** @type {any[]} */
   const unplannedEvents = [];
 
   const holidayMap = new Map((semester.holidays || []).map((h) => [h.date, h.name]));
@@ -1045,6 +1053,7 @@ export function cloneSemesterData(sourceSemester, newId, newTitle, newStartDate,
 
   const sParts = newStartDate.split('-').map(Number);
   const eParts = newEndDate.split('-').map(Number);
+  /** @type {any[]} */
   const newIsoWeeks = [];
   if (sParts.length === 3 && eParts.length === 3) {
     const startDt = new Date(Date.UTC(sParts[0], sParts[1] - 1, sParts[2]));
@@ -1141,6 +1150,7 @@ export function buildDateRangeColumns(startDate, endDate) {
   const diffDays = Math.round((eDt.getTime() - sDt.getTime()) / 86400000) + 1;
   if (diffDays < 1 || diffDays > 16) return null;
 
+  /** @type {any[]} */
   const cols = [];
   const cursor = new Date(sDt);
   for (let i = 0; i < diffDays; i++) {
@@ -1172,9 +1182,14 @@ export function normalizeScheduleForColumns(schedule, customDays) {
   });
 }
 
-export function cloneBaseScheduleOntoColumns(baseSchedule, customDays = null, dayCount = 5) {
+export function cloneBaseScheduleOntoColumns(
+  baseSchedule,
+  customDays = /** @type {any} */ (null),
+  dayCount = 5
+) {
   const src = Array.isArray(baseSchedule) ? baseSchedule : [];
   const stamp = Date.now().toString(36);
+  /** @type {any[]} */
   const out = [];
 
   if (Array.isArray(customDays) && customDays.length > 0) {
@@ -1286,7 +1301,7 @@ export function cloneBaseScheduleOntoColumns(baseSchedule, customDays = null, da
   return out;
 }
 
-export function buildMealsOnlySchedule(customDays = null, dayCount = 5) {
+export function buildMealsOnlySchedule(customDays = /** @type {any} */ (null), dayCount = 5) {
   const stamp = Date.now().toString(36);
   const keys =
     Array.isArray(customDays) && customDays.length > 0
@@ -1294,6 +1309,7 @@ export function buildMealsOnlySchedule(customDays = null, dayCount = 5) {
       : dayCount === 7
         ? ['man', 'tir', 'ons', 'tor', 'fre', 'lor', 'son']
         : ['man', 'tir', 'ons', 'tor', 'fre'];
+  /** @type {any[]} */
   const out = [];
   keys.forEach((dk, idx) => {
     out.push(
@@ -1352,7 +1368,7 @@ export function evaluateDayViggoStatus({
   dayKey = '',
   isoDate = '',
   fallbackViggoKey = '',
-  dayStatus = null,
+  dayStatus = /** @type {any} */ (null),
   annotatedDayBlocks = [],
   baseDayBlocks = [],
   isAlternateTemplate = false,
@@ -1447,6 +1463,7 @@ export function enumerateIsoDates(startIso, endIso, maxDays = 800) {
   if (sParts.length !== 3 || eParts.length !== 3) return [];
   const cur = new Date(Date.UTC(sParts[0], sParts[1] - 1, sParts[2]));
   const end = new Date(Date.UTC(eParts[0], eParts[1] - 1, eParts[2]));
+  /** @type {any[]} */
   const out = [];
   let guard = 0;
   while (cur <= end && guard < maxDays) {
@@ -1468,6 +1485,7 @@ export function resolveMasterDateSemesterContext(semestersObj, isoDate) {
   const wkNum = getIsoWeekNumber(isoDate);
   const weekObj = matchingSem ? (matchingSem.weeks || []).find((w) => w.week === wkNum) || null : null;
 
+  /** @type {any[]} */
   const specialWeeks = [];
   for (const s of sems) {
     for (const sw of s.specialWeeks || []) {
@@ -1526,18 +1544,20 @@ export function computeVihWeekendQuotaSummary(masterCalendar, semestersObj, star
     const inSem = sems.some((s) => s.startDate && s.endDate && iso >= s.startDate && iso < s.endDate);
     if (inSem) bucket.inCourseRange = true;
 
-    const vih = daysMap[iso]?.vih;
-    if (vih && !vih._cleared && (vih.title || '').trim()) {
-      const tLow = vih.title.toLowerCase();
-      if (!tLow.includes('sidste dag') && !tLow.includes('farvel')) {
-        bucket.isArrivalOrLastDayOnly = false;
-      }
-      if (vih.weekendType && vih.weekendType in counts) {
-        bucket.explicitTypes.add(vih.weekendType);
-      } else {
-        const inferred = autoInferVihMetaFromTitle(vih.title);
-        if (inferred.weekendType && inferred.weekendType in counts) {
-          bucket.explicitTypes.add(inferred.weekendType);
+    const vihItems = getCalendarTrackItems(daysMap[iso], 'vih');
+    if (vihItems.length > 0) {
+      for (const vih of vihItems) {
+        const tLow = vih.title.toLowerCase();
+        if (!tLow.includes('sidste dag') && !tLow.includes('farvel')) {
+          bucket.isArrivalOrLastDayOnly = false;
+        }
+        if (vih.weekendType && vih.weekendType in counts) {
+          bucket.explicitTypes.add(vih.weekendType);
+        } else {
+          const inferred = autoInferVihMetaFromTitle(vih.title);
+          if (inferred.weekendType && inferred.weekendType in counts) {
+            bucket.explicitTypes.add(inferred.weekendType);
+          }
         }
       }
     } else {
@@ -1577,8 +1597,11 @@ export function getMasterCalendarWeekDigest(masterCalendar, semester, weekNum) {
   const dayOrder = ['man', 'tir', 'ons', 'tor', 'fre', 'lor', 'son'];
   const dayShort = { man: 'Man', tir: 'Tir', ons: 'Ons', tor: 'Tor', fre: 'Fre', lor: 'Lør', son: 'Søn' };
 
+  /** @type {any[]} */
   const vihItems = [];
+  /** @type {any[]} */
   const campusItems = [];
+  /** @type {any[]} */
   const coordNotes = [];
 
   for (const dk of dayOrder) {
@@ -1587,19 +1610,19 @@ export function getMasterCalendarWeekDigest(masterCalendar, semester, weekNum) {
     const dEntry = masterCalendar.days[iso];
     if (!dEntry) continue;
 
-    if (dEntry.vih && !dEntry.vih._cleared && (dEntry.vih.title || '').trim()) {
+    for (const vihIt of getCalendarTrackItems(dEntry, 'vih')) {
       vihItems.push({
         dayKey: dk,
         dayLabel: dayShort[dk],
         isoDate: iso,
-        ...dEntry.vih
+        ...vihIt
       });
     }
-    if (dEntry.vies && !dEntry.vies._cleared && (dEntry.vies.title || '').trim()) {
-      campusItems.push({ track: 'vies', dayLabel: dayShort[dk], isoDate: iso, title: dEntry.vies.title });
+    for (const viesIt of getCalendarTrackItems(dEntry, 'vies')) {
+      campusItems.push({ track: 'vies', dayLabel: dayShort[dk], isoDate: iso, title: viesIt.title });
     }
-    if (dEntry.kursus && !dEntry.kursus._cleared && (dEntry.kursus.title || '').trim()) {
-      campusItems.push({ track: 'kursus', dayLabel: dayShort[dk], isoDate: iso, title: dEntry.kursus.title });
+    for (const kursusIt of getCalendarTrackItems(dEntry, 'kursus')) {
+      campusItems.push({ track: 'kursus', dayLabel: dayShort[dk], isoDate: iso, title: kursusIt.title });
     }
     if ((dEntry.coordNote || '').trim()) {
       coordNotes.push({ dayLabel: dayShort[dk], isoDate: iso, note: dEntry.coordNote.trim() });
@@ -1614,9 +1637,11 @@ export function getMasterCalendarWeekDigest(masterCalendar, semester, weekNum) {
  * direkte til `masterCalendar.days`-format!
  */
 export function parseOversigtCsvText(csvText) {
+  /** @type {any[]} */
   const rows = [];
   let cur = '';
   let inQuotes = false;
+  /** @type {any[]} */
   let row = [];
   const src = String(csvText || '').replace(/\r\n/g, '\n');
 
@@ -1738,11 +1763,17 @@ export function exportOversigtCsvText(masterCalendar, startIso, endIso) {
     const dow = dt.getUTCDay();
     const wk = dow === 1 ? String(getIsoWeekNumber(iso)) : '';
     const dEntry = masterCalendar?.days?.[iso] || {};
-    const vihTitle = !dEntry.vih?._cleared && dEntry.vih?.title ? dEntry.vih.title : '';
-    const viesTitle = !dEntry.vies?._cleared && dEntry.vies?.title ? dEntry.vies.title : '';
-    const kursusTitle = !dEntry.kursus?._cleared && dEntry.kursus?.title ? dEntry.kursus.title : '';
+    const vihList = getCalendarTrackItems(dEntry, 'vih');
+    const vihTitle = vihList.map((x) => x.title).join(' / ');
+    const viesTitle = getCalendarTrackItems(dEntry, 'vies')
+      .map((x) => x.title)
+      .join(' / ');
+    const kursusTitle = getCalendarTrackItems(dEntry, 'kursus')
+      .map((x) => x.title)
+      .join(' / ');
     const coord = dEntry.coordNote || '';
-    const viggoTxt = vihTitle ? (dEntry.vih?.viggo?.synced ? 'Lagt i Viggo' : 'Mangler') : '';
+    const viggoTxt =
+      vihList.length > 0 ? (vihList.every((x) => Boolean(x.viggo?.synced)) ? 'Lagt i Viggo' : 'Mangler') : '';
 
     lines.push(
       [wdShort[dow], iso, esc(vihTitle), esc(viesTitle), esc(kursusTitle), wk, esc(coord), viggoTxt].join(',')
@@ -1759,10 +1790,10 @@ export function exportOversigtCsvText(masterCalendar, startIso, endIso) {
 export function computeVisualScheduleStats(
   schedule,
   dayKeys = ['man', 'tir', 'ons', 'tor', 'fre', 'lor', 'son'],
-  baseSchedule = null,
-  customDays = null,
-  semester = null,
-  weekObj = null
+  baseSchedule = /** @type {any} */ (null),
+  customDays = /** @type {any} */ (null),
+  semester = /** @type {any} */ (null),
+  weekObj = /** @type {any} */ (null)
 ) {
   const normSched = customDays ? normalizeScheduleForColumns(schedule, customDays) : schedule || [];
   const effKeys = customDays ? customDays.map((c) => c.key) : dayKeys;

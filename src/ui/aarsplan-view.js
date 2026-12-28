@@ -11,8 +11,6 @@ import { formatDanishDate, formatIsoDate, getIsoWeekNumber } from '../domain/cal
 import { flushAllPendingSaves } from './flush-queue.js';
 import { escapeHtml, fdStr, showToast } from './utils.js';
 
-const SY_MONTHS = ['Aug', 'Sep', 'Okt', 'Nov', 'Dec', 'Jan', 'Feb', 'Mar', 'Apr', 'Maj', 'Jun', 'Jul'];
-
 const apUiState = {
   selectedYearId: '2026/2027',
   selectedProposalByYear: {}, // { [yearId]: proposalId | null }
@@ -141,7 +139,6 @@ function renderAnnualPlan12MonthCalendarHtml(activeYear, courseReports, holidayM
                 ${notableTags
                   .map((wc) => {
                     const isStart = r.days.some((d) => d.inMonth && d.iso === wc.course.startDate);
-                    const isEnd = r.days.some((d) => d.inMonth && d.iso === wc.course.endDate);
                     const prefix =
                       wc.course.courseType === 'long' ? (isStart ? '▶ Start: ' : '⏹ Slut: ') : '';
                     return `
@@ -170,18 +167,6 @@ function fmtDec(n, digits = 2) {
   return Number(n || 0)
     .toFixed(digits)
     .replace('.', ',');
-}
-
-function computeTimelineBarStyle(courseStart, courseEnd, syStart, syEnd) {
-  const s = new Date(syStart + 'T00:00:00Z').getTime();
-  const e = new Date(syEnd + 'T23:59:59Z').getTime();
-  const span = Math.max(1, e - s);
-  const cs = Math.max(s, new Date(courseStart + 'T00:00:00Z').getTime());
-  const ce = Math.min(e, new Date(courseEnd + 'T23:59:59Z').getTime());
-  if (ce < cs) return null;
-  const leftPct = ((cs - s) / span) * 100;
-  const widthPct = Math.max(0.8, ((ce - cs) / span) * 100);
-  return { left: `${leftPct.toFixed(2)}%`, width: `${widthPct.toFixed(2)}%` };
 }
 
 export function renderAnnualPlanSubView(container, store, { onJumpToSheetsRange = null } = {}) {
@@ -412,7 +397,7 @@ export function renderAnnualPlanSubView(container, store, { onJumpToSheetsRange 
       </div>
 
       <!-- 4. KLASSISK 12-MÅNEDERS KALENDER MED UGER & KURSER (AUG → JUL) -->
-      <div class="card ap-timeline-card" style="padding:1rem;">
+      <div class="card ap-timeline-card">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:.7rem;flex-wrap:wrap;gap:.5rem;">
           <div>
             <strong style="font-size:.95rem;">📅 Årskalender-overblik for ${escapeHtml(activeYear.label)} (${escapeHtml(formatDanishDate(activeYear.startDate))} – ${escapeHtml(formatDanishDate(activeYear.endDate))})</strong>

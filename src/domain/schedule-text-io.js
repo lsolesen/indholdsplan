@@ -154,7 +154,7 @@ function resolveSingleDayTokenToColIndices(rawToken, enrichedCols) {
  * Opløser en hel dagsoverskrift (inkl. intervaller som "Søndag-Torsdag", "Mandag-Fredag", "Alle dage", "Tirsdag, Torsdag")
  * til en liste af kolonne-nøgler (`dayKeys`).
  */
-export function resolveDayHeaderToKeys(rawHeader, daysList, datesMap = null) {
+export function resolveDayHeaderToKeys(rawHeader, daysList, datesMap = /** @type {any} */ (null)) {
   const clean = String(rawHeader || '')
     .trim()
     .replace(/^#+\s*/, '')
@@ -382,6 +382,7 @@ function resolveTeacherTokens(rawTokensStr, teachersList) {
     .map((s) => s.replace(/^@+/, '').trim())
     .filter(Boolean);
 
+  /** @type {any[]} */
   const out = [];
   for (const tok of parts) {
     const found =
@@ -417,9 +418,11 @@ export function parseSmartScheduleText(rawText, opts = {}) {
       ? opts.paletteItems
       : [...NORMAL_PALETTE, ...DISRUPTION_PALETTE, ...SPECIAL_WEEK_PALETTE];
 
+  /** @type {any[]} */
   const commonBlocks = [];
   /** @type {Map<string, import('../types.js').SmartScheduleParsedTrack>} */
   const tracksByLowName = new Map();
+  /** @type {any[]} */
   const warnings = [];
   const coveredDaysSet = new Set();
 
@@ -553,8 +556,11 @@ export function parseSmartScheduleText(rawText, opts = {}) {
       let note = '';
       let teacherNote = '';
       let staffOnly = false;
+      /** @type {any[]} */
       let teachers = [];
+      /** @type {any[]} */
       const links = [];
+      /** @type {any[]} */
       const descParts = [];
 
       for (const seg of restSegments.slice(1)) {
@@ -803,6 +809,7 @@ export function serializeScheduleToSmartText({
   };
 
   const renderBlocksByDay = (blocks) => {
+    /** @type {any[]} */
     const outLines = [];
     for (const col of daysList) {
       const dayMods = blocks
@@ -825,6 +832,7 @@ export function serializeScheduleToSmartText({
     return renderBlocksByDay(ownCommon);
   }
 
+  /** @type {any[]} */
   const sections = [];
   if (ownCommon.length > 0) {
     sections.push(`[Fælles]\n${renderBlocksByDay(ownCommon)}`);
@@ -843,7 +851,7 @@ export function buildScheduleAiPromptText({
   title = 'Ugeskema',
   subtitle = '',
   daysList = DAYS_7,
-  datesMap = null,
+  datesMap = /** @type {any} */ (null),
   teachersList = [],
   supportsTracks = true
 } = {}) {
@@ -897,7 +905,7 @@ export function buildScheduleAiPromptText({
  */
 export function buildSampleSmartScheduleText({
   daysList = DAYS_7,
-  datesMap = null,
+  datesMap = /** @type {any} */ (null),
   includeTracks = false
 } = {}) {
   const fmt = (col) => {

@@ -108,6 +108,7 @@ export function buildCombinedAllTracksSchedule(commonSchedule, subTracks) {
     }));
 
   const tracks = normalizeSpecialWeekSubTracks(subTracks);
+  /** @type {any[]} */
   const trackBlocks = [];
 
   for (const tr of tracks) {

@@ -107,7 +107,12 @@ describe('Codebase Static Safety Gate: TypeScript checkJs, Syntax, DOM IDs & Sto
   });
 
   it('sikrer at alle store.<metode/felt>-opslag i src/ui/ og src/main.js findes på IndholdsplanStore', () => {
-    const storeSrc = fs.readFileSync(path.join(PROJECT_ROOT, 'src/data/store.js'), 'utf-8');
+    const dataDir = path.join(PROJECT_ROOT, 'src/data');
+    const storeSrc = fs
+      .readdirSync(dataDir)
+      .filter((f) => f === 'store.js' || (f.startsWith('store-') && f.endsWith('.js')))
+      .map((f) => fs.readFileSync(path.join(dataDir, f), 'utf-8'))
+      .join('\n');
     const storeMembers = new Set();
     for (const m of storeSrc.matchAll(/^\s{2}(?:async\s+)?(\w+)\s*\(/gm)) {
       storeMembers.add(m[1]);

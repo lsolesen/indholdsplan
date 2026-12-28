@@ -3,6 +3,7 @@
   "files": {
     "includes": [
       "src/**/*.js",
+      "src/styles.css",
       "src/styles/**/*.css",
       "tests/**/*.js",
       "vite.config.js",
@@ -27,15 +28,17 @@
   "linter": {
     "enabled": true,
     "rules": {
-      "recommended": true,
+      "preset": "recommended",
       "complexity": {
         "noForEach": "off",
         "useMathMinMax": "off",
-        "useOptionalChain": "off"
+        "useOptionalChain": "off",
+        "noImportantStyles": "error"
       },
       "style": {
         "useConst": "warn",
-        "useTemplate": "off"
+        "useTemplate": "off",
+        "noDescendingSpecificity": "off"
       },
       "suspicious": {
         "noExplicitAny": "off",

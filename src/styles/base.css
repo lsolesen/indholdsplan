@@ -1,0 +1,326 @@
+@layer base {
+  :root {
+    --bg: var(--color-surface-100);
+    --surface: var(--color-surface-0);
+    --sidebar-bg: var(--color-sidebar-bg);
+    --text: var(--color-text-primary);
+    --muted: var(--color-text-subtle);
+    --border: var(--color-border-subtle);
+    --primary: var(--color-brand-600);
+    --primary-hover: var(--color-brand-700);
+    --ok-bg: var(--color-ok-bg);
+    --ok-text: var(--color-ok-text);
+    --warn-bg: var(--color-warn-bg);
+    --warn-text: var(--color-warn-text);
+    --bad-bg: var(--color-bad-bg);
+    --bad-text: var(--color-bad-text);
+    --radius: var(--radius-lg);
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.5;
+  }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 1.25rem;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+  }
+
+  .card h2 {
+    margin: 0 0 0.65rem;
+    font-size: 1.12rem;
+  }
+
+  .card h3 {
+    margin: 0 0 0.45rem;
+    font-size: 0.98rem;
+  }
+
+  .table-wrap {
+    overflow-x: auto;
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.89rem;
+  }
+
+  th,
+  td {
+    text-align: left;
+    padding: 0.55rem 0.6rem;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+
+  th {
+    font-size: 0.75rem;
+    text-transform: uppercase;
+    color: var(--muted);
+    background: var(--color-surface-50);
+    letter-spacing: 0.3px;
+  }
+
+  .row-bad {
+    background: var(--bad-bg);
+  }
+
+  .btn {
+    border: 1px solid transparent;
+    border-radius: 8px;
+    padding: 0.5rem 0.95rem;
+    font-size: 0.88rem;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+  }
+
+  .btn-sm {
+    padding: 0.34rem 0.68rem;
+    font-size: 0.82rem;
+  }
+
+  .btn-primary {
+    background: var(--primary);
+    color: var(--color-surface-0);
+  }
+
+  .btn-primary:hover {
+    background: var(--primary-hover);
+  }
+
+  .btn-outline {
+    background: var(--color-surface-0);
+    border-color: var(--border);
+    color: var(--text);
+  }
+
+  .btn-outline:hover {
+    background: var(--color-surface-50);
+  }
+
+  .btn-danger-outline {
+    background: var(--color-surface-0);
+    border-color: var(--color-bad-border);
+    color: var(--color-bad-700);
+  }
+
+  .btn-danger-outline:hover {
+    background: var(--color-bad-bg);
+  }
+
+  .badge {
+    display: inline-block;
+    padding: 0.15rem 0.55rem;
+    border-radius: 999px;
+    font-size: 0.75rem;
+    font-weight: 600;
+  }
+
+  .badge-ok {
+    background: var(--ok-bg);
+    color: var(--ok-text);
+  }
+
+  .badge-warn {
+    background: var(--warn-bg);
+    color: var(--warn-text);
+  }
+
+  .badge-bad {
+    background: var(--bad-bg);
+    color: var(--bad-text);
+  }
+
+  .badge-info {
+    background: var(--color-brand-100);
+    color: var(--color-brand-800);
+  }
+
+  .badge-neutral {
+    background: var(--color-surface-100);
+    color: var(--color-text-secondary);
+  }
+
+  .badge-arena-teams {
+    background: var(--color-brand-100);
+    color: var(--color-brand-800);
+  }
+
+  .badge-arena-vejledning {
+    background: var(--color-warn-bg-strong);
+    color: var(--color-warn-text);
+  }
+
+  .badge-arena-dgl {
+    background: var(--color-ok-bg-strong);
+    color: var(--color-ok-text);
+  }
+
+  .badge-arena-connected {
+    background: var(--color-violet-bg-strong);
+    color: var(--color-violet-text);
+  }
+
+  .chip {
+    display: inline-block;
+    background: var(--color-surface-100);
+    color: var(--color-text-strong);
+    padding: 0.15rem 0.5rem;
+    border-radius: 6px;
+    font-size: 0.8rem;
+    margin: 2px;
+  }
+
+  .chip-wrap {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+  }
+
+  .chip-btn {
+    border: 1px solid var(--border);
+    cursor: pointer;
+    background: var(--color-surface-0);
+  }
+
+  .chip-btn:hover {
+    background: var(--color-brand-50);
+    border-color: var(--color-brand-300);
+  }
+
+  .dot {
+    display: inline-block;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    margin-right: 6px;
+  }
+
+  .muted {
+    color: var(--muted);
+  }
+
+  .small {
+    font-size: 0.82rem;
+  }
+
+  .full-w {
+    width: 100%;
+  }
+
+  :where(
+    input[type="text"],
+    input[type="email"],
+    input[type="number"],
+    input[type="date"],
+    input[type="time"],
+    input[type="search"],
+    input[type="url"],
+    select,
+    textarea
+  ) {
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 0.42rem 0.6rem;
+    font: inherit;
+    font-size: 0.88rem;
+    background: var(--color-surface-0);
+    color: var(--text);
+  }
+
+  :where(textarea) {
+    width: 100%;
+    resize: vertical;
+  }
+
+  :where(label) {
+    display: flex;
+    flex-direction: column;
+    gap: 0.28rem;
+    font-size: 0.84rem;
+    font-weight: 600;
+    margin-bottom: 0.7rem;
+  }
+
+  .form-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.75rem;
+  }
+
+  .form-grid-3 {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 0.75rem;
+  }
+
+  @media (max-width: 780px) {
+    .form-grid,
+    .form-grid-3 {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  .inline-form {
+    display: flex;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+
+  .stack-form {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+  }
+
+  .checkbox-line {
+    flex-direction: row;
+    align-items: center;
+    gap: 0.45rem;
+    font-weight: 500;
+  }
+
+  .form-footer {
+    display: flex;
+    gap: 0.5rem;
+    margin-top: 0.5rem;
+  }
+
+  .form-footer input {
+    flex: 1;
+  }
+
+  /* === v10: Ingen pill-breaks, 1-rækkes uge-strip (18-27 uger), stabil drag-and-drop & initial-chips === */
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .chip-btn {
+    cursor: pointer;
+    border: 1px solid var(--border);
+  }
+
+  .chip-btn:hover {
+    filter: brightness(0.96);
+  }
+}

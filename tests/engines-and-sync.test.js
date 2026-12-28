@@ -18,6 +18,12 @@ import {
 } from '../src/data/sync-engine.js';
 import { evaluateAnnualCourseRow, evaluateSchoolYearPlan } from '../src/domain/aarsplan-engine.js';
 import {
+  applySpanItemMutationOnCalendarDays,
+  createCalendarDayItemId,
+  detectContiguousEventSpanForItem,
+  getCalendarTrackItems
+} from '../src/domain/calendar-day-items.js';
+import {
   analyzeOfferingSchedule,
   annotateWeekDisruptions,
   buildEffectiveNormalWeekSchedule,
@@ -92,6 +98,7 @@ import {
   pruneCourseRevisions,
   stampTombstone
 } from '../src/domain/revision-utils.js';
+import { createUniqueScheduleBlockId, healScheduleBlocksArray } from '../src/domain/schedule-block-id.js';
 import {
   computeDayBlocksSideBySideLayout,
   formatBlockHorizontalStyle
@@ -939,6 +946,77 @@ describe('13. Side-om-side placering af overlappende skemabrikker (src/domain/sc
     expect(cancelSched.find((b) => b.id === 'b1')?._isOverwritten).toBe(true);
     expect(cancelSched.find((b) => b.id === 'd1')?._overwrites).toHaveLength(1);
   });
+
+  it('viser flyttede normalbrikker, staffOnly-møder og parallelle brikker side om side i normaluger uden at skjule hinanden', () => {
+    const base = [
+      { id: 'm5', day: 'man', start: '12:00', end: '12:30', title: 'Frokost', type: 'pause', ubakPct: 0 },
+      { id: 'm6', day: 'man', start: '12:30', end: '13:00', title: 'Rengøring', type: 'samvaer', ubakPct: 0 },
+      {
+        id: 'm7',
+        day: 'man',
+        start: '14:00',
+        end: '15:40',
+        title: 'Inspirationsfag',
+        type: 'undervisning',
+        ubakPct: 50
+      }
+    ];
+
+    const annotated = annotateWeekDisruptions(
+      [
+        ...base,
+        // 1) Lærermøde (staffOnly) hen over Frokost & Rengøring må ALDRIG skjule elevernes brikker
+        {
+          id: 'pf1',
+          day: 'man',
+          start: '12:15',
+          end: '13:15',
+          title: 'PF-møde',
+          staffOnly: true,
+          isDisruption: true
+        },
+        // 2) Flyttet/ny fagbrik uden isDisruption:true skal ligge side om side med Inspirationsfag
+        {
+          id: 'extra1',
+          day: 'man',
+          start: '14:30',
+          end: '16:00',
+          title: 'Fagfordybelse',
+          type: 'undervisning',
+          ubakPct: 40
+        },
+        // 3) Parallel brik oven i en aktiv forstyrrelse må heller aldrig skjules
+        {
+          id: 'dis1',
+          day: 'tir',
+          start: '10:00',
+          end: '11:50',
+          title: 'Fest & Festkultur',
+          isDisruption: true
+        },
+        {
+          id: 'par1',
+          day: 'tir',
+          start: '10:20',
+          end: '11:50',
+          title: 'Idræt 2 (delhold)',
+          isDisruption: false,
+          parallelWithNormal: true
+        }
+      ],
+      base
+    );
+
+    const visibleMon = annotated.filter(
+      (b) => b.day === 'man' && !b._isOverwritten && !b._underDisruptionMeal
+    );
+    expect(visibleMon.map((b) => b.id)).toEqual(['m5', 'm6', 'm7', 'pf1', 'extra1']);
+
+    const visibleTue = annotated.filter(
+      (b) => b.day === 'tir' && !b._isOverwritten && !b._underDisruptionMeal
+    );
+    expect(visibleTue.map((b) => b.id)).toEqual(['dis1', 'par1']);
+  });
 });
 
 describe('14. Delte ISO-dato-hjælpere & kontrastfarve (iso-date-utils & schedule-palette)', () => {
@@ -1501,12 +1579,12 @@ describe('21. Kalender Multi-Toggle Filtre, Sommer (Jun–Aug) & Skoleårs-prese
 describe('22. Kompakt Kalender-stepper, Multi-User Sync på tværs af versioner & Universel Papirkurv (v59)', () => {
   it('bygger kompakte E26/F27 semesterpar, skifter mellem 1/3/6/12 mdr og bladrer frem/tilbage med pilene', () => {
     const pairE26 = buildCompactSemesterPairPresets({ id: 'E2026', startDate: '2026-08-09' });
-    expect(pairE26.map((p) => p.label)).toEqual(['E26', 'F27']);
+    expect(pairE26.map((p) => p.label)).toEqual(['E26', 'F27', 'E27', 'F28']);
     expect(pairE26[0].start).toBe('2026-08-01');
     expect(pairE26[1].start).toBe('2027-01-01');
 
     const pairF27 = buildCompactSemesterPairPresets({ id: 'F2027', startDate: '2027-01-06' });
-    expect(pairF27.map((p) => p.label)).toEqual(['F27', 'E27']);
+    expect(pairF27.map((p) => p.label)).toEqual(['F27', 'E27', 'F28', 'E28']);
 
     const span3 = applyCalendarMonthSpan('2027-01-01', 3);
     expect(span3).toEqual({ startDate: '2027-01-01', endDate: '2027-03-31', monthsCount: 3 });
@@ -3070,5 +3148,188 @@ describe('28. Tværgående Min Hverdag Statusmotor, Tidsvægtning, Rykkerliste &
     expect(staffDoc?.data.commonSchedule).toHaveLength(2);
     expect(JSON.stringify(staffDoc)).toContain('Lærermøde');
     expect(JSON.stringify(staffDoc)).toContain('køber rekvisitter');
+  });
+
+  it('genererer garanteret unikke brik-IDer og selvreparerer ødelagte $Date.now-skemaer, spøgelses-dubletter og halv-bredde kollisioner', () => {
+    const ids = new Set();
+    for (let i = 0; i < 200; i++) {
+      const id = createUniqueScheduleBlockId('blk');
+      expect(id).not.toContain('$Date');
+      expect(id).not.toContain('$Math');
+      ids.add(id);
+    }
+    expect(ids.size).toBe(200);
+
+    // Simulér et skema ramt af $Date.now-buggen: to identiske spøgelses-kloner kl. 16:30 + en anden brik med samme ødelagte ID
+    const deletedIds = {
+      'blk-$Date.now()': '2026-12-28T08:00:00.000Z',
+      'blk-$Date.now()-$Math.random().toString(36).slice(2, 5)': '2026-12-28T08:00:00.000Z',
+      'legit-deleted-id': '2026-12-28T08:00:00.000Z'
+    };
+    const corruptedSchedule = [
+      {
+        id: 'blk-$Date.now()',
+        day: '2027-01-06',
+        start: '16:30',
+        end: '18:00',
+        title: 'Rundvisning',
+        type: 'samvaer',
+        note: ''
+      },
+      {
+        id: 'blk-$Date.now()',
+        day: '2027-01-06',
+        start: '16:30',
+        end: '18:00',
+        title: 'Rundvisning',
+        type: 'samvaer',
+        note: ''
+      },
+      {
+        id: 'blk-$Date.now()',
+        day: '2027-01-07',
+        start: '09:00',
+        end: '12:00',
+        title: 'Værdigrundlag',
+        type: 'undervisning',
+        ubakPct: 100,
+        note: ''
+      },
+      {
+        id: 'blk-$Date.now()-$Math.random().toString(36).slice(2, 5)',
+        day: '2027-01-08',
+        start: '09:00',
+        end: '10:30',
+        title: 'Undervisning',
+        type: 'undervisning',
+        ubakPct: 50
+      },
+      {
+        id: 'blk-$Date.now()-$Math.random().toString(36).slice(2, 5)',
+        day: '2027-01-08',
+        start: '13:30',
+        end: '15:00',
+        title: 'Fællesskab',
+        type: 'samvaer',
+        ubakPct: 0
+      }
+    ];
+
+    const healed = healScheduleBlocksArray(corruptedSchedule, deletedIds);
+    expect(healed.fixed).toBeGreaterThan(0);
+    // Spøgelses-klonen kl. 16:30 fjernes (5 -> 4 brikker), mens alle 4 reelle brikker bevares med unikke IDer!
+    expect(healed.list).toHaveLength(4);
+    const healedIds = new Set(healed.list.map((b) => b.id));
+    expect(healedIds.size).toBe(4);
+    for (const hid of healedIds) {
+      expect(hid).not.toContain('$Date');
+    }
+    expect(deletedIds['blk-$Date.now()']).toBeUndefined();
+    expect(deletedIds['legit-deleted-id']).toBe('2026-12-28T08:00:00.000Z');
+
+    // Den reparerede 16:30-brik på Onsdag 06/01 får nu 100% fuld bredde (totalCols: 1)
+    const wedBlocks = healed.list.filter((b) => b.day === '2027-01-06');
+    const wedLayout = computeDayBlocksSideBySideLayout(wedBlocks);
+    const singleStyle = formatBlockHorizontalStyle(wedLayout.get(wedBlocks[0].id), 1, 2);
+    expect(singleStyle).toBe('left:1px;right:1px;');
+
+    // Og healSemesterIntegrity reparerer automatisk specialWeeks og uge-overrides på hele semesteret
+    const mockSem = {
+      specialWeeks: [
+        {
+          id: 'sw-intro',
+          week: 1,
+          dayCount: 5,
+          deletedIds: { 'blk-$Date.now()': '2026-12-28' },
+          schedule: corruptedSchedule
+        }
+      ],
+      weeks: [{ week: 2, kind: 'normal', overrideSchedule: corruptedSchedule }]
+    };
+    const semRep = healSemesterIntegrity(mockSem);
+    expect(semRep.repairedCount).toBeGreaterThan(0);
+    expect(mockSem.specialWeeks[0].schedule).toHaveLength(4);
+    expect(mockSem.weeks[0].overrideSchedule).toHaveLength(4);
+  });
+
+  it('understøtter flere kalenderpunkter på samme dato (fx elev-weekend + lærer-møde) med uafhængige spænd, weekendkvoter og sletning', () => {
+    const calDays = {};
+    const now = '2026-12-28T09:00:00.000Z';
+    const wkndId = createCalendarDayItemId();
+    const staffId = createCalendarDayItemId();
+
+    // 1) Læg Restitutionsweekend ind Fre 04/09 – Søn 06/09
+    applySpanItemMutationOnCalendarDays({
+      calDays,
+      track: 'vih',
+      dates: ['2026-09-04', '2026-09-05', '2026-09-06'],
+      orphans: [],
+      cleanTitle: 'Restitutionsweekend',
+      targetRef: null,
+      appendNew: false,
+      savedItemId: wkndId,
+      nowIso: now,
+      buildUpdatedItem: () => ({
+        title: 'Restitutionsweekend',
+        category: 'weekend',
+        weekendType: 'restitution',
+        status: 'confirmed',
+        audience: 'all'
+      })
+    });
+
+    // 2) Tilføj PF-møde (Kun lærere) på Fre 04/09 uden at overskrive Restitutionsweekend
+    applySpanItemMutationOnCalendarDays({
+      calDays,
+      track: 'vih',
+      dates: ['2026-09-04'],
+      orphans: [],
+      cleanTitle: 'PF-møde',
+      targetRef: null,
+      appendNew: true,
+      savedItemId: staffId,
+      nowIso: now,
+      buildUpdatedItem: () => ({
+        title: 'PF-møde',
+        category: 'personale',
+        status: 'confirmed',
+        audience: 'staff',
+        time: '09:00-15:00'
+      })
+    });
+
+    const friItems = getCalendarTrackItems(calDays['2026-09-04'], 'vih');
+    expect(friItems).toHaveLength(2);
+    expect(friItems.map((x) => x.title)).toEqual(['Restitutionsweekend', 'PF-møde']);
+
+    // Uafhængig spænd-detektion for hvert af de to punkter på samme dato
+    expect(detectContiguousEventSpanForItem(calDays, '2026-09-04', 'vih', { id: wkndId })).toEqual({
+      origStartIso: '2026-09-04',
+      origEndIso: '2026-09-06',
+      dayCount: 3
+    });
+    expect(detectContiguousEventSpanForItem(calDays, '2026-09-04', 'vih', { id: staffId })).toEqual({
+      origStartIso: '2026-09-04',
+      origEndIso: '2026-09-04',
+      dayCount: 1
+    });
+
+    // Slet KUN PF-møde på Fre 04/09 -> Restitutionsweekend skal blive stående!
+    const delRes = applySpanItemMutationOnCalendarDays({
+      calDays,
+      track: 'vih',
+      dates: ['2026-09-04'],
+      orphans: [],
+      cleanTitle: '',
+      targetRef: { id: staffId },
+      appendNew: false,
+      savedItemId: staffId,
+      nowIso: now,
+      buildUpdatedItem: () => ({})
+    });
+    expect(delRes.removedEntries).toHaveLength(1);
+    expect(getCalendarTrackItems(calDays['2026-09-04'], 'vih').map((x) => x.title)).toEqual([
+      'Restitutionsweekend'
+    ]);
   });
 });

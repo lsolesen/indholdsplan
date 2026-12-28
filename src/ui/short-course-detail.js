@@ -797,7 +797,6 @@ function mountShortCourseInteractiveZone({ zoneEl, store, courseId, onOpenShared
                 <div class="lesson-cards-stack">
                   ${dayMods
                     .map((m) => {
-                      const mLinks = normalizeLinksArray(m.links);
                       const modTeachers = Array.isArray(m.teachers) ? m.teachers : [];
                       const compactInits =
                         modTeachers.map((v) => tMap.get(v)?.initials || v).join('+') || '—';

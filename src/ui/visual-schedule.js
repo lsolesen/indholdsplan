@@ -1,18 +1,16 @@
-import { parseSongsList, songbookService } from '../data/songbook-service.js';
+import { parseSongsList } from '../data/songbook-service.js';
 import {
   computeVisualScheduleStats,
   evaluateDayViggoStatus,
   formatChecklistWeekSpanShort,
-  formatDanishDate,
   formatShortDayMonth,
   getWeekDatesMap,
-  isCompleteIsoDate,
   normalizeScheduleForColumns,
   resolveScheduleBlockLink
 } from '../domain/calendar-engine.js';
+import { createUniqueScheduleBlockId, healScheduleBlocksArray } from '../domain/schedule-block-id.js';
 import { computeDayBlocksSideBySideLayout, formatBlockHorizontalStyle } from '../domain/schedule-layout.js';
 import {
-  BLOCK_COLOR_SWATCHES,
   DAYS_5,
   DAYS_7,
   DISRUPTION_PALETTE,
@@ -22,22 +20,73 @@ import {
 } from '../domain/schedule-palette.js';
 import { minutesToTime, snap5, timeToMinutes } from '../domain/schedule-time.js';
 import { stripInheritedBlocksForTrackSave } from '../domain/special-week-tracks.js';
-import { deriveLinkLabel, normalizeLinksArray, renderLinksChipsHtml } from './links-helper.js';
+import { normalizeLinksArray } from './links-helper.js';
 import { bindPaletteEditorLogic } from './palette-editor.js';
 import { bindRichEditors, createCompactNoteEditorHtml } from './rich-editor.js';
 import { bindScheduleImportModalLogic, renderScheduleImportModalHtml } from './schedule-import-modal.js';
 import { renderScheduleListViewHtml } from './schedule-list-view.js';
 import {
+  measurePresentationAvailableBodyHeight,
   renderDayCheckInfoModal,
   renderHousePulseModal,
   renderPresentationOverlayHtml
 } from './schedule-overlays.js';
 import { openBrandedWeekPrint } from './schedule-print.js';
-import { bindMultiSongPickers, renderMultiSongPickerHtml } from './song-picker.js';
-import { bindTeacherMultiSelects, renderTeacherMultiSelectHtml } from './teacher-multiselect.js';
-import { escapeHtml, fdStr, showToast, showUndoToast } from './utils.js';
+import { escapeHtml, showToast, showUndoToast } from './utils.js';
+import {
+  bindVisualScheduleBlockModalEvents,
+  renderVisualScheduleBlockModalHtml
+} from './visual-schedule-block-modal.js';
 
 let activeDragPayload = null;
+/** @type {(() => void) | null} */
+let cleanupPresentationViewportSync = null;
+
+function clearPresentationViewportSync() {
+  if (typeof cleanupPresentationViewportSync === 'function') {
+    cleanupPresentationViewportSync();
+    cleanupPresentationViewportSync = null;
+  }
+}
+
+/**
+ * @param {Element | null | undefined} ghostEl
+ */
+function resetDropGhostEl(ghostEl) {
+  if (!(ghostEl instanceof HTMLElement)) return;
+  ghostEl.classList.add('hidden');
+  ghostEl.classList.remove('is-compact-30');
+  ghostEl.innerHTML = '';
+  ghostEl.removeAttribute('style');
+}
+
+function supportsBrowserNativeFullscreen() {
+  return Boolean(
+    typeof document !== 'undefined' &&
+      document.fullscreenEnabled !== false &&
+      typeof document.documentElement?.requestFullscreen === 'function'
+  );
+}
+
+function isBrowserNativeFullscreen() {
+  return Boolean(typeof document !== 'undefined' && document.fullscreenElement);
+}
+
+function requestBrowserNativeFullscreen() {
+  if (!supportsBrowserNativeFullscreen() || isBrowserNativeFullscreen()) return;
+  try {
+    const p = document.documentElement.requestFullscreen();
+    if (p && typeof p.catch === 'function') p.catch(() => {});
+  } catch {}
+}
+
+function exitBrowserNativeFullscreen() {
+  if (typeof document === 'undefined' || !document.fullscreenElement) return;
+  try {
+    const p = document.exitFullscreen?.();
+    if (p && typeof p.catch === 'function') p.catch(() => {});
+  } catch {}
+}
 let lastDragEndTs = 0;
 /** @type {Record<string, boolean>} */
 const paletteSectionOpenState = {
@@ -53,8 +102,11 @@ if (typeof window !== 'undefined' && !window.__vihGlobalVschedDragGuard) {
   const forceResetBodyDrag = () => {
     activeDragPayload = null;
     document.body?.classList.remove('is-dragging-vsched');
+    document
+      .querySelectorAll('.vsched-block.is-being-moved')
+      .forEach((el) => el.classList.remove('is-being-moved'));
     document.querySelectorAll('.vsched-drop-col.drag-over').forEach((c) => c.classList.remove('drag-over'));
-    document.querySelectorAll('.drop-ghost:not(.hidden)').forEach((g) => g.classList.add('hidden'));
+    document.querySelectorAll('.drop-ghost').forEach((g) => resetDropGhostEl(g));
   };
   window.addEventListener(
     'dragend',
@@ -129,8 +181,10 @@ function buildEditorBlockHoverHint(b, link, hasOverwrites) {
 
 /** @type {Map<string, { bySig: Record<string, { left: number, top: number }> }>} */
 const savedScheduleScrollMap = new Map();
-/** @type {Map<string, string>} */
+/** @type {Map<string, { id: string, expiresAt: number }>} */
 const pendingEditIdByScheduleKey = new Map();
+/** @type {WeakMap<HTMLElement, string>} */
+const activeScrollKeyByContainer = new WeakMap();
 const VSCHED_PREFS_STORAGE_KEY = 'vih_vsched_editor_prefs_v1';
 /** @type {{ viewLayout: 'list' | 'grid', previewAudience: 'staff' | 'student', showListPauses: boolean }} */
 const persistedVschedViewPrefs = (() => {
@@ -295,7 +349,7 @@ export function mountVisualScheduleEditor(
     onToggleOffDay = null,
     onToggleHolidayTeaching = null,
     onOpenSpecialDay = null,
-    onOpenCentralDayTypes = null,
+    onOpenCentralDayTypes: _onOpenCentralDayTypes = null,
     onNavigateWeek = null,
     onChange: rawOnChange = null,
     scheduleNotesHtml = '',
@@ -322,10 +376,8 @@ export function mountVisualScheduleEditor(
 ) {
   const days =
     Array.isArray(customDays) && customDays.length > 0 ? customDays : dayCount === 7 ? DAYS_7 : DAYS_5;
-  let items = normalizeScheduleForColumns(
-    (schedule || []).map((b) => ({ ...b })),
-    customDays
-  );
+  const healedIncoming = healScheduleBlocksArray((schedule || []).map((b) => ({ ...b })));
+  let items = normalizeScheduleForColumns(healedIncoming.list, customDays);
   const schedScrollKey = [
     mode || 'default',
     semester?.id || semesterTitle || '',
@@ -333,22 +385,40 @@ export function mountVisualScheduleEditor(
     Array.isArray(customDays) && customDays.length > 0
       ? `${customDays[0].key}..${customDays[customDays.length - 1].key}`
       : String(dayCount || 5),
-    title || ''
+    weekNum != null ? String(title || '').split(' — ')[0] : title || ''
   ].join('::');
-  const resumedEditId = pendingEditIdByScheduleKey.get(schedScrollKey) || null;
-  if (resumedEditId) pendingEditIdByScheduleKey.delete(schedScrollKey);
-  let editingId = initialEditBlockId || null || resumedEditId;
+  const pendingEntry = pendingEditIdByScheduleKey.get(schedScrollKey) || null;
+  pendingEditIdByScheduleKey.delete(schedScrollKey);
+  const resumedEditId = pendingEntry && pendingEntry.expiresAt >= Date.now() ? pendingEntry.id : null;
+  let editingId = initialEditBlockId || resumedEditId || null;
+  /** @type {string | null} */
+  let unsavedDraftBlockId = null;
+
+  const focusModalTitleInput = () => {
+    const titleInp = /** @type {HTMLInputElement | null} */ (
+      container.querySelector('#vm-form .vm-inline-title-inp, #vm-form input[name="title"]')
+    );
+    if (titleInp) {
+      titleInp.focus?.({ preventScroll: true });
+      titleInp.select?.();
+    }
+  };
 
   if (container instanceof HTMLElement) {
-    container.addEventListener(
-      'scroll',
-      (ev) => {
-        if (ev.target instanceof HTMLElement) {
-          recordSingleScrollOffset(schedScrollKey, container, ev.target);
-        }
-      },
-      { capture: true, passive: true }
-    );
+    const alreadyBound = activeScrollKeyByContainer.has(container);
+    activeScrollKeyByContainer.set(container, schedScrollKey);
+    if (!alreadyBound) {
+      container.addEventListener(
+        'scroll',
+        (ev) => {
+          const activeKey = activeScrollKeyByContainer.get(container);
+          if (activeKey && ev.target instanceof HTMLElement) {
+            recordSingleScrollOffset(activeKey, container, ev.target);
+          }
+        },
+        { capture: true, passive: true }
+      );
+    }
   }
 
   const onChange =
@@ -356,8 +426,10 @@ export function mountVisualScheduleEditor(
       ? (nextCleanSched) => {
           captureScheduleScrollState(schedScrollKey, container);
           if (editingId) {
-            pendingEditIdByScheduleKey.set(schedScrollKey, editingId);
-            queueMicrotask(() => pendingEditIdByScheduleKey.delete(schedScrollKey));
+            pendingEditIdByScheduleKey.set(schedScrollKey, {
+              id: editingId,
+              expiresAt: Date.now() + 1500
+            });
           } else {
             pendingEditIdByScheduleKey.delete(schedScrollKey);
           }
@@ -402,6 +474,13 @@ export function mountVisualScheduleEditor(
   let showPaletteEditorModal = false;
   let showScheduleImportModal = false;
   let presentationZoom = 'fit'; // 'fit' | 'large' | 'xlarge'
+  let measuredPresentBodyH = 0;
+  const closePresentationOverlay = () => {
+    showPresentationModal = false;
+    measuredPresentBodyH = 0;
+    clearPresentationViewportSync();
+    exitBrowserNativeFullscreen();
+  };
   const pxPerHour = TIMELINE_CONFIG.pixelPerHour;
   let startH = TIMELINE_CONFIG.startHour;
   let endH = TIMELINE_CONFIG.endHour;
@@ -440,7 +519,12 @@ export function mountVisualScheduleEditor(
             window.__vihSettings.customDisruptionPalette.length > 0
           ? window.__vihSettings.customDisruptionPalette
           : DISRUPTION_PALETTE;
-    return src.map((d) => ({ defaultStart: '10:00', quickOnOffDay: false, ...d, isDisruption: true }));
+    return src.map((d) => ({
+      defaultStart: '10:00',
+      quickOnOffDay: false,
+      ...d,
+      isDisruption: !d.staffOnly
+    }));
   };
   let taggedDisruptions = getActiveDisruptionList();
   let allPaletteItems = [...NORMAL_PALETTE, ...taggedDisruptions, ...SPECIAL_WEEK_PALETTE, ...checklistChips];
@@ -566,7 +650,6 @@ export function mountVisualScheduleEditor(
         : null;
     taggedDisruptions = getActiveDisruptionList();
     allPaletteItems = [...NORMAL_PALETTE, ...taggedDisruptions, ...SPECIAL_WEEK_PALETTE, ...checklistChips];
-    const quickOffDayItems = taggedDisruptions.filter((p) => p.quickOnOffDay);
 
     const stats = computeVisualScheduleStats(
       items,
@@ -969,7 +1052,9 @@ export function mountVisualScheduleEditor(
                         const isPause = b.type === 'pause';
 
                         const hasOverwrites = b._isDisruption && b._overwrites && b._overwrites.length > 0;
-                        const blkLayout = dayLayoutMap.get(String(b.id || `idx_${bIdx}`));
+                        const blkKeyBase = String(b.id || `idx_${bIdx}`);
+                        const blkLayout =
+                          dayLayoutMap.get(`${blkKeyBase}__idx_${bIdx}`) || dayLayoutMap.get(blkKeyBase);
                         const layoutStyle = formatBlockHorizontalStyle(blkLayout, 1, 2);
 
                         // Kobling til indholdsplanen ligger gemt bag skemabrikken, indtil man klikker på den!
@@ -999,7 +1084,7 @@ export function mountVisualScheduleEditor(
                             <div class="vb-compact-line">
                               <span class="vb-compact-time">${escapeHtml(b.start)}–${escapeHtml(b.end)}</span>
                               <span class="vb-compact-title">${isInhCommon ? '🌐 ' : isProjSd ? `${escapeHtml(b._fromSpecialDayIcon)} ` : ''}${b.staffOnly && !String(b.title || '').startsWith('🔒') ? '🔒 ' : ''}${escapeHtml(b.title)}</span>
-                              ${b.type === 'undervisning' ? `<span class="vb-ubak" style="font-size:.65rem;font-weight:500;line-height:1.2;padding:0 4px;">${b.ubakPct ?? 0}%</span>` : ''}
+                              ${b.type === 'undervisning' ? `<span class="vb-ubak">${b.ubakPct ?? 0}%</span>` : ''}
                             </div>
                           `
                               : `
@@ -1009,7 +1094,7 @@ export function mountVisualScheduleEditor(
                                 ${isInhCommon || b._isCommonInCombined ? '<span class="vb-ubak" title="Fra Fællesskemaet">🌐 Fælles</span>' : ''}
                                 ${previewAudience !== 'student' && !b.staffOnly && (b.teacherNote || '').trim() ? `<span title="Intern lærernote: ${escapeHtml(b.teacherNote.trim())}" style="font-size:.66rem;">🔒</span>` : ''}
                                 ${!link && !isPause && normalizeLinksArray(b.links).length > 0 ? `<span title="${normalizeLinksArray(b.links).length} link(s) på modulet">🔗${normalizeLinksArray(b.links).length > 1 ? normalizeLinksArray(b.links).length : ''}</span>` : ''}
-                                ${b.type === 'undervisning' ? `<span class="vb-ubak" style="font-size:.65rem;font-weight:500;line-height:1.2;padding:0 4px;">${b.ubakPct ?? 0}%</span>` : ''}
+                                ${b.type === 'undervisning' ? `<span class="vb-ubak">${b.ubakPct ?? 0}%</span>` : ''}
                               </span>
                             </div>
                             <div class="vb-title">${isProjSd ? `${escapeHtml(b._fromSpecialDayIcon)} ` : ''}${b.staffOnly && !String(b.title || '').startsWith('🔒') ? '🔒 ' : ''}${escapeHtml(b.title)}</div>
@@ -1037,9 +1122,22 @@ export function mountVisualScheduleEditor(
       <div class="modal ${editingId ? '' : 'hidden'}" id="vsched-modal">
         ${
           editingId
-            ? renderBlockModal(
+            ? renderVisualScheduleBlockModalHtml(
                 annotatedItems.find((x) => x.id === editingId),
-                days
+                days,
+                {
+                  semester,
+                  weekNum,
+                  mode,
+                  datesMap,
+                  teacherMap,
+                  teachersList,
+                  showSpecialSongsToggle,
+                  inheritedTrackLabel,
+                  onEditInCommonSchedule,
+                  onCustomizeCommonBlockOnTrack,
+                  onExcludeCommonBlockOnTrack
+                }
               )
             : ''
         }
@@ -1100,470 +1198,104 @@ export function mountVisualScheduleEditor(
         }
       </div>
 
-      ${showPresentationModal ? renderPresentationOverlayHtml({ annotatedItems, daysList: days, stats, dStatusMap: dayStatusMap, viggoByDay, presentationZoom, title, subtitle, datesMap, travelMeta, semester, weekNum, teacherMap, mode, hasWeekNav: typeof onNavigateWeek === 'function', presentationLayout: viewLayout, showListPauses }) : ''}
+            <div id="vpresent-modal-host">${
+              showPresentationModal
+                ? renderPresentationOverlayHtml({
+                    annotatedItems,
+                    daysList: days,
+                    stats,
+                    dStatusMap: dayStatusMap,
+                    viggoByDay,
+                    presentationZoom,
+                    title,
+                    subtitle,
+                    datesMap,
+                    travelMeta,
+                    semester,
+                    weekNum,
+                    teacherMap,
+                    mode,
+                    hasWeekNav: typeof onNavigateWeek === 'function',
+                    presentationLayout: viewLayout,
+                    showListPauses,
+                    availableBodyHeightPx: measuredPresentBodyH,
+                    isNativeFullscreen: isBrowserNativeFullscreen(),
+                    canUseNativeFullscreen: supportsBrowserNativeFullscreen()
+                  })
+                : ''
+            }</div>
     `;
+
+    if (showPresentationModal && viewLayout === 'grid' && presentationZoom === 'fit') {
+      const presHost = modalsSlot.querySelector('#vpresent-modal-host');
+      const overlayEl = /** @type {HTMLElement | null} */ (
+        presHost?.querySelector('#vsched-present-overlay') || null
+      );
+      const realAvailH = measurePresentationAvailableBodyHeight(overlayEl);
+      if (realAvailH > 0 && Math.abs(realAvailH - measuredPresentBodyH) >= 3 && presHost) {
+        measuredPresentBodyH = realAvailH;
+        presHost.innerHTML = renderPresentationOverlayHtml({
+          annotatedItems,
+          daysList: days,
+          stats,
+          dStatusMap: dayStatusMap,
+          viggoByDay,
+          presentationZoom,
+          title,
+          subtitle,
+          datesMap,
+          travelMeta,
+          semester,
+          weekNum,
+          teacherMap,
+          mode,
+          hasWeekNav: typeof onNavigateWeek === 'function',
+          presentationLayout: viewLayout,
+          showListPauses,
+          availableBodyHeightPx: measuredPresentBodyH,
+          isNativeFullscreen: isBrowserNativeFullscreen(),
+          canUseNativeFullscreen: supportsBrowserNativeFullscreen()
+        });
+      }
+    }
+
+    clearPresentationViewportSync();
+    if (showPresentationModal && typeof window !== 'undefined') {
+      let vpRaf = null;
+      const onVpChange = () => {
+        if (!showPresentationModal || !container.querySelector('#vsched-present-overlay')) {
+          clearPresentationViewportSync();
+          return;
+        }
+        if (vpRaf) cancelAnimationFrame(vpRaf);
+        vpRaf = requestAnimationFrame(() => {
+          vpRaf = null;
+          measuredPresentBodyH = 0;
+          render();
+        });
+      };
+      window.addEventListener('resize', onVpChange);
+      document.addEventListener('fullscreenchange', onVpChange);
+      cleanupPresentationViewportSync = () => {
+        if (vpRaf) cancelAnimationFrame(vpRaf);
+        window.removeEventListener('resize', onVpChange);
+        document.removeEventListener('fullscreenchange', onVpChange);
+      };
+    }
 
     bindEvents(annotatedItems);
     if (typeof onAfterRender === 'function') onAfterRender(container);
   }
 
-  function renderInheritedCommonBlockModal(b) {
-    const dayObj = days.find((d) => d.key === b.day);
-    const iso = datesMap?.[b.day] || '';
-    const trLabel = inheritedTrackLabel || 'dette spor';
-    return `
-      <div class="modal-card" style="max-width:520px;">
-        <div class="modal-head">
-          <div class="modal-head-text">
-            <span class="badge badge-info" style="margin-bottom:.25rem;">🌐 Nedarvet fra Fællesskemaet</span>
-            <h2 style="margin:0;">${escapeHtml(b.title)}</h2>
-            <div class="small muted">${escapeHtml(dayObj?.label || b.day)}${iso ? ` ${escapeHtml(formatDanishDate(iso))}` : ''} · ${escapeHtml(b.start)}–${escapeHtml(b.end)}</div>
-          </div>
-          <button type="button" class="modal-close-corner" id="vm-close" title="Luk">✕</button>
-        </div>
-
-        ${
-          (b.content || '').trim() || (b.note || '').trim()
-            ? `
-          <div class="card" style="background:var(--color-surface-50);padding:.6rem .75rem;margin-bottom:.75rem;font-size:.84rem;">
-            ${(b.note || '').trim() ? `<div><strong>Lokale / note:</strong> ${escapeHtml(b.note)}</div>` : ''}
-            ${(b.content || '').trim() ? `<div style="margin-top:2px;">${escapeHtml(b.content)}</div>` : ''}
-          </div>
-        `
-            : ''
-        }
-
-        <p class="small muted" style="margin:0 0 .75rem;line-height:1.45;">
-          Dette modul ligger i <strong>🌐 Fællesskemaet</strong> og nedarves automatisk på tværs af sporene. Vælg om du vil rette det for alle, lave en særskilt udgave kun for <strong>${escapeHtml(trLabel)}</strong>, eller undtage det på dette spor:
-        </p>
-
-        <div class="stack-form" style="gap:.45rem;">
-          ${
-            typeof onEditInCommonSchedule === 'function'
-              ? `
-            <button type="button" class="btn btn-primary btn-sm" id="btn-inh-edit-common" data-cbid="${escapeHtml(b._commonBlockId)}">
-              🌐 Redigér i Fællesskemaet (gælder alle spor) →
-            </button>
-          `
-              : ''
-          }
-          ${
-            typeof onCustomizeCommonBlockOnTrack === 'function'
-              ? `
-            <button type="button" class="btn btn-outline btn-sm" id="btn-inh-customize-track" data-cbid="${escapeHtml(b._commonBlockId)}">
-              ✂️ Tilpas kun på ${escapeHtml(trLabel)} (lav lokal kopi på sporet)
-            </button>
-          `
-              : ''
-          }
-          ${
-            typeof onExcludeCommonBlockOnTrack === 'function'
-              ? `
-            <button type="button" class="btn btn-danger-outline btn-sm" id="btn-inh-exclude-track" data-cbid="${escapeHtml(b._commonBlockId)}">
-              🚫 Undtag fra ${escapeHtml(trLabel)} (skjul fællesmodulet her)
-            </button>
-          `
-              : ''
-          }
-        </div>
-      </div>
-    `;
-  }
-
-  function renderBlockModal(b, daysList) {
-    if (!b) return '';
-    if (b._isInheritedCommon) return renderInheritedCommonBlockModal(b);
-    const link =
-      semester && weekNum && b.type !== 'pause' && !b._isDisruption
-        ? resolveScheduleBlockLink(semester, weekNum, b)
-        : null;
-    const activeBookName = songbookService.getActiveBook().name || 'HSB';
-    const hasLinkedContent = Boolean(link);
-
-    const existingStandaloneSongs = parseSongsList(b.songs);
-    const canHaveSpecialSongs = (mode === 'special' || b._isDisruption) && !link;
-    const songsInitiallyOpen =
-      canHaveSpecialSongs && (showSpecialSongsToggle || existingStandaloneSongs.length > 0);
-
-    const currentIso = datesMap?.[b.day] || (isCompleteIsoDate(b.day) ? b.day : '');
-    const useIsoDateInput = Boolean(currentIso);
-
-    const dayOptionsHtml = daysList
-      .map((d) => {
-        const dm = datesMap?.[d.key] ? ` (${formatShortDayMonth(datesMap[d.key])})` : '';
-        return `<option value="${escapeHtml(d.key)}" ${b.day === d.key ? 'selected' : ''}>${escapeHtml(d.label + dm)}</option>`;
-      })
-      .join('');
-
-    const dateTimeFieldsHtml = `
-      <div class="form-grid-3">
-        ${
-          useIsoDateInput
-            ? `
-          <label>Dato
-            <input type="date" name="isoDate" id="vm-iso-date" value="${escapeHtml(currentIso)}" required />
-          </label>
-        `
-            : `
-          <label>Dag
-            <select name="day" id="vm-day-sel">${dayOptionsHtml}</select>
-          </label>
-        `
-        }
-        <label>Start
-          <input type="time" name="start" id="vm-start-inp" value="${escapeHtml(b.start)}" required />
-        </label>
-        <label>Slut
-          <input type="time" name="end" id="vm-end-inp" value="${escapeHtml(b.end)}" required />
-        </label>
-      </div>
-    `;
-
-    const showStaffOnlyToggle = mode !== 'base' && !hasLinkedContent;
-    const typeAndUbakFieldsHtml = `
-      <div class="vm-type-ubak-grid ${showStaffOnlyToggle ? 'has-staff-toggle' : ''}">
-        <label>Type
-          <select name="type" id="vm-type-sel">
-            <option value="undervisning" ${b.type === 'undervisning' ? 'selected' : ''}>Undervisning</option>
-            <option value="samvaer" ${b.type === 'samvaer' ? 'selected' : ''}>Pæd. samvær</option>
-            <option value="frivillig" ${b.type === 'frivillig' ? 'selected' : ''}>Frivilligt</option>
-            <option value="praktisk" ${b.type === 'praktisk' ? 'selected' : ''}>Praktisk</option>
-            <option value="pause" ${b.type === 'pause' ? 'selected' : ''}>Måltid</option>
-          </select>
-        </label>
-        <label id="vm-ubak-wrap" class="${b.type === 'undervisning' && !b.staffOnly ? '' : 'hidden'}">UBAK %
-          <input type="number" name="ubakPct" id="vm-ubak-inp" min="0" max="100" value="${b.type === 'undervisning' ? (b.ubakPct ?? 50) : 0}" />
-        </label>
-        ${
-          showStaffOnlyToggle
-            ? `
-          <label class="vm-staffonly-pill ${b.staffOnly ? 'is-on' : ''}" id="vm-staffonly-lbl" title="Slået til: Brikken vises KUN på lærerskemaet og Lærer-QR (skjules helt på Elev-QR og i officielle PDF-indholdsplaner)">
-            <input type="checkbox" name="staffOnly" id="vm-staffonly-chk" ${b.staffOnly ? 'checked' : ''} />
-            <span>🔒 Kun for lærere</span>
-          </label>
-        `
-            : ''
-        }
-      </div>
-    `;
-
-    const colorSwatchesHtml = `
-      <div class="color-palette-field">
-        <span class="field-label">Farve</span>
-        <input type="hidden" name="color" id="vm-color-val" value="${escapeHtml((b.color || '#2563eb').toLowerCase())}" />
-        <div class="swatch-grid">
-          ${BLOCK_COLOR_SWATCHES.map((sw) => {
-            const isAct = (b.color || '').toLowerCase() === sw.color.toLowerCase();
-            return `
-              <button type="button" class="color-swatch-btn ${isAct ? 'is-active' : ''}" data-hex="${sw.color}" style="background:${sw.color};color:${sw.textColor};" title="${escapeHtml(sw.label)}">
-                ${isAct ? '✓' : ''}
-              </button>
-            `;
-          }).join('')}
-        </div>
-      </div>
-    `;
-
-    const overwritesInfoHtml =
-      b._isDisruption && b._overwrites && b._overwrites.length > 0
-        ? `
-          <div class="overwrites-info-box">
-            <strong>↷ Aflyser i normalskemaet (skjult &amp; tæller 0 t. mens denne brik ligger her):</strong>
-            <div class="chip-wrap" style="margin-top:.35rem;">
-              ${b._overwrites.map((o) => `<span class="chip" style="background:#fee2e2;color:#991b1b;text-decoration:line-through;">${escapeHtml(o.title)} (${escapeHtml(o.start)}–${escapeHtml(o.end)})</span>`).join('')}
-            </div>
-          </div>
-        `
-        : '';
-
-    if (hasLinkedContent) {
-      return `
-        <div class="modal-card" style="max-width:580px;">
-          <div class="modal-head">
-            <div class="modal-head-text">
-              <h2 style="margin:0;">${escapeHtml(b.title)}${currentIso ? ` — ${escapeHtml(formatDanishDate(currentIso))}` : ''}</h2>
-              <div class="small muted">${escapeHtml(b.start)}–${escapeHtml(b.end)}</div>
-            </div>
-            <button type="button" class="modal-close-corner" id="vm-close" title="Luk">✕</button>
-          </div>
-
-          <form id="vm-form">
-            ${overwritesInfoHtml}
-
-            ${
-              link?.kind === 'single'
-                ? (
-                    () => {
-                      const off = link.offering;
-                      const les = link.lesson;
-                      const curStatus = les?.status || 'ide';
-                      const showCourseSongs = Boolean(off.enableSongLog);
-                      return `
-                <div class="linked-lesson-panel" style="margin-top:0;margin-bottom:.85rem;">
-                  <div class="llp-head">
-                    <div>
-                      <span class="badge badge-info">🔗 Indholdsplan · 1-til-1 Fællesfag</span>
-                    </div>
-                    <button type="button" class="btn btn-sm btn-outline btn-jump-offering" data-group="${escapeHtml(off.group)}" data-oid="${escapeHtml(off.id)}">
-                      Åbn hele ${escapeHtml(off.title)} →
-                    </button>
-                  </div>
-
-                  <div class="form-grid" style="grid-template-columns: 1fr 145px;">
-                    <label style="margin-bottom:.45rem;">Planlagt emne på dagen (${escapeHtml(formatDanishDate(link.isoDate))})
-                      <input type="text" name="linkedTitle" value="${escapeHtml(les?.title || '')}" placeholder="Fx Fortælleaften, gæst eller tema..." />
-                    </label>
-                    <label style="margin-bottom:.45rem;">Status
-                      <select name="linkedStatus">
-                        <option value="ide" ${curStatus === 'ide' ? 'selected' : ''}>💡 Idé</option>
-                        <option value="forespurgt" ${curStatus === 'forespurgt' ? 'selected' : ''}>📩 Forespurgt</option>
-                        <option value="bekraeftet" ${curStatus === 'bekraeftet' ? 'selected' : ''}>✅ Bekræftet</option>
-                      </select>
-                    </label>
-                  </div>
-
-                  <label style="margin-bottom:.5rem;">Beskrivelse / indhold
-                    <textarea name="linkedContent" rows="2" placeholder="Kort beskrivelse af indholdet denne gang...">${escapeHtml(les?.content || '')}</textarea>
-                  </label>
-
-                  ${
-                    showCourseSongs
-                      ? renderMultiSongPickerHtml({
-                          pickerId: `vm-linked-songs-${b.id}`,
-                          songsString: les?.songs || '',
-                          editionLabel: activeBookName
-                        })
-                      : ''
-                  }
-                </div>
-              `;
-                    }
-                  )()
-                : ''
-            }
-
-            ${
-              link?.kind === 'parallel'
-                ? `
-              <div class="linked-lesson-panel" style="margin-top:0;margin-bottom:.85rem;">
-                <div class="llp-head">
-                  <div>
-                    <span class="badge badge-info">🏠 Hvad sker der i huset? (${link.items.length} parallelle hold)</span>
-                  </div>
-                </div>
-                <div class="small muted" style="margin-bottom:.45rem;">
-                  Her er alle aktive hold i <strong>${escapeHtml(b.title)}</strong> på ${escapeHtml(formatDanishDate(link.isoDate))}. Du kan skrive eller rette dagens emne direkte ud for hvert hold:
-                </div>
-                <div class="llp-parallel-list" style="max-height:250px;">
-                  ${link.items
-                    .map(({ offering: off, lesson: les }) => {
-                      const inits = (off.teachers || [])
-                        .map((e) => teacherMap.get(e)?.initials || '')
-                        .filter(Boolean)
-                        .join('+');
-                      return `
-                      <div class="llp-parallel-edit-row">
-                        <div class="llp-pe-meta">
-                          <strong>${escapeHtml(off.title)}</strong>
-                          ${inits && !(off.title || '').includes(`(${inits})`) ? `<span class="chip" style="margin:0;font-size:.7rem;">${escapeHtml(inits)}</span>` : ''}
-                        </div>
-                        <input type="text" class="parallel-topic-inp"
-                               data-oid="${escapeHtml(off.id)}"
-                               data-lid="${escapeHtml(les?.id || '')}"
-                               data-orig="${escapeHtml(les?.title || '')}"
-                               value="${escapeHtml(les?.title || '')}"
-                               placeholder="Skriv dagens emne for holdet..." />
-                        <button type="button" class="link-btn btn-jump-offering" data-group="${escapeHtml(off.group)}" data-oid="${escapeHtml(off.id)}">Åbn →</button>
-                      </div>
-                    `;
-                    })
-                    .join('')}
-                </div>
-              </div>
-            `
-                : ''
-            }
-
-            <details class="collapsible-card" style="border:1px solid var(--border);border-radius:8px;margin-bottom:.5rem;">
-              <summary class="collapsible-summary" style="padding:.55rem .8rem;">
-                <span class="small"><strong>⚙️ Tilpas skemabrik i denne uge</strong> (dato, tidspunkt, farve)</span>
-                <span class="summary-chevron" aria-hidden="true"><svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="5 7.5 10 12.5 15 7.5"></polyline></svg></span>
-              </summary>
-              <div class="collapsible-body stack-form" style="padding:.75rem .85rem;">
-                <label>Modultitel i skemaet
-                  <input type="text" name="title" value="${escapeHtml(b.title)}" required />
-                </label>
-                ${dateTimeFieldsHtml}
-                ${typeAndUbakFieldsHtml}
-                <label>Skemanote / lokale (valgfri)
-                  <input type="text" name="note" value="${escapeHtml(b.note || '')}" placeholder="Fx Foredragssalen, Hal 1..." />
-                </label>
-                ${colorSwatchesHtml}
-              </div>
-            </details>
-
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-top:1rem;gap:.5rem;">
-              <div style="display:flex;gap:.4rem;">
-                <button type="button" class="btn btn-sm btn-danger-outline" id="vm-delete">Slet fra skema</button>
-                <button type="button" class="btn btn-sm btn-outline" id="vm-dup">Duplikér</button>
-              </div>
-              <button type="submit" class="btn btn-primary">Gem ændringer</button>
-            </div>
-          </form>
-        </div>
-      `;
-    }
-
-    const bLinks = normalizeLinksArray(b.links);
-    const hideDescInitially = b.type === 'pause' && !(b.content || '').trim() && bLinks.length === 0;
-    const dayFallbackLbl = daysList.find((d) => d.key === b.day)?.label || '';
-    const subPrefix = currentIso
-      ? `${escapeHtml(formatDanishDate(currentIso))} · `
-      : dayFallbackLbl
-        ? `${escapeHtml(dayFallbackLbl)} · `
-        : '';
-
-    return `
-      <div class="modal-card vm-compact-modal" style="max-width:610px;">
-        <form id="vm-form">
-          <div class="modal-head vm-editable-modal-head">
-            <div class="modal-head-text" style="flex:1;min-width:0;">
-              <input
-                type="text"
-                name="title"
-                class="vm-inline-title-inp"
-                value="${escapeHtml(b.title)}"
-                placeholder="Modultitel..."
-                aria-label="Modultitel"
-                required
-              />
-              <div class="small muted" id="vm-live-sub">${subPrefix}${escapeHtml(b.start)}–${escapeHtml(b.end)}</div>
-            </div>
-            <button type="button" class="modal-close-corner" id="vm-close" title="Luk">✕</button>
-          </div>
-
-          ${overwritesInfoHtml}
-
-          <div class="stack-form">
-            ${dateTimeFieldsHtml}
-            ${typeAndUbakFieldsHtml}
-            ${
-              mode !== 'base' && (teachersList || []).length > 0
-                ? `
-              <div id="vm-teachers-section" class="${b.type === 'pause' ? 'hidden' : ''}">
-                ${renderTeacherMultiSelectHtml({
-                  fieldName: 'blockTeachers',
-                  selectedIds: Array.isArray(b.teachers) ? b.teachers : [],
-                  teachers: teachersList,
-                  label: 'Undervisere på modulet (valgfri)',
-                  placeholder: 'Søg fast eller ekstern lærer...',
-                  compact: true
-                })}
-              </div>
-            `
-                : ''
-            }
-
-            ${
-              mode !== 'base'
-                ? `
-              <div id="vm-desc-section" class="vm-desc-section ${hideDescInitially ? 'hidden' : ''}">
-                <div class="vm-desc-head">
-                  <label for="vm-content-ta" id="vm-desc-label" class="field-label" style="margin:0;">
-                    ${b.type === 'undervisning' ? '📋 Indholdsplan &amp; UBAK-perspektiv' : '📋 Beskrivelse af modulet'}
-                  </label>
-                  <button type="button" class="btn btn-sm btn-outline" id="vm-toggle-link-adder" style="padding:.18rem .52rem;font-size:.76rem;">🔗 Tilføj link</button>
-                </div>
-                <textarea id="vm-content-ta" name="content" rows="2" placeholder="Skriv kort beskrivelse af modulet (fx indhold, aktiviteter, oplæg eller rammer)...">${escapeHtml(b.content || '')}</textarea>
-                <div id="vm-links-wrap" class="les-links-box ${bLinks.length > 0 ? '' : 'hidden'}">
-                  <input type="hidden" id="vm-links-json" value="${escapeHtml(JSON.stringify(bLinks))}" />
-                  <div class="les-links-chips" id="vm-links-chips">${renderLinksChipsHtml(bLinks)}</div>
-                  <div class="les-link-adder hidden" id="vm-link-adder">
-                    <input type="url" id="vm-link-url" class="les-link-url-inp" placeholder="Indsæt URL (fx Google Docs, Slides, rute, PDF)..." />
-                    <input type="text" id="vm-link-lbl" class="les-link-lbl-inp" placeholder="Kort titel (valgfrit)" />
-                    <button type="button" class="btn btn-sm btn-primary" id="vm-link-commit">Tilføj</button>
-                    <button type="button" class="btn btn-sm btn-outline" id="vm-link-cancel">✕</button>
-                  </div>
-                </div>
-              </div>
-            `
-                : ''
-            }
-
-            ${
-              mode !== 'base'
-                ? `
-              <div class="vm-notes-grid">
-                <label>Skemanote / lokale (for alle)
-                  <input type="text" name="note" value="${escapeHtml(b.note || '')}" placeholder="Fx Foredragssalen, Hal 1..." />
-                </label>
-                <label title="Vises kun for lærere (og på Lærer-QR) — sendes aldrig med på Elev-QR eller officiel PDF">🔒 Intern lærernote (kun lærere)
-                  <input type="text" name="teacherNote" value="${escapeHtml(b.teacherNote || '')}" placeholder="Fx RT+JK køber ind, MO kører bil..." />
-                </label>
-              </div>
-            `
-                : `
-              <label>Skemanote / lokale (valgfri)
-                <input type="text" name="note" value="${escapeHtml(b.note || '')}" placeholder="Fx Foredragssalen, Hal 1, mødested..." />
-              </label>
-            `
-            }
-
-            ${colorSwatchesHtml}
-
-            ${
-              canHaveSpecialSongs
-                ? `
-              <div id="vm-songs-section" class="${b.type === 'pause' ? 'hidden' : ''}">
-                <button type="button" class="btn-link-tiny ${songsInitiallyOpen ? 'hidden' : ''}" id="btn-enable-special-songs">
-                  + 🎵 Tilføj fællessange til modulet
-                </button>
-                <div id="vm-standalone-songs-box" class="${songsInitiallyOpen ? '' : 'hidden'}">
-                  ${renderMultiSongPickerHtml({
-                    pickerId: `vm-songs-${b.id}`,
-                    songsString: b.songs || '',
-                    editionLabel: activeBookName
-                  })}
-                </div>
-              </div>
-            `
-                : ''
-            }
-
-            ${
-              mode === 'week_override'
-                ? `
-              <label id="vm-cancels-normal-wrap" class="checkbox-line ${b.type === 'pause' ? 'hidden' : ''}" style="margin:.1rem 0 .2rem;" title="Slået til: aflyser og skjuler overlappende normalfag i denne uge. Slået fra: lægger sig side om side med normalfagene.">
-                <input type="checkbox" name="cancelsNormal" ${b._isDisruption ? 'checked' : ''} />
-                <span>Aflyser overlappende normalfag i denne uge (slå fra for side-om-side)</span>
-              </label>
-            `
-                : ''
-            }
-          </div>
-
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-top:1rem;gap:.5rem;">
-            <div style="display:flex;gap:.4rem;">
-              <button type="button" class="btn btn-sm btn-danger-outline" id="vm-delete">Slet fra skema</button>
-              <button type="button" class="btn btn-sm btn-outline" id="vm-dup">Duplikér</button>
-            </div>
-            <button type="submit" class="btn btn-primary">Gem ændringer</button>
-          </div>
-        </form>
-      </div>
-    `;
-  }
-
   function clearDragState() {
+    activeDragPayload = null;
+    document.body.classList.remove('is-dragging-vsched');
     container.querySelectorAll('.vsched-block.is-being-moved').forEach((el) => {
       el.classList.remove('is-being-moved');
     });
     container.querySelectorAll('.drop-ghost').forEach((g) => {
-      g.classList.add('hidden');
+      resetDropGhostEl(g);
     });
-    activeDragPayload = null;
-    document.body.classList.remove('is-dragging-vsched');
-    container.querySelectorAll('.drop-ghost').forEach((g) => g.classList.add('hidden'));
     container.querySelectorAll('.vsched-drop-col').forEach((c) => c.classList.remove('drag-over'));
   }
 
@@ -1731,10 +1463,21 @@ export function mountVisualScheduleEditor(
     // 📺 Lærermøde / Fuldskærm-visning
     container.querySelector('#btn-vsched-present')?.addEventListener('click', () => {
       showPresentationModal = true;
+      measuredPresentBodyH = 0;
+      requestBrowserNativeFullscreen();
+      render();
+    });
+    container.querySelector('#vp-native-fs')?.addEventListener('click', () => {
+      measuredPresentBodyH = 0;
+      if (isBrowserNativeFullscreen()) {
+        exitBrowserNativeFullscreen();
+      } else {
+        requestBrowserNativeFullscreen();
+      }
       render();
     });
     container.querySelector('#vp-close')?.addEventListener('click', () => {
-      showPresentationModal = false;
+      closePresentationOverlay();
       render();
     });
     container.querySelector('#vp-open-hp')?.addEventListener('click', () => {
@@ -1769,7 +1512,7 @@ export function mountVisualScheduleEditor(
           dayExisting.length > 0 ? Math.max(...dayExisting.map((x) => timeToMinutes(x.end))) : 9 * 60;
         const startMin = Math.min(22 * 60, Math.max(8 * 60, snap5(lastEnd)));
         const newBlk = {
-          id: `blk-${Date.now()}`,
+          id: createUniqueScheduleBlockId('blk'),
           day: dayKey,
           title: mode === 'special' ? 'Ny aktivitet' : 'Nyt indslag',
           keepOnOffDay: true,
@@ -1780,13 +1523,17 @@ export function mountVisualScheduleEditor(
           type: 'undervisning',
           ubakPct: 50,
           note: '',
-          ...(mode === 'week_override' ? { isDisruption: true } : {})
+          ...(mode === 'week_override' ? { isDisruption: false, parallelWithNormal: true } : {})
         };
+        if (unsavedDraftBlockId) {
+          items = items.filter((x) => x.id !== unsavedDraftBlockId);
+        }
         items = [...items, newBlk];
+        unsavedDraftBlockId = newBlk.id;
         editingId = newBlk.id;
         showSpecialSongsToggle = false;
         render();
-        if (onChange) onChange(stripInheritedBlocksForTrackSave(items));
+        focusModalTitleInput();
       });
     });
     container.querySelectorAll('.vslist-row').forEach((rowEl) => {
@@ -1794,17 +1541,21 @@ export function mountVisualScheduleEditor(
         if (/** @type {HTMLElement} */ (e.target).closest('button, a')) return;
         const r = /** @type {HTMLElement} */ (rowEl);
         if (r.dataset.sdid && onOpenSpecialDay) {
-          showPresentationModal = false;
+          closePresentationOverlay();
           onOpenSpecialDay(r.dataset.sdid);
           return;
         }
         const blkObj = annotatedItems.find((x) => x.id === r.dataset.bid);
         if (readOnly) {
           if (blkObj && typeof onSelectCombinedBlock === 'function') {
-            showPresentationModal = false;
+            closePresentationOverlay();
             onSelectCombinedBlock(blkObj);
           }
           return;
+        }
+        if (unsavedDraftBlockId && unsavedDraftBlockId !== r.dataset.bid) {
+          items = items.filter((x) => x.id !== unsavedDraftBlockId);
+          unsavedDraftBlockId = null;
         }
         editingId = r.dataset.bid || null;
         showSpecialSongsToggle = false;
@@ -1814,6 +1565,7 @@ export function mountVisualScheduleEditor(
     container.querySelectorAll('.vp-zoom-btn').forEach((zb) => {
       zb.addEventListener('click', () => {
         presentationZoom = zb.dataset.zoom || 'fit';
+        measuredPresentBodyH = 0;
         render();
       });
     });
@@ -1826,14 +1578,14 @@ export function mountVisualScheduleEditor(
     container.querySelectorAll('.vpresent-block').forEach((pBlk) => {
       pBlk.addEventListener('click', () => {
         if (pBlk.dataset.sdid && onOpenSpecialDay) {
-          showPresentationModal = false;
+          closePresentationOverlay();
           onOpenSpecialDay(pBlk.dataset.sdid);
           return;
         }
         if (readOnly) {
           const found = annotatedItems.find((x) => x.id === pBlk.dataset.bid);
           if (found && typeof onSelectCombinedBlock === 'function') {
-            showPresentationModal = false;
+            closePresentationOverlay();
             onSelectCombinedBlock(found);
           }
           return;
@@ -1968,6 +1720,12 @@ export function mountVisualScheduleEditor(
 
     const renderLiveDropGhost = (colEl, ghostEl, clientY) => {
       if (!(colEl instanceof HTMLElement) || !(ghostEl instanceof HTMLElement) || !activeDragPayload) return;
+      container.querySelectorAll('.vsched-drop-col').forEach((other) => {
+        if (other !== colEl) {
+          other.classList.remove('drag-over');
+          resetDropGhostEl(other.querySelector('.drop-ghost'));
+        }
+      });
       const dur = Number(activeDragPayload.duration || 90);
       const startMin = computeDroppedStartMin(colEl, clientY, activeDragPayload);
       const endMin = Math.min(24 * 60, startMin + dur);
@@ -2105,6 +1863,10 @@ export function mountVisualScheduleEditor(
             }
             return;
           }
+          if (unsavedDraftBlockId && unsavedDraftBlockId !== blk.dataset.bid) {
+            items = items.filter((x) => x.id !== unsavedDraftBlockId);
+            unsavedDraftBlockId = null;
+          }
           editingId = blk.dataset.bid;
           showSpecialSongsToggle = false;
           render();
@@ -2123,7 +1885,7 @@ export function mountVisualScheduleEditor(
         container.querySelectorAll('.vsched-drop-col.drag-over').forEach((other) => {
           if (other !== col) {
             other.classList.remove('drag-over');
-            other.querySelector('.drop-ghost')?.classList.add('hidden');
+            resetDropGhostEl(other.querySelector('.drop-ghost'));
           }
         });
         col.classList.add('drag-over');
@@ -2168,7 +1930,7 @@ export function mountVisualScheduleEditor(
             rafId = null;
           }
           col.classList.remove('drag-over');
-          ghost?.classList.add('hidden');
+          resetDropGhostEl(ghost);
         }
       });
 
@@ -2201,7 +1963,7 @@ export function mountVisualScheduleEditor(
           commit([
             ...items,
             {
-              id: `blk-$Date.now()-$Math.random().toString(36).slice(2, 5)`,
+              id: createUniqueScheduleBlockId('blk'),
               day,
               title: p.title,
               keepOnOffDay: true,
@@ -2213,7 +1975,7 @@ export function mountVisualScheduleEditor(
               ubakPct: p.ubakPct,
               note: '',
               ...(p.staffOnly ? { staffOnly: true } : {}),
-              ...(p.isDisruption
+              ...(p.isDisruption && !p.staffOnly
                 ? { isDisruption: true, parallelWithNormal: false }
                 : mode === 'week_override'
                   ? { isDisruption: false, parallelWithNormal: true }
@@ -2256,7 +2018,7 @@ export function mountVisualScheduleEditor(
           Math.min(endH * 60 - 30, snap5(startH * 60 + (relY / pxPerHour) * 60))
         );
         const newBlk = {
-          id: `blk-$Date.now()`,
+          id: createUniqueScheduleBlockId('blk'),
           day: col.dataset.day,
           title: mode === 'special' ? 'Ny aktivitet' : 'Nyt indslag',
           keepOnOffDay: true,
@@ -2267,13 +2029,17 @@ export function mountVisualScheduleEditor(
           type: 'undervisning',
           ubakPct: 50,
           note: '',
-          ...(mode === 'week_override' ? { isDisruption: true } : {})
+          ...(mode === 'week_override' ? { isDisruption: false, parallelWithNormal: true } : {})
         };
+        if (unsavedDraftBlockId) {
+          items = items.filter((x) => x.id !== unsavedDraftBlockId);
+        }
         items = [...items, newBlk];
+        unsavedDraftBlockId = newBlk.id;
         editingId = newBlk.id;
         showSpecialSongsToggle = false;
         render();
-        if (onChange) onChange(stripInheritedBlocksForTrackSave(items));
+        focusModalTitleInput();
       });
     });
 
@@ -2333,412 +2099,48 @@ export function mountVisualScheduleEditor(
     });
 
     if (editingId) {
-      const currentBlock = annotatedItems.find((x) => x.id === editingId);
-      const currentLink =
-        semester && weekNum && currentBlock && currentBlock.type !== 'pause' && !currentBlock._isDisruption
-          ? resolveScheduleBlockLink(semester, weekNum, currentBlock)
-          : null;
-
-      bindMultiSongPickers(container, () => window.__vihSettings?.customSongs || []);
-      bindTeacherMultiSelects(container.querySelector('#vm-form'));
-
-      container.querySelector('#btn-enable-special-songs')?.addEventListener('click', (ev) => {
-        showSpecialSongsToggle = true;
-        /** @type {HTMLElement} */ (ev.currentTarget).classList.add('hidden');
-        const box = container.querySelector('#vm-standalone-songs-box');
-        box?.classList.remove('hidden');
-        /** @type {HTMLInputElement | null} */ (
-          box?.querySelector('input[type="text"], input[type="search"]')
-        )?.focus({ preventScroll: true });
-      });
-
-      const vmTypeSel = /** @type {HTMLSelectElement | null} */ (container.querySelector('#vm-type-sel'));
-      const vmStaffChk = /** @type {HTMLInputElement | null} */ (
-        container.querySelector('#vm-staffonly-chk')
-      );
-      const vmStaffLbl = container.querySelector('#vm-staffonly-lbl');
-      vmStaffChk?.addEventListener('change', () => {
-        vmStaffLbl?.classList.toggle('is-on', vmStaffChk.checked);
-        if (vmStaffChk.checked && vmTypeSel) {
-          if (vmTypeSel.value === 'undervisning' || vmTypeSel.value === 'samvaer') {
-            vmTypeSel.value = 'praktisk';
-          }
-          container.querySelector('#vm-ubak-wrap')?.classList.add('hidden');
-        } else if (vmTypeSel) {
-          vmTypeSel.dispatchEvent(new Event('change'));
+      const cancelOrCloseBlockModal = () => {
+        if (unsavedDraftBlockId && editingId === unsavedDraftBlockId) {
+          items = items.filter((x) => x.id !== unsavedDraftBlockId);
         }
-      });
-      vmTypeSel?.addEventListener('change', () => {
-        const nextType = vmTypeSel.value;
-        if (vmStaffChk?.checked && (nextType === 'undervisning' || nextType === 'samvaer')) {
-          vmStaffChk.checked = false;
-          vmStaffLbl?.classList.remove('is-on');
-        }
-        const isUv = nextType === 'undervisning' && !vmStaffChk?.checked;
-        const isMeal = nextType === 'pause';
-        container.querySelector('#vm-ubak-wrap')?.classList.toggle('hidden', !isUv);
-        const ubakInp = /** @type {HTMLInputElement | null} */ (container.querySelector('#vm-ubak-inp'));
-        if (isUv && ubakInp && Number(ubakInp.value || 0) === 0) {
-          ubakInp.value = '50';
-        }
-        const descSec = container.querySelector('#vm-desc-section');
-        const descLbl = container.querySelector('#vm-desc-label');
-        const descTa = /** @type {HTMLTextAreaElement | null} */ (container.querySelector('#vm-content-ta'));
-        const linksJsonEl = /** @type {HTMLInputElement | null} */ (
-          container.querySelector('#vm-links-json')
-        );
-        if (descLbl) {
-          descLbl.textContent = isUv ? '📋 Indholdsplan & UBAK-perspektiv' : '📋 Beskrivelse af modulet';
-        }
-        if (descSec) {
-          const hasTxt = Boolean((descTa?.value || '').trim());
-          const hasLnks = Boolean(linksJsonEl?.value && linksJsonEl.value !== '[]');
-          descSec.classList.toggle('hidden', isMeal && !hasTxt && !hasLnks);
-        }
-        container.querySelector('#vm-songs-section')?.classList.toggle('hidden', isMeal);
-        container.querySelector('#vm-teachers-section')?.classList.toggle('hidden', isMeal);
-        container.querySelector('#vm-cancels-normal-wrap')?.classList.toggle('hidden', isMeal);
-      });
-
-      // 🔗 Modul-links i skemabrik-modalen
-      const vmLinksWrap = container.querySelector('#vm-links-wrap');
-      const vmLinksJson = container.querySelector('#vm-links-json');
-      const vmLinksChips = container.querySelector('#vm-links-chips');
-      const vmLinkAdder = container.querySelector('#vm-link-adder');
-      const vmUrlInp = container.querySelector('#vm-link-url');
-      const vmLblInp = container.querySelector('#vm-link-lbl');
-
-      if (vmLinksWrap && vmLinksJson) {
-        const readVmLinks = () => {
-          try {
-            return normalizeLinksArray(JSON.parse(vmLinksJson.value || '[]'));
-          } catch {
-            return [];
-          }
-        };
-        const writeVmLinks = (arr) => {
-          const clean = normalizeLinksArray(arr);
-          vmLinksJson.value = JSON.stringify(clean);
-          if (vmLinksChips) vmLinksChips.innerHTML = renderLinksChipsHtml(clean);
-          const adderOpen = vmLinkAdder && !vmLinkAdder.classList.contains('hidden');
-          vmLinksWrap.classList.toggle('hidden', clean.length === 0 && !adderOpen);
-        };
-        const openVmAdder = () => {
-          vmLinksWrap.classList.remove('hidden');
-          vmLinkAdder?.classList.remove('hidden');
-          vmUrlInp?.focus({ preventScroll: true });
-        };
-        const closeVmAdder = () => {
-          vmLinkAdder?.classList.add('hidden');
-          if (vmUrlInp) vmUrlInp.value = '';
-          if (vmLblInp) vmLblInp.value = '';
-          if (readVmLinks().length === 0) vmLinksWrap.classList.add('hidden');
-        };
-        const commitVmLink = () => {
-          let u = (vmUrlInp?.value || '').trim();
-          if (!u) return;
-          if (!/^https?:\/\//i.test(u) && !/^mailto:/i.test(u)) u = `https://${u}`;
-          const lbl = (vmLblInp?.value || '').trim() || deriveLinkLabel(u);
-          writeVmLinks([...readVmLinks(), { url: u, label: lbl }]);
-          if (vmUrlInp) vmUrlInp.value = '';
-          if (vmLblInp) vmLblInp.value = '';
-          vmLinkAdder?.classList.add('hidden');
-        };
-
-        container.querySelector('#vm-toggle-link-adder')?.addEventListener('click', () => {
-          if (vmLinkAdder?.classList.contains('hidden')) openVmAdder();
-          else closeVmAdder();
-        });
-        container.querySelector('#vm-link-commit')?.addEventListener('click', commitVmLink);
-        container.querySelector('#vm-link-cancel')?.addEventListener('click', closeVmAdder);
-        [vmUrlInp, vmLblInp].forEach((inp) => {
-          inp?.addEventListener('keydown', (ev) => {
-            if (ev.key === 'Enter') {
-              ev.preventDefault();
-              commitVmLink();
-            }
-            if (ev.key === 'Escape') {
-              ev.preventDefault();
-              closeVmAdder();
-            }
-          });
-        });
-        vmLinksChips?.addEventListener('click', (ev) => {
-          const rem = ev.target.closest('.les-link-remove');
-          if (rem) {
-            const idx = Number(rem.dataset.lidx);
-            writeVmLinks(readVmLinks().filter((_, i) => i !== idx));
-            return;
-          }
-          if (ev.target.closest('.les-link-add-more')) openVmAdder();
-        });
-      }
-
-      const hiddenColor = container.querySelector('#vm-color-val');
-      const syncSwatchUi = (hex) => {
-        if (!hiddenColor) return;
-        hiddenColor.value = hex;
-        container.querySelectorAll('.color-swatch-btn').forEach((btn) => {
-          const match = btn.dataset.hex.toLowerCase() === hex.toLowerCase();
-          btn.classList.toggle('is-active', match);
-          btn.textContent = match ? '✓' : '';
-        });
-      };
-      container.querySelectorAll('.color-swatch-btn').forEach((btn) => {
-        btn.addEventListener('click', () => syncSwatchUi(btn.dataset.hex));
-      });
-      const liveSubEl = container.querySelector('#vm-live-sub');
-      const isoInpEl = /** @type {HTMLInputElement | null} */ (container.querySelector('#vm-iso-date'));
-      const daySelEl = /** @type {HTMLSelectElement | null} */ (container.querySelector('#vm-day-sel'));
-      const startInpEl = /** @type {HTMLInputElement | null} */ (container.querySelector('#vm-start-inp'));
-      const endInpEl = /** @type {HTMLInputElement | null} */ (container.querySelector('#vm-end-inp'));
-      const refreshLiveHeaderSub = () => {
-        if (!liveSubEl) return;
-        const sVal = startInpEl?.value || currentBlock?.start || '';
-        const eVal = endInpEl?.value || currentBlock?.end || '';
-        if (isoInpEl && isCompleteIsoDate(isoInpEl.value)) {
-          liveSubEl.textContent = `${formatDanishDate(isoInpEl.value)} · ${sVal}–${eVal}`;
-        } else if (daySelEl) {
-          const dLbl = days.find((d) => d.key === daySelEl.value)?.label || '';
-          liveSubEl.textContent = dLbl ? `${dLbl} · ${sVal}–${eVal}` : `${sVal}–${eVal}`;
-        } else {
-          liveSubEl.textContent = `${sVal}–${eVal}`;
-        }
-      };
-      [isoInpEl, daySelEl, startInpEl, endInpEl].forEach((el) => {
-        el?.addEventListener('change', refreshLiveHeaderSub);
-        el?.addEventListener('input', refreshLiveHeaderSub);
-      });
-
-      container.querySelectorAll('.btn-jump-offering').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          const targetView = GROUP_TO_VIEW[btn.dataset.group] || 'faelles';
-          editingId = null;
-          window.dispatchEvent(
-            new CustomEvent('vih:navigate', { detail: { view: targetView, sub: btn.dataset.oid } })
-          );
-        });
-      });
-
-      container.querySelector('#vm-close')?.addEventListener('click', () => {
+        unsavedDraftBlockId = null;
         editingId = null;
+        pendingEditIdByScheduleKey.delete(schedScrollKey);
         render();
-      });
-      container.querySelector('#btn-inh-edit-common')?.addEventListener('click', (ev) => {
-        const cbid = /** @type {HTMLElement} */ (ev.currentTarget).dataset.cbid || '';
-        editingId = null;
-        if (typeof onEditInCommonSchedule === 'function') onEditInCommonSchedule(cbid);
-      });
-      container.querySelector('#btn-inh-customize-track')?.addEventListener('click', (ev) => {
-        const cbid = /** @type {HTMLElement} */ (ev.currentTarget).dataset.cbid || '';
-        editingId = null;
-        if (typeof onCustomizeCommonBlockOnTrack === 'function') onCustomizeCommonBlockOnTrack(cbid);
-      });
-      container.querySelector('#btn-inh-exclude-track')?.addEventListener('click', (ev) => {
-        const cbid = /** @type {HTMLElement} */ (ev.currentTarget).dataset.cbid || '';
-        editingId = null;
-        if (typeof onExcludeCommonBlockOnTrack === 'function') onExcludeCommonBlockOnTrack(cbid);
-      });
-      container.querySelector('#vsched-modal')?.addEventListener('click', (ev) => {
-        if (ev.target.id === 'vsched-modal') {
+      };
+      bindVisualScheduleBlockModalEvents({
+        container,
+        annotatedItems,
+        days,
+        datesMap,
+        semester,
+        weekNum,
+        mode,
+        GROUP_TO_VIEW,
+        getEditingId: () => editingId,
+        getItems: () => items,
+        isUnsavedDraft: () => Boolean(unsavedDraftBlockId && editingId === unsavedDraftBlockId),
+        clearEditingState: () => {
+          unsavedDraftBlockId = null;
           editingId = null;
-          render();
-        }
-      });
-      container.querySelector('#vm-delete')?.addEventListener('click', () => {
-        const prevBackup = stripInheritedBlocksForTrackSave(items).map((x) => ({ ...x }));
-        const removedBlk = items.find((x) => x.id === editingId);
-        const next = items.filter((x) => x.id !== editingId);
-        editingId = null;
-        if (removedBlk && typeof onRecordScheduleTrash === 'function') {
-          onRecordScheduleTrash(prevBackup, `Fjernet skemabrik: ${removedBlk.title}`);
-        }
-        commit(next);
-        if (removedBlk) {
-          showUndoToast(`🗑 Fjernede "${removedBlk.title}" fra skemaet`, () => commit(prevBackup));
-        }
-      });
-      container.querySelector('#vm-dup')?.addEventListener('click', () => {
-        const orig = items.find((x) => x.id === editingId);
-        if (!orig) return;
-        const copy = { ...orig, id: `blk-${Date.now()}` };
-        editingId = copy.id;
-        commit([...items, copy]);
-      });
-
-      container.querySelector('#vm-form')?.addEventListener('submit', async (e) => {
-        e.preventDefault();
-        const fd = new FormData(/** @type {HTMLFormElement} */ (e.target));
-        const color = fdStr(fd, 'color') || '#2563eb';
-        const r = parseInt(color.slice(1, 3), 16) || 0;
-        const g = parseInt(color.slice(3, 5), 16) || 0;
-        const b = parseInt(color.slice(5, 7), 16) || 0;
-        const textColor = r * 0.299 + g * 0.587 + b * 0.114 > 165 ? '#0f172a' : '#ffffff';
-
-        const rawOrig = items.find((x) => x.id === editingId) || currentBlock;
-        const rawIso = fd.has('isoDate') ? fdStr(fd, 'isoDate').trim() : '';
-        let newDay = fd.has('day') ? fdStr(fd, 'day') : rawOrig.day;
-        let movedOutsideCurrentRange = false;
-
-        if (rawIso) {
-          if (!isCompleteIsoDate(rawIso)) {
-            showToast('⚠️ Angiv en gyldig dato.');
-            return;
-          }
-          const localMatch = datesMap ? Object.entries(datesMap).find(([, iso]) => iso === rawIso) : null;
-          if (localMatch) {
-            newDay = localMatch[0];
-          } else if (days.some((d) => d.key === rawIso)) {
-            newDay = rawIso;
-          } else {
-            movedOutsideCurrentRange = true;
-          }
-        }
-
-        const newStart = fdStr(fd, 'start');
-        const newEnd = fdStr(fd, 'end');
-        const songsEl = /** @type {HTMLInputElement | null} */ (
-          container.querySelector('#vm-form .les-songs')
-        );
-        const songsFromPicker = songsEl ? songsEl.value : undefined;
-
-        let blockLinks = rawOrig.links || [];
-        const linksEl = /** @type {HTMLInputElement | null} */ (container.querySelector('#vm-links-json'));
-        if (linksEl) {
-          const pendingUrlEl = /** @type {HTMLInputElement | null} */ (
-            container.querySelector('#vm-link-url')
-          );
-          const pendingLblEl = /** @type {HTMLInputElement | null} */ (
-            container.querySelector('#vm-link-lbl')
-          );
-          const pendingUrl = (pendingUrlEl?.value || '').trim();
-          const pendingLbl = (pendingLblEl?.value || '').trim();
-          try {
-            blockLinks = normalizeLinksArray(JSON.parse(linksEl.value || '[]'));
-          } catch {
-            blockLinks = [];
-          }
-          if (pendingUrl) {
-            const fullU =
-              /^https?:\/\//i.test(pendingUrl) || /^mailto:/i.test(pendingUrl)
-                ? pendingUrl
-                : `https://${pendingUrl}`;
-            blockLinks = normalizeLinksArray([
-              ...blockLinks,
-              { url: fullU, label: pendingLbl || deriveLinkLabel(fullU) }
-            ]);
-          }
-        }
-
-        const contentField = fd.has('content') ? fdStr(fd, 'content') : null;
-        const hasCancelsToggle = Boolean(container.querySelector('#vm-form input[name="cancelsNormal"]'));
-        const cancelsNormal = fd.get('cancelsNormal') === 'on';
-        const hasStaffToggle = Boolean(container.querySelector('#vm-staffonly-chk'));
-        const staffOnlyVal = hasStaffToggle ? fd.get('staffOnly') === 'on' : Boolean(rawOrig.staffOnly);
-        const teacherNoteVal = fd.has('teacherNote')
-          ? fdStr(fd, 'teacherNote').trim()
-          : rawOrig.teacherNote || '';
-        const chosenType = fdStr(fd, 'type') || 'undervisning';
-        const hasBlockTeacherPicker = Boolean(container.querySelector('#vm-teachers-section'));
-        const pickedBlockTeachers = hasBlockTeacherPicker
-          ? chosenType === 'pause'
-            ? []
-            : fd
-                .getAll('blockTeachers')
-                .map((v) => String(v).trim())
-                .filter(Boolean)
-          : null;
-        const updatedBlock = {
-          ...rawOrig,
-          title: fdStr(fd, 'title').trim() || rawOrig.title,
-          day: newDay,
-          start: newStart,
-          end: newEnd,
-          type: chosenType,
-          ubakPct: chosenType === 'undervisning' && !staffOnlyVal ? Number(fd.get('ubakPct') || 0) : 0,
-          staffOnly: staffOnlyVal,
-          teacherNote: teacherNoteVal,
-          color,
-          textColor,
-          note: fdStr(fd, 'note').trim(),
-          ...(pickedBlockTeachers !== null ? { teachers: pickedBlockTeachers } : {}),
-          ...(hasCancelsToggle ? { isDisruption: cancelsNormal, parallelWithNormal: !cancelsNormal } : {}),
-          ...(contentField !== null ? { content: contentField.trim() } : {}),
-          links: blockLinks,
-          songs: currentLink ? '' : songsFromPicker !== undefined ? songsFromPicker : rawOrig.songs || ''
-        };
-
-        if (movedOutsideCurrentRange) {
-          if (typeof onMoveBlockToIsoDate !== 'function') {
-            showToast(`⚠️ Datoen ${formatDanishDate(rawIso)} ligger uden for dette skemas periode.`);
-            return;
-          }
-          const moveRes = await onMoveBlockToIsoDate(updatedBlock, rawIso);
-          if (!moveRes || !moveRes.ok) {
-            showToast(`⚠️ Datoen ${formatDanishDate(rawIso)} ligger uden for semestrets kursusuger.`);
-            return;
-          }
-          if (currentLink?.kind === 'single' && typeof onSaveLinkedLesson === 'function') {
-            await onSaveLinkedLesson(currentLink.offering.id, {
-              lessonId: currentLink.lesson?.id || null,
-              isoDate: rawIso,
-              timeStr: `${newStart}-${newEnd}`,
-              title: fdStr(fd, 'linkedTitle').trim(),
-              content: fdStr(fd, 'linkedContent').trim(),
-              status: fdStr(fd, 'linkedStatus') || 'ide',
-              ...(songsFromPicker !== undefined ? { songs: songsFromPicker } : {})
-            });
-          }
-          const remainingList = items.filter((x) => x.id !== editingId);
-          editingId = null;
-          commit(remainingList);
-          showToast(
-            `✓ Flyttede "${updatedBlock.title}" til ${formatDanishDate(rawIso)}${moveRes.targetLabel ? ` (${moveRes.targetLabel})` : ''}`
-          );
-          return;
-        }
-
-        const updatedList = items.map((x) => (x.id === editingId ? updatedBlock : x));
-        editingId = null;
-
-        if (currentLink?.kind === 'single' && typeof onSaveLinkedLesson === 'function') {
-          const targetIsoDate =
-            rawIso || (datesMap && datesMap[newDay] ? datesMap[newDay] : currentLink.isoDate);
-          await onSaveLinkedLesson(currentLink.offering.id, {
-            lessonId: currentLink.lesson?.id || null,
-            isoDate: targetIsoDate,
-            timeStr: `${newStart}-${newEnd}`,
-            title: fdStr(fd, 'linkedTitle').trim(),
-            content: fdStr(fd, 'linkedContent').trim(),
-            status: fdStr(fd, 'linkedStatus') || 'ide',
-            ...(songsFromPicker !== undefined ? { songs: songsFromPicker } : {})
-          });
-        } else if (currentLink?.kind === 'parallel' && typeof onSaveLinkedLesson === 'function') {
-          const targetIsoDate =
-            rawIso || (datesMap && datesMap[newDay] ? datesMap[newDay] : currentLink.isoDate);
-          const inputs = [...container.querySelectorAll('.parallel-topic-inp')];
-          for (const el of inputs) {
-            const inp = /** @type {HTMLInputElement} */ (el);
-            const newVal = inp.value.trim();
-            const origVal = (inp.dataset.orig || '').trim();
-            if (newVal !== origVal) {
-              await onSaveLinkedLesson(
-                inp.dataset.oid,
-                {
-                  lessonId: inp.dataset.lid || null,
-                  isoDate: targetIsoDate,
-                  timeStr: `${newStart}-${newEnd}`,
-                  title: newVal
-                },
-                true
-              );
-            }
-          }
-        } else if (typeof onBlockMoved === 'function') {
-          onBlockMoved(rawOrig, updatedBlock);
-        }
-
-        commit(updatedList);
+          pendingEditIdByScheduleKey.delete(schedScrollKey);
+        },
+        setEditingId: (nextId) => {
+          unsavedDraftBlockId = null;
+          editingId = nextId;
+        },
+        cancelOrCloseBlockModal,
+        onEnableSpecialSongs: () => {
+          showSpecialSongsToggle = true;
+        },
+        commit,
+        onEditInCommonSchedule,
+        onCustomizeCommonBlockOnTrack,
+        onExcludeCommonBlockOnTrack,
+        onRecordScheduleTrash,
+        onMoveBlockToIsoDate,
+        onSaveLinkedLesson,
+        onBlockMoved
       });
     }
   }

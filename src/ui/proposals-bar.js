@@ -1,11 +1,12 @@
 /**
  * Rolig 1-linjes skifter til skemaeksempler / skemaforslag (src/ui/).
  * - Ingen store gule bannere og ingen hoppende knapper.
- * - Nul `document.addEventListener`-lækage (håndteres centralt i `flush-queue.js`).
+ * - Fastholder scroll-position og knap-fokus ved skift mellem Gældende og Forslag.
  * - Fungerer også når en temauge/rejseuge har Spor (skemaeksemplerne gælder for 🌐 Fællesskemaet, og sporene nedarver live fra det valgte eksempel).
  */
 
 import { escapeHtml, showToast, showUndoToast } from './utils.js';
+import { preserveViewportDuring } from './viewport-anchor.js';
 
 const activeProposalSelection = new Map();
 
@@ -26,11 +27,29 @@ function setSelectedProposalId(targetKind, targetId, proposalId) {
 }
 
 /**
+ * Finder en specifik forslagsfane i DOM'en uden at fejle på specialtegn i ID'er.
+ * @param {HTMLElement | null | undefined} hostEl
+ * @param {string} targetKind
+ * @param {string | null} proposalId
+ * @returns {HTMLElement | null}
+ */
+function findProposalTabButton(hostEl, targetKind, proposalId) {
+  if (!hostEl) return null;
+  const want = proposalId || '';
+  const tabs = hostEl.querySelectorAll(`.proposals-wrap[data-pkind="${targetKind}"] [data-select-prop]`);
+  for (const el of tabs) {
+    const btn = /** @type {HTMLElement} */ (el);
+    if ((btn.dataset.selectProp || '') === want) return btn;
+  }
+  return null;
+}
+
+/**
  * Opretter et nyt skemaeksempel / forslag med dialog og vælger det straks som aktivt.
  */
 export async function promptAndCreateScheduleProposal(
   store,
-  { targetKind, targetId, proposals = [], basis = 'current', onRerender = null }
+  { targetKind, targetId, proposals = [], basis = 'current', onRerender = null, anchorEl = null }
 ) {
   const nextNum = (proposals.length || 0) + 1;
   const defaultName =
@@ -44,18 +63,20 @@ export async function promptAndCreateScheduleProposal(
     defaultName
   );
   if (name === null) return null;
-  const created = await store.createScheduleProposal({
-    targetKind,
-    targetId,
-    name: name.trim() || defaultName,
-    basis
+  return preserveViewportDuring(anchorEl, async () => {
+    const created = await store.createScheduleProposal({
+      targetKind,
+      targetId,
+      name: name.trim() || defaultName,
+      basis
+    });
+    if (created) {
+      setSelectedProposalId(targetKind, targetId, created.id);
+      showToast(`💡 Oprettede "${created.name}"`);
+      if (onRerender) onRerender();
+    }
+    return created;
   });
-  if (created) {
-    setSelectedProposalId(targetKind, targetId, created.id);
-    showToast(`💡 Oprettede "${created.name}"`);
-    if (onRerender) onRerender();
-  }
-  return created;
 }
 
 /**
@@ -63,23 +84,33 @@ export async function promptAndCreateScheduleProposal(
  */
 export async function createProposalFromImportedSchedule(
   store,
-  { targetKind, targetId, proposals = [], customSchedule = [], label = '', onRerender = null }
+  {
+    targetKind,
+    targetId,
+    proposals = [],
+    customSchedule = [],
+    label = '',
+    onRerender = null,
+    anchorEl = null
+  }
 ) {
   const nextNum = (proposals.length || 0) + 1;
   const cleanName = String(label || '').trim() || `Importeret eksempel ${nextNum}`;
-  const created = await store.createScheduleProposal({
-    targetKind,
-    targetId,
-    name: cleanName,
-    basis: 'import',
-    customSchedule
+  return preserveViewportDuring(anchorEl, async () => {
+    const created = await store.createScheduleProposal({
+      targetKind,
+      targetId,
+      name: cleanName,
+      basis: 'import',
+      customSchedule
+    });
+    if (created) {
+      setSelectedProposalId(targetKind, targetId, created.id);
+      showToast(`💡 Importerede ${customSchedule.length} moduler til "${created.name}"`);
+      if (onRerender) onRerender();
+    }
+    return created;
   });
-  if (created) {
-    setSelectedProposalId(targetKind, targetId, created.id);
-    showToast(`💡 Importerede ${customSchedule.length} moduler til "${created.name}"`);
-    if (onRerender) onRerender();
-  }
-  return created;
 }
 
 function renderAddProposalDropdownHtml({ targetKind, targetId, label = '+ Eksempel ▾' }) {
@@ -197,7 +228,14 @@ export function bindProposalsBar(hostEl, store, { targetKind, targetId, proposal
       btn.addEventListener('click', async () => {
         dropdown?.classList.add('hidden');
         const basis = /** @type {HTMLElement} */ (btn).dataset.basis || 'current';
-        await promptAndCreateScheduleProposal(store, { targetKind, targetId, proposals, basis, onRerender });
+        await promptAndCreateScheduleProposal(store, {
+          targetKind,
+          targetId,
+          proposals,
+          basis,
+          onRerender,
+          anchorEl: hostEl
+        });
       });
     });
   });
@@ -210,7 +248,17 @@ export function bindProposalsBar(hostEl, store, { targetKind, targetId, proposal
     btn.addEventListener('click', () => {
       const pid = /** @type {HTMLElement} */ (btn).dataset.selectProp || null;
       setSelectedProposalId(targetKind, targetId, pid);
-      if (onRerender) onRerender();
+      if (onRerender) {
+        preserveViewportDuring(
+          hostEl,
+          () => {
+            onRerender();
+          },
+          {
+            resolveFocusEl: () => findProposalTabButton(hostEl, targetKind, pid)
+          }
+        );
+      }
     });
   });
 
@@ -230,29 +278,33 @@ export function bindProposalsBar(hostEl, store, { targetKind, targetId, proposal
     if (!orig) return;
     const nextName = prompt('Nyt navn på skemaeksemplet:', orig.name);
     if (!nextName || !nextName.trim()) return;
-    await store.updateScheduleProposal(
-      { targetKind, targetId, proposalId: pid, updates: { name: nextName.trim() } },
-      true
-    );
-    showToast('Navn opdateret');
-    if (onRerender) onRerender();
+    await preserveViewportDuring(hostEl, async () => {
+      await store.updateScheduleProposal(
+        { targetKind, targetId, proposalId: pid, updates: { name: nextName.trim() } },
+        true
+      );
+      showToast('Navn opdateret');
+      if (onRerender) onRerender();
+    });
   });
 
   wrap.querySelector('.btn-dup-prop')?.addEventListener('click', async (e) => {
     const pid = /** @type {HTMLElement} */ (e.currentTarget).dataset.propid;
     const orig = proposals.find((p) => p.id === pid);
-    const created = await store.createScheduleProposal({
-      targetKind,
-      targetId,
-      name: `${orig ? orig.name : 'Eksempel'} (kopi)`,
-      basis: 'duplicate',
-      sourceProposalId: pid
+    await preserveViewportDuring(hostEl, async () => {
+      const created = await store.createScheduleProposal({
+        targetKind,
+        targetId,
+        name: `${orig ? orig.name : 'Eksempel'} (kopi)`,
+        basis: 'duplicate',
+        sourceProposalId: pid
+      });
+      if (created) {
+        setSelectedProposalId(targetKind, targetId, created.id);
+        showToast(`📋 Duplikerede til "${created.name}"`);
+        if (onRerender) onRerender();
+      }
     });
-    if (created) {
-      setSelectedProposalId(targetKind, targetId, created.id);
-      showToast(`📋 Duplikerede til "${created.name}"`);
-      if (onRerender) onRerender();
-    }
   });
 
   wrap.querySelector('.btn-activate-prop')?.addEventListener('click', async (e) => {
@@ -262,25 +314,29 @@ export function bindProposalsBar(hostEl, store, { targetKind, targetId, proposal
       `Vil du gøre "${prop ? prop.name : 'dette eksempel'}" til det gældende skema?\n\n(Hvis der allerede lå et andet gældende skema, gemmes det automatisk som et tidligere eksempel, så intet går tabt).`
     );
     if (!ok) return;
-    setSelectedProposalId(targetKind, targetId, null);
-    await store.applyScheduleProposalAsActive({
-      targetKind,
-      targetId,
-      proposalId: pid,
-      savePreviousAsProposal: true
+    await preserveViewportDuring(hostEl, async () => {
+      setSelectedProposalId(targetKind, targetId, null);
+      await store.applyScheduleProposalAsActive({
+        targetKind,
+        targetId,
+        proposalId: pid,
+        savePreviousAsProposal: true
+      });
+      showToast(`✓ "${prop ? prop.name : 'Eksemplet'}" er nu det gældende skema!`);
     });
-    showToast(`✓ "${prop ? prop.name : 'Eksemplet'}" er nu det gældende skema!`);
   });
 
   wrap.querySelector('.btn-del-prop')?.addEventListener('click', async (e) => {
     const pid = /** @type {HTMLElement} */ (e.currentTarget).dataset.propid;
     const prop = proposals.find((p) => p.id === pid);
     if (!confirm(`Vil du slette "${prop ? prop.name : ''}"?`)) return;
-    setSelectedProposalId(targetKind, targetId, null);
-    const trash = await store.deleteScheduleProposal({ targetKind, targetId, proposalId: pid });
-    showUndoToast(
-      '🗑 Skemaeksempel flyttet til papirkurven',
-      trash ? () => store.restoreTrashItem(trash.id) : null
-    );
+    await preserveViewportDuring(hostEl, async () => {
+      setSelectedProposalId(targetKind, targetId, null);
+      const trash = await store.deleteScheduleProposal({ targetKind, targetId, proposalId: pid });
+      showUndoToast(
+        '🗑 Skemaeksempel flyttet til papirkurven',
+        trash ? () => store.restoreTrashItem(trash.id) : null
+      );
+    });
   });
 }

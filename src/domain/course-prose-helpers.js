@@ -156,6 +156,7 @@ export function getNormalizedPracticeStories(offering, teachersList = []) {
     .split(/(?=<h3[^>]*>)/i)
     .map((s) => s.trim())
     .filter(Boolean);
+  /** @type {any[]} */
   const stories = [];
   for (const part of parts) {
     const parsed = parseLegacyStoryPart(part, stories.length + 1, ctx);
@@ -169,6 +170,7 @@ function escapeBasicEntities(str) {
 }
 
 function formatStoryAuthorMeta(story) {
+  /** @type {any[]} */
   const metaParts = [];
   if (story.authorName && story.authorInitials) {
     metaParts.push(`${story.authorName} (${story.authorInitials})`);

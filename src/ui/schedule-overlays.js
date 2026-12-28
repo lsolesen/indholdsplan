@@ -42,6 +42,81 @@ function renderViggoDotHtml(vInfo) {
 }
 
 /**
+ * Udregner timehøjde (`fitPx`) og samlet gitterhøjde (`totalHeight`) til "Tilpas skærm",
+ * så hele skemaet fra første til sidste time altid passer ind under overskriftsbaren og ugedags-baren
+ * uden lodret scrollbar — både i ægte fuldskærm og i et almindeligt browservindue.
+ *
+ * @param {{
+ *   spanH: number,
+ *   availableBodyHeightPx?: number,
+ *   viewportHeight?: number,
+ *   topbarHeight?: number,
+ *   gridHeadHeight?: number,
+ *   verticalChromePx?: number
+ * }} params
+ * @returns {{ availBodyH: number, fitPx: number, totalHeight: number }}
+ */
+export function computePresentationFitMetrics({
+  spanH,
+  availableBodyHeightPx = 0,
+  viewportHeight = 900,
+  topbarHeight = 64,
+  gridHeadHeight = 52,
+  verticalChromePx = 22
+}) {
+  const safeSpan = Math.max(6, Number(spanH) || 14);
+  const computedAvail =
+    availableBodyHeightPx > 0
+      ? availableBodyHeightPx
+      : Math.max(180, viewportHeight - topbarHeight - gridHeadHeight - verticalChromePx);
+  const rawPx = computedAvail / safeSpan;
+  const fitPx = Math.max(22, Math.min(115, Math.floor(rawPx * 10) / 10));
+  const totalHeight = Math.floor(safeSpan * fitPx);
+  return {
+    availBodyH: Math.floor(computedAvail),
+    fitPx,
+    totalHeight
+  };
+}
+
+/**
+ * Måler den faktiske ledige højde i pixels til `.vpresent-grid-body` i DOM'en,
+ * fratrukket browserens aktuelle viewport, `.vpresent-topbar`, `.vpresent-grid-head`,
+ * `.vpresent-canvas`-padding og evt. vandret scrollbar.
+ * Returnerer `0` i headless test-DOM uden layout-motor.
+ *
+ * @param {HTMLElement | null} overlayEl
+ * @returns {number}
+ */
+export function measurePresentationAvailableBodyHeight(overlayEl) {
+  if (!overlayEl) return 0;
+  const canvasEl = /** @type {HTMLElement | null} */ (overlayEl.querySelector('.vpresent-canvas'));
+  const topbarEl = /** @type {HTMLElement | null} */ (overlayEl.querySelector('.vpresent-topbar'));
+  const headEl = /** @type {HTMLElement | null} */ (overlayEl.querySelector('.vpresent-grid-head'));
+  if (!canvasEl || !headEl) return 0;
+
+  const overlayH = Number(overlayEl.clientHeight || 0);
+  const canvasClientH = Number(canvasEl.clientHeight || 0);
+  const headH = Number(headEl.offsetHeight || 0);
+  if ((overlayH <= 0 && canvasClientH <= 0) || headH <= 0) {
+    return 0;
+  }
+
+  let padV = 16;
+  if (typeof window !== 'undefined' && typeof window.getComputedStyle === 'function') {
+    const cs = window.getComputedStyle(canvasEl);
+    const pt = Number.parseFloat(cs.paddingTop || '0') || 0;
+    const pb = Number.parseFloat(cs.paddingBottom || '0') || 0;
+    if (pt + pb > 0) padV = pt + pb;
+  }
+
+  const effCanvasH =
+    canvasClientH > 0 ? canvasClientH : Math.max(0, overlayH - Number(topbarEl?.offsetHeight || 0));
+
+  return Math.max(180, Math.floor(effCanvasH - headH - padV - 3));
+}
+
+/**
  * Forklaringsmodal for Højskolelovens 5-dags krav på en enkelt dag.
  */
 export function renderDayCheckInfoModal({ dKey, daysList, dayChecksMap, dStatusMap, datesMap }) {
@@ -157,11 +232,14 @@ function renderPresentationBlockHtml(b, bIdx, { presLayoutMap, pStartH, pPx, sem
   const sM = timeToMinutes(b.start);
   const eM = timeToMinutes(b.end);
   const durM = Math.max(15, eM - sM);
-  const top = ((sM - pStartH * 60) / 60) * pPx;
-  const height = Math.max(28, (durM / 60) * pPx - 3);
+  const top = Math.round(((sM - pStartH * 60) / 60) * pPx * 10) / 10;
+  const naturalH = (durM / 60) * pPx - 2;
+  const height = Math.max(15, Math.round(naturalH * 10) / 10);
   const isPause = b.type === 'pause';
+  const isUltraShort = height < 28;
   const isShort = height < 48;
-  const pLayout = presLayoutMap.get(String(b.id || `idx_${bIdx}`));
+  const blkKeyBase = String(b.id || `idx_${bIdx}`);
+  const pLayout = presLayoutMap.get(`${blkKeyBase}__idx_${bIdx}`) || presLayoutMap.get(blkKeyBase);
   const pHorizStyle = formatBlockHorizontalStyle(pLayout, 4, 4);
 
   const link =
@@ -177,7 +255,7 @@ function renderPresentationBlockHtml(b, bIdx, { presLayoutMap, pStartH, pPx, sem
         : '';
 
   return `
-    <div class="vpresent-block ${isPause ? 'is-pause' : ''} ${isShort ? 'is-short-pres' : ''} ${pLayout?.isSideBySide ? 'is-side-by-side' : ''}"
+    <div class="vpresent-block ${isPause ? 'is-pause' : ''} ${isShort ? 'is-short-pres' : ''} ${isUltraShort ? 'is-ultra-short-pres' : ''} ${pLayout?.isSideBySide ? 'is-side-by-side' : ''}"
          data-bid="${escapeHtml(b.id)}"
          ${b._fromSpecialDayId ? `data-sdid="${escapeHtml(b._fromSpecialDayId)}"` : ''}
          style="top:${top}px;height:${height}px;${pHorizStyle}background:${escapeHtml(b.color || '#2563eb')};color:${escapeHtml(b.textColor || '#fff')};">
@@ -194,7 +272,7 @@ function renderPresentationBlockHtml(b, bIdx, { presLayoutMap, pStartH, pPx, sem
           : `
         <div class="vpb-head">
           <span class="vpb-time">${escapeHtml(b.start)}–${escapeHtml(b.end)}</span>
-          ${b.type === 'undervisning' ? `<span class="vb-ubak" style="font-size:.65rem;font-weight:500;line-height:1.2;padding:0 4px;">${b.ubakPct ?? 0}%</span>` : ''}
+          ${b.type === 'undervisning' ? `<span class="vb-ubak">${b.ubakPct ?? 0}%</span>` : ''}
         </div>
         <div class="vpb-title">${prefixIcon}${escapeHtml(b.title)}</div>
         ${detailTxt ? `<div class="vpb-detail">${escapeHtml(detailTxt)}</div>` : ''}
@@ -225,7 +303,10 @@ export function renderPresentationOverlayHtml({
   mode = 'base',
   hasWeekNav = false,
   presentationLayout = 'grid',
-  showListPauses = true
+  showListPauses = true,
+  availableBodyHeightPx = 0,
+  isNativeFullscreen = false,
+  canUseNativeFullscreen = false
 }) {
   const visibleBlocks = annotatedItems.filter((b) => !b._isOverwritten && !b._underDisruptionMeal);
   let minM = 7 * 60 + 15;
@@ -238,16 +319,22 @@ export function renderPresentationOverlayHtml({
   const pEndH = Math.min(24, Math.max(pStartH + 8, Math.ceil(maxM / 60)));
   const spanH = Math.max(6, pEndH - pStartH);
 
-  const viewportH = typeof window !== 'undefined' ? Math.max(620, window.innerHeight - 165) : 760;
-  const fitPx = Math.max(68, Math.min(115, Math.floor(viewportH / spanH)));
-  const pPx = presentationZoom === 'xlarge' ? 112 : presentationZoom === 'large' ? 90 : fitPx;
-  const pTotalH = spanH * pPx;
+  const winH = typeof window !== 'undefined' ? Number(window.innerHeight) || 900 : 900;
+  const fitMetrics = computePresentationFitMetrics({
+    spanH,
+    availableBodyHeightPx,
+    viewportHeight: winH
+  });
+
+  const isFitGrid = presentationLayout === 'grid' && presentationZoom === 'fit';
+  const pPx = presentationZoom === 'xlarge' ? 112 : presentationZoom === 'large' ? 90 : fitMetrics.fitPx;
+  const pTotalH = isFitGrid ? fitMetrics.totalHeight : Math.round(spanH * pPx);
 
   const pHours = [];
   for (let h = pStartH; h <= pEndH; h++) pHours.push(h);
 
   return `
-    <div class="vsched-present-overlay" id="vsched-present-overlay">
+    <div class="vsched-present-overlay ${isFitGrid ? 'is-fit-mode' : ''}" id="vsched-present-overlay">
       <div class="vpresent-topbar">
         <div class="vpresent-title-area">
           ${hasWeekNav ? '<button type="button" class="btn btn-sm btn-outline" id="vp-prev-wk" title="Forrige uge">←</button>' : ''}
@@ -282,6 +369,15 @@ export function renderPresentationOverlayHtml({
           }
           <button type="button" class="btn btn-sm btn-outline" id="vp-open-hp">🏠 Hvad sker der i huset?</button>
           <button type="button" class="btn btn-sm btn-outline" id="vp-print">🖨 Print A4</button>
+          ${
+            canUseNativeFullscreen
+              ? `
+            <button type="button" class="btn btn-sm btn-outline" id="vp-native-fs" title="${isNativeFullscreen ? 'Vis i browservindue (forlad ægte fuldskærm)' : 'Gå i ægte fuldskærm uden browserens faner og adressefelt'}">
+              ${isNativeFullscreen ? '🗗 Vindue' : '⛶ Fuldskærm'}
+            </button>
+          `
+              : ''
+          }
           <button type="button" class="modal-close-corner" id="vp-close" title="Luk fuldskærm (Esc)">✕</button>
         </div>
       </div>
@@ -321,13 +417,13 @@ export function renderPresentationOverlayHtml({
             .join('')}
         </div>
 
-        <div class="vpresent-grid-body" style="grid-template-columns: 58px repeat(${daysList.length}, minmax(160px, 1fr)); height:${pTotalH}px;">
+        <div class="vpresent-grid-body" data-fit-total-h="${pTotalH}" style="grid-template-columns: 58px repeat(${daysList.length}, minmax(160px, 1fr)); height:${pTotalH + 1}px;">
           <div class="vsched-time-axis">
             ${pHours
               .slice(0, -1)
               .map(
                 (h) =>
-                  `<div class="vsched-time-label" style="height:${pPx}px;font-size:.82rem;">${String(h).padStart(2, '0')}:00</div>`
+                  `<div class="vsched-time-label" style="height:${pPx}px;font-size:${pPx < 44 ? '.74rem' : '.82rem'};">${String(h).padStart(2, '0')}:00</div>`
               )
               .join('')}
           </div>
@@ -452,11 +548,11 @@ export function renderHousePulseModal({
       <div class="modal-head">
         <div class="modal-head-text">
           <h2 style="margin:0;">🏠 Hvad sker der i huset? — ${escapeHtml(title)}</h2>
-          <p class="muted small" style="margin:.2rem 0 0;">Klik på en dag for at folde den ind eller ud — eller brug knapperne til højre.</p>
+          <p class="muted small" style="margin:.2rem 0 0;">Dagens og ugens samlede aktiviteter, fællesfag og parallelle hold på tværs af skolen.</p>
         </div>
-        <div style="display:flex;align-items:center;gap:.4rem;flex-shrink:0;">
-          <button type="button" class="btn btn-sm btn-outline" id="hp-fold-all">▤ Fold alle</button>
-          <button type="button" class="btn btn-sm btn-outline" id="hp-open-all">▦ Åbn alle</button>
+        <div style="display:flex;align-items:center;gap:.4rem;">
+          <button type="button" class="btn btn-sm btn-outline" id="hp-open-all">Åbn alle</button>
+          <button type="button" class="btn btn-sm btn-outline" id="hp-fold-all">Fold sammen</button>
           <button type="button" class="modal-close-corner" id="hp-close" title="Luk">✕</button>
         </div>
       </div>
@@ -473,26 +569,24 @@ export function renderHousePulseModal({
             return `
             <details class="hp-day-box hp-collapsible-day" ${dayMods.length > 0 ? 'open' : ''}>
               <summary class="hp-day-summary">
-                <div class="hp-day-sum-left">
-                  <span class="hp-chevron">▸</span>
-                  <strong>${escapeHtml(d.label)} ${iso ? escapeHtml(formatShortDayMonth(iso)) : ''}</strong>
+                <div style="display:flex;align-items:center;gap:.45rem;flex-wrap:wrap;">
+                  <strong>${escapeHtml(d.label)}</strong>
+                  ${iso ? `<span class="small muted">${escapeHtml(formatShortDayMonth(iso))}</span>` : ''}
                   ${holName ? `<span class="badge badge-bad">🎉 ${escapeHtml(holName)}</span>` : ''}
-                  ${dSt?.kind === 'off_day' ? `<span class="badge badge-warn">🏖️ ${escapeHtml(dSt.label)}</span>` : ''}
-                  ${dSt?.kind === 'alt_program' ? `<span class="badge badge-info">🔄 ${escapeHtml(dSt.label)}</span>` : ''}
-                  ${dSt?.kind === 'special_day' ? `<span class="badge badge-warn">${escapeHtml(dSt.icon)} ${escapeHtml(dSt.shortLabel)}</span>` : ''}
+                  ${dSt?.kind === 'off_day' ? `<span class="badge badge-neutral">🏖️ ${escapeHtml(dSt.label)}</span>` : ''}
+                  ${dSt?.kind === 'alt_program' ? `<span class="badge badge-warn">🔄 ${escapeHtml(dSt.label)}</span>` : ''}
+                  ${dSt?.kind === 'special_day' ? `<span class="badge badge-info">${escapeHtml(dSt.icon)} ${escapeHtml(dSt.label)}</span>` : ''}
                 </div>
-                <span class="badge badge-neutral">${dayMods.length} ${dayMods.length === 1 ? 'modul' : 'moduler'}</span>
+                <span class="small muted">${dayMods.length} modul${dayMods.length === 1 ? '' : 'er'} ▾</span>
               </summary>
               <div class="hp-day-body">
-              ${
-                dayMods.length === 0
-                  ? '<div class="small muted">Ingen aktive moduler denne dag.</div>'
-                  : `
-                <div class="hp-mods">
-                  ${dayMods.map((m) => renderHousePulseModuleRowHtml(m, { semester, weekNum, teacherMap })).join('')}
-                </div>
-              `
-              }
+                ${
+                  dayMods.length === 0
+                    ? '<div class="small muted" style="padding:.35rem 0;">Ingen skemalagte moduler på dagen.</div>'
+                    : dayMods
+                        .map((m) => renderHousePulseModuleRowHtml(m, { semester, weekNum, teacherMap }))
+                        .join('')
+                }
               </div>
             </details>
           `;

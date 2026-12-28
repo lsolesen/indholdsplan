@@ -28,7 +28,6 @@ import {
   renderPulseMissingTabHtml,
   renderPulseTopHeaderAndTabsHtml
 } from './pulse-status-panels.js';
-import { selectSpecialWeekInView } from './special-weeks.js';
 import { escapeHtml, fdStr, showToast } from './utils.js';
 
 let activePulseTab = 'week'; // 'week' | 'missing' | 'editor'
@@ -1042,8 +1041,11 @@ export function renderPulseView(container, store) {
     el.addEventListener('click', (e) => {
       e.stopPropagation();
       const targetEl = /** @type {HTMLElement} */ (el);
-      selectSpecialWeekInView(targetEl.dataset.swid);
-      window.dispatchEvent(new CustomEvent('vih:navigate', { detail: { view: 'special' } }));
+      window.dispatchEvent(
+        new CustomEvent('vih:navigate', {
+          detail: { view: 'special', specialWeekId: targetEl.dataset.swid || null }
+        })
+      );
     });
   });
 

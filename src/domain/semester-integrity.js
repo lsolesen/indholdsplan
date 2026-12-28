@@ -1,8 +1,10 @@
 /**
  * Selvreparerende datavalidering & Go-Live sundhedstjek (src/domain/).
  * Sikrer at et semester fra IndexedDB, Firestore eller JSON-import altid har gyldige strukturer
- * og aldrig vælter en visning ved manglende arrays, ugyldige procenter eller dublet-ID'er.
+ * og aldrig vælter en visning ved manglende arrays, ugyldige procenter eller ødelagte/duplikerede brik-ID'er.
  */
+
+import { healScheduleBlocksArray } from './schedule-block-id.js';
 
 const REQUIRED_ARRAY_FIELDS = [
   'weeks',
@@ -38,6 +40,7 @@ function clampPct(val, fallback = 20) {
 function dedupeById(arr) {
   if (!Array.isArray(arr)) return { list: [], fixed: 1 };
   const seen = new Set();
+  /** @type {any[]} */
   const out = [];
   let fixed = 0;
 
@@ -54,6 +57,21 @@ function dedupeById(arr) {
     out.push(item);
   }
   return { list: out, fixed };
+}
+
+/**
+ * @param {any} holder
+ * @param {string} fieldName
+ * @param {Record<string, any> | null | undefined} [deletedIdsMap=null]
+ * @returns {number}
+ */
+function healScheduleFieldInPlace(holder, fieldName, deletedIdsMap = null) {
+  if (!holder || !Array.isArray(holder[fieldName])) return 0;
+  const res = healScheduleBlocksArray(holder[fieldName], deletedIdsMap);
+  if (res.fixed > 0) {
+    holder[fieldName] = res.list;
+  }
+  return res.fixed;
 }
 
 /**
@@ -112,9 +130,10 @@ function healOffering(offering) {
 
 /**
  * @param {any} tr
+ * @param {Record<string, any> | null | undefined} [deletedIdsMap=null]
  * @returns {number}
  */
-function healSubTrackEntry(tr) {
+function healSubTrackEntry(tr, deletedIdsMap = null) {
   let fixes = 0;
   for (const key of ['schedule', 'leaders', 'excludedCommonIds']) {
     if (!Array.isArray(tr[key])) {
@@ -122,11 +141,7 @@ function healSubTrackEntry(tr) {
       fixes += 1;
     }
   }
-  const dedupSched = dedupeById(tr.schedule);
-  if (dedupSched.fixed > 0) {
-    tr.schedule = dedupSched.list;
-    fixes += dedupSched.fixed;
-  }
+  fixes += healScheduleFieldInPlace(tr, 'schedule', deletedIdsMap);
   return fixes;
 }
 
@@ -138,6 +153,8 @@ function healSpecialWeek(sw) {
       fixes += 1;
     }
   }
+  fixes += healScheduleFieldInPlace(sw, 'schedule', sw.deletedIds);
+
   if (sw.subTracks !== undefined) {
     const dedupTracks = dedupeById(sw.subTracks);
     if (dedupTracks.fixed > 0 || !Array.isArray(sw.subTracks)) {
@@ -145,7 +162,14 @@ function healSpecialWeek(sw) {
       fixes += dedupTracks.fixed;
     }
     for (const tr of sw.subTracks) {
-      fixes += healSubTrackEntry(tr);
+      fixes += healSubTrackEntry(tr, sw.deletedIds);
+    }
+  }
+  if (Array.isArray(sw.proposals)) {
+    for (const prop of sw.proposals) {
+      if (prop && typeof prop === 'object') {
+        fixes += healScheduleFieldInPlace(prop, 'schedule', sw.deletedIds);
+      }
     }
   }
   const safeDayCount = Math.max(1, Math.min(14, Number(sw.dayCount) || 5));
@@ -195,6 +219,31 @@ export function healSemesterIntegrity(semester) {
     }
   }
 
+  if (semester.deletedIds && typeof semester.deletedIds === 'object') {
+    repairedCount += healScheduleBlocksArray([], semester.deletedIds).fixed;
+  }
+  repairedCount += healScheduleFieldInPlace(semester, 'baseSchedule', semester.deletedIds);
+
+  for (const tpl of semester.scheduleTemplates) {
+    if (tpl && typeof tpl === 'object') {
+      repairedCount += healScheduleFieldInPlace(tpl, 'schedule', semester.deletedIds);
+    }
+  }
+
+  for (const w of semester.weeks) {
+    if (!w || typeof w !== 'object') continue;
+    if (Array.isArray(w.overrideSchedule)) {
+      repairedCount += healScheduleFieldInPlace(w, 'overrideSchedule', w.deletedIds || semester.deletedIds);
+    }
+    if (Array.isArray(w.proposals)) {
+      for (const prop of w.proposals) {
+        if (prop && typeof prop === 'object') {
+          repairedCount += healScheduleFieldInPlace(prop, 'schedule');
+        }
+      }
+    }
+  }
+
   repairedCount += dedupeArrayFieldInPlace(semester, 'offerings');
   for (const off of semester.offerings) repairedCount += healOffering(off);
 
@@ -203,6 +252,47 @@ export function healSemesterIntegrity(semester) {
 
   repairedCount += dedupeArrayFieldInPlace(semester, 'checklist');
 
+  return { repairedCount };
+}
+
+/**
+ * Reparerer skemabrik-ID'er, spøgelses-dubletter og forgiftede tombstones på et kortkursus-skoleår.
+ * @param {any} yrDoc
+ * @returns {{ repairedCount: number }}
+ */
+export function healShortCourseYearIntegrity(yrDoc) {
+  if (!yrDoc || typeof yrDoc !== 'object' || yrDoc._isStub) {
+    return { repairedCount: 0 };
+  }
+  let repairedCount = 0;
+  if (yrDoc.deletedIds && typeof yrDoc.deletedIds === 'object') {
+    repairedCount += healScheduleBlocksArray([], yrDoc.deletedIds).fixed;
+  }
+  for (const sc of yrDoc.courses || []) {
+    if (!sc || typeof sc !== 'object') continue;
+    repairedCount += healScheduleFieldInPlace(sc, 'schedule', sc.deletedIds || yrDoc.deletedIds);
+    for (const tr of sc.subTracks || []) {
+      if (tr && typeof tr === 'object') {
+        repairedCount += healScheduleFieldInPlace(tr, 'schedule', sc.deletedIds || yrDoc.deletedIds);
+      }
+    }
+    for (const prop of sc.proposals || []) {
+      if (prop && typeof prop === 'object') {
+        repairedCount += healScheduleFieldInPlace(prop, 'schedule');
+      }
+    }
+  }
+  for (const wfGroup of Object.values(yrDoc.sharedWeekFrames || {})) {
+    if (!wfGroup || typeof wfGroup !== 'object') continue;
+    if (Array.isArray(wfGroup.schedule)) {
+      repairedCount += healScheduleFieldInPlace(wfGroup, 'schedule', yrDoc.deletedIds);
+    }
+    for (const fr of wfGroup.frames || []) {
+      if (fr && typeof fr === 'object') {
+        repairedCount += healScheduleFieldInPlace(fr, 'schedule', yrDoc.deletedIds);
+      }
+    }
+  }
   return { repairedCount };
 }
 

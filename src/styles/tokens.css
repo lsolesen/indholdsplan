@@ -1,64 +1,122 @@
 /* Design Tokens — VIH Indholdsplan
  * Samler farver, overflader, typografi, spacing, radii og skygger.
- * Brug disse variabler i ny UI-kode fremfor løse hex-koder og magic numbers.
+ * Brug disse variabler i UI- og komponent-CSS fremfor løse hex-koder.
  */
+@layer tokens {
+  :root {
+    /* Farver: brand (blå skala) */
+    --color-brand-50: #eff6ff;
+    --color-brand-100: #dbeafe;
+    --color-brand-200: #bfdbfe;
+    --color-brand-300: #93c5fd;
+    --color-brand-500: #3b82f6;
+    --color-brand-600: #2563eb;
+    --color-brand-700: #1d4ed8;
+    --color-brand-800: #1e40af;
+    --color-brand-900: #1e3a8a;
 
-:root {
-  /* Farver: brand & neutral */
-  --color-brand-50: #eff6ff;
-  --color-brand-600: #1d4ed8;
-  --color-brand-700: #1e40af;
+    /* Farver: overflader & kanter (slate skala) */
+    --color-surface-0: #ffffff;
+    --color-surface-50: #f8fafc;
+    --color-surface-100: #f1f5f9;
+    --color-surface-200: #e2e8f0;
+    --color-border-subtle: #e2e8f0;
+    --color-border-strong: #cbd5e1;
+    --color-border-muted: #94a3b8;
 
-  --color-surface-0: #ffffff;
-  --color-surface-50: #f8fafc;
-  --color-surface-100: #f1f5f9;
-  --color-border-subtle: #e2e8f0;
-  --color-border-strong: #cbd5e1;
+    /* Farver: tekst */
+    --color-text-primary: #0f172a;
+    --color-text-strong: #1e293b;
+    --color-text-secondary: #334155;
+    --color-text-muted: #475569;
+    --color-text-subtle: #64748b;
+    --color-text-faint: #94a3b8;
+    --color-text-inverse: #ffffff;
 
-  --color-text-primary: #0f172a;
-  --color-text-secondary: #334155;
-  --color-text-muted: #475569;
-  --color-text-subtle: #64748b;
-  --color-text-inverse: #ffffff;
+    /* Sidebar */
+    --color-sidebar-bg: #0f172a;
+    --color-sidebar-border: #1e293b;
+    --color-sidebar-text: #cbd5e1;
 
-  --color-sidebar-bg: #0f172a;
-  --color-sidebar-border: #1e293b;
-  --color-sidebar-text: #cbd5e1;
+    /* Statusfarver: OK / Grøn */
+    --color-ok-bg: #ecfdf5;
+    --color-ok-bg-strong: #d1fae5;
+    --color-ok-border: #a7f3d0;
+    --color-ok-accent: #10b981;
+    --color-ok-600: #059669;
+    --color-ok-text: #065f46;
 
-  /* Statusfarver */
-  --color-ok-bg: #ecfdf5;
-  --color-ok-text: #065f46;
-  --color-warn-bg: #fffbeb;
-  --color-warn-text: #92400e;
-  --color-bad-bg: #fef2f2;
-  --color-bad-text: #991b1b;
+    /* Statusfarver: Advarsel / Gul-Rav */
+    --color-warn-bg: #fffbeb;
+    --color-warn-bg-strong: #fef3c7;
+    --color-warn-soft: #fef9c3;
+    --color-warn-border: #fde68a;
+    --color-warn-border-strong: #fde047;
+    --color-warn-accent: #f59e0b;
+    --color-warn-600: #d97706;
+    --color-warn-text: #92400e;
+    --color-warn-text-dark: #854d0e;
 
-  /* Typografi */
-  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
-  --text-xs: 0.72rem;
-  --text-sm: 0.81rem;
-  --text-md: 0.88rem;
-  --text-base: 0.94rem;
-  --text-lg: 1.05rem;
-  --leading-base: 1.5;
+    /* Statusfarver: Fejl / Rød */
+    --color-bad-bg: #fef2f2;
+    --color-bad-bg-soft: #fff8f8;
+    --color-bad-border: #fecaca;
+    --color-bad-border-strong: #fca5a5;
+    --color-bad-accent: #ef4444;
+    --color-bad-600: #dc2626;
+    --color-bad-700: #b91c1c;
+    --color-bad-text: #991b1b;
+    --color-bad-text-dark: #7f1d1d;
 
-  /* Spacing */
-  --space-1: 0.25rem;
-  --space-2: 0.5rem;
-  --space-3: 0.75rem;
-  --space-4: 1rem;
-  --space-5: 1.25rem;
-  --space-6: 1.5rem;
+    /* Supplerende UI-accenter (links, badges, tema/spor) */
+    --color-sky-bg: #e0f2fe;
+    --color-sky-border: #bae6fd;
+    --color-sky-accent: #0284c7;
+    --color-sky-text: #0369a1;
 
-  /* Border radius */
-  --radius-sm: 6px;
-  --radius-md: 8px;
-  --radius-lg: 12px;
-  --radius-pill: 999px;
+    --color-violet-bg: #f5f3ff;
+    --color-violet-bg-strong: #ede9fe;
+    --color-violet-border: #ddd6fe;
+    --color-violet-accent: #7c3aed;
+    --color-violet-text: #5b21b6;
 
-  /* Skygger & z-index */
-  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.06);
-  --shadow-md: 0 4px 12px rgba(15, 23, 42, 0.12);
-  --z-sticky: 20;
-  --z-modal: 80;
+    --color-pink-bg: #fdf2f8;
+    --color-pink-border: #fbcfe8;
+    --color-pink-accent: #ec4899;
+    --color-pink-text: #9d174d;
+
+    --color-teal-bg: #f0fdfa;
+    --color-teal-border: #99f6e4;
+    --color-teal-accent: #0d9488;
+    --color-teal-text: #115e59;
+
+    /* Typografi */
+    --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    --text-xs: 0.72rem;
+    --text-sm: 0.81rem;
+    --text-md: 0.88rem;
+    --text-base: 0.94rem;
+    --text-lg: 1.05rem;
+    --leading-base: 1.5;
+
+    /* Spacing */
+    --space-1: 0.25rem;
+    --space-2: 0.5rem;
+    --space-3: 0.75rem;
+    --space-4: 1rem;
+    --space-5: 1.25rem;
+    --space-6: 1.5rem;
+
+    /* Border radius */
+    --radius-sm: 6px;
+    --radius-md: 8px;
+    --radius-lg: 12px;
+    --radius-pill: 999px;
+
+    /* Skygger & z-index */
+    --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.06);
+    --shadow-md: 0 4px 12px rgba(15, 23, 42, 0.12);
+    --z-sticky: 20;
+    --z-modal: 80;
+  }
 }

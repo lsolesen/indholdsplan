@@ -258,6 +258,7 @@ export function getNormalizedSeasonExternalTeachers(yearDoc) {
  * @param {any} [yearDoc]
  */
 export function buildCombinedShortCourseTeachers(globalTeachers = [], yearDoc = null) {
+  /** @type {any[]} */
   const out = [];
   const seen = new Set();
   for (const t of [...(globalTeachers || []), ...getNormalizedSeasonExternalTeachers(yearDoc)]) {
@@ -1003,6 +1004,7 @@ export function summarizeShortCourseYearOverview(
     linkedSemIds.add(`E${y1}`);
     linkedSemIds.add(`F${y2}`);
   }
+  /** @type {any[]} */
   const includedLongSemesters = [];
   for (const sId of linkedSemIds) {
     const semObj = semestersMap?.[sId];
@@ -1096,6 +1098,7 @@ export function buildShortCourseTeacherWeekSchedule(yearDoc, weekKey, teacherId,
   /** @type {Array<any>} */
   const mealBlocks = [];
   const coursesInvolvedSet = new Set();
+  /** @type {any[]} */
   const leaderCourseTitles = [];
 
   for (const fr of weekFrames) {
@@ -1311,6 +1314,7 @@ export function collectShortCourseWeekActiveTeachers(yearDoc, weekKey, globalTea
     }
   }
 
+  /** @type {any[]} */
   const results = [];
   for (const tid of candidateIds) {
     const rep = buildShortCourseTeacherWeekSchedule(yearDoc, weekKey, tid, globalTeachers);

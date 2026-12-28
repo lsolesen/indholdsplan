@@ -543,11 +543,19 @@ class MiniFormData {
         if (!name || el.disabled) continue;
         if (el.tagName === 'INPUT' && (el.type === 'checkbox' || el.type === 'radio')) {
           if (el.checked) this._entries.push([name, el.value || 'on']);
+        } else if (el.tagName === 'SELECT' && !el.value) {
+          const opts = el.querySelectorAll('option');
+          const selOpt = opts.find((o) => o.hasAttribute('selected')) || opts[0];
+          this._entries.push([name, selOpt ? selOpt.value || selOpt.getAttribute('value') || '' : '']);
         } else {
           this._entries.push([name, el.value ?? '']);
         }
       }
     }
+  }
+
+  has(name) {
+    return this._entries.some(([k]) => k === name);
   }
 
   get(name) {

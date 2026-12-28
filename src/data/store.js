@@ -1,39 +1,16 @@
 import {
-  buildSingleTeacherUpgradeMap,
-  canonicalizeSemesterTeacherRefs,
-  canonicalizeShortCourseYearTeacherRefs,
-  dedupeTeachersAndBuildAliasMap,
-  sanitizeCanonicalTeacherTokens
-} from '../domain/teacher-dedup.js';
-
-/** @type {Map<string, string>} */
-const activeTeacherAliasMap = new Map();
-
-import { isPlanClosed } from '../domain/pulse-status-engine.js';
-
-/** @type {Promise<boolean> | null} */
-let openPlansLoadPromise = null;
-
-import {
   buildDateRangeColumns,
-  buildMealsOnlySchedule,
-  cloneBaseScheduleOntoColumns,
   computeRelativeTouchpointWeeks,
   computeVisualScheduleStats,
   enumerateIsoDates,
   getIsoWeekNumber,
   getWeekDatesMap,
-  parseOversigtCsvText,
   resolveScheduleBlockLink
 } from '../domain/calendar-engine.js';
-import { autoInferVihMetaFromTitle, CALENDAR_CATEGORIES } from '../domain/calendar-meta.js';
 import { cleanSpecialWeekCalendarTitle } from '../domain/calendar-plan-bridge.js';
-import {
-  computeOrphanedSpanDates,
-  inferTypedCalendarStatus,
-  normalizeCalendarStatus
-} from '../domain/calendar-status.js';
+import { normalizeCalendarStatus } from '../domain/calendar-status.js';
 import { structuredCloneSafe } from '../domain/clone-utils.js';
+import { isPlanClosed } from '../domain/pulse-status-engine.js';
 import {
   buildSemesterCatalogEntry,
   buildStubFromCatalogEntry,
@@ -50,15 +27,8 @@ import {
   extractCandidateSemestersFromJson,
   normalizeSingleSemesterForImport
 } from '../domain/semester-importer.js';
-import { healSemesterIntegrity } from '../domain/semester-integrity.js';
-import {
-  buildCombinedShortCourseTeachers,
-  computeShortCourseWeekKey,
-  getNormalizedWeekSharedFrames,
-  parseShortCourseWeekNumber,
-  resolveActiveSharedFrameIdsForCourse,
-  syncShortCoursesFromAnnualPlan
-} from '../domain/short-courses-engine.js';
+import { healSemesterIntegrity, healShortCourseYearIntegrity } from '../domain/semester-integrity.js';
+import { buildCombinedShortCourseTeachers } from '../domain/short-courses-engine.js';
 import { inferPrimaryWeekForDateRange } from '../domain/special-week-dates.js';
 import {
   normalizeSpecialWeekSubTracks,
@@ -66,23 +36,20 @@ import {
   summarizeSubTracksHoursAndUbak
 } from '../domain/special-week-tracks.js';
 import {
-  buildPublicCourseShareDoc,
-  buildPublicShortCourseShareDoc,
-  buildPublicShortCourseTeacherWeekShareDoc,
-  buildPublicSpecialWeekShareDoc,
-  generateRandomShareId,
-  normalizeCourseShareConfig,
-  normalizeShortCourseSharesMap,
-  normalizeSpecialWeekShareConfig,
-  normalizeTeacherWeekShareConfig
-} from '../domain/student-share.js';
-import { clearTombstoneForRestore, recordTrashItem, stripTrashPayloadsForDoc } from '../domain/trash-bin.js';
-import { firebaseConfig, USE_FIREBASE } from '../firebase-config.js';
+  buildSingleTeacherUpgradeMap,
+  canonicalizeSemesterTeacherRefs,
+  canonicalizeShortCourseYearTeacherRefs,
+  dedupeTeachersAndBuildAliasMap,
+  sanitizeCanonicalTeacherTokens
+} from '../domain/teacher-dedup.js';
+import { recordTrashItem } from '../domain/trash-bin.js';
+import { USE_FIREBASE } from '../firebase-config.js';
 import { archiveService } from './archive-service.js';
 import { idbStorage } from './idb-storage.js';
-import { APP_CLIENT_VERSION, presenceService } from './presence-service.js';
-import { buildEmptySchoolYearPlan, createInitialAnnualPlans } from './seed-aarsplan.js';
-import { buildEmptyShortCourseYearDoc, createInitialShortCourseYears } from './seed-short-courses.js';
+import { createInitialAnnualPlans } from './seed-aarsplan.js';
+import { createInitialShortCourseYears } from './seed-short-courses.js';
+import { calendarAnnualStoreSlice } from './store-calendar-annual.js';
+import { firestoreStoreSlice } from './store-firestore.js';
 import {
   calcScheduleStats,
   deriveSlotsFromBaseSchedule,
@@ -90,21 +57,26 @@ import {
   migrateAndNormalizeState,
   SCHEMA_VERSION
 } from './store-migration.js';
+import { scheduleProposalsStoreSlice } from './store-schedule-proposals.js';
 import {
-  assembleMasterCalendarFromShards,
+  activeTeacherAliasMap,
+  buildShortCourseCatalogEntry,
+  buildShortCourseStubFromCatalogEntry,
+  stampScheduleBlocksAndRecordRemovals
+} from './store-shared-helpers.js';
+import { shortCoursesStoreSlice } from './store-short-courses.js';
+import { trashAndSharesStoreSlice } from './store-trash-and-shares.js';
+import {
   mergeAnnualPlansGranular,
-  mergeArrayByIdWithTombstones,
-  mergeCalendarYearDaysGranular,
   mergeCourseGranular,
-  mergeMasterCalendarMetaGranular,
   mergeMasterCalendarsGranular,
   mergeSemesterMetaGranular,
   mergeShortCourseYearGranular,
-  mergeSingleShortCourseGranular,
-  mergeSpecialWeekGranular,
-  splitMasterCalendarByYear,
   syncEngine
 } from './sync-engine.js';
+
+/** @type {Promise<boolean> | null} */
+let openPlansLoadPromise = null;
 
 const STORAGE_KEY = 'vih_indholdsplan_state';
 const LEGACY_KEYS = [
@@ -122,61 +94,6 @@ const LEGACY_KEYS = [
   'vih_indholdsplan_state_v1'
 ];
 
-function buildShortCourseCatalogEntry(yrDoc) {
-  return {
-    id: yrDoc.id,
-    label: yrDoc.label || `Skoleåret ${yrDoc.id}`,
-    ...(typeof yrDoc.isClosed === 'boolean' ? { isClosed: yrDoc.isClosed } : {}),
-    coursesCount: Array.isArray(yrDoc.courses) ? yrDoc.courses.length : Number(yrDoc._coursesCount || 0),
-    updatedAt: yrDoc.updatedAt || new Date().toISOString()
-  };
-}
-
-function buildShortCourseStubFromCatalogEntry(entry) {
-  return {
-    id: entry.id,
-    label: entry.label || `Skoleåret ${entry.id}`,
-    ...(typeof entry.isClosed === 'boolean' ? { isClosed: entry.isClosed } : {}),
-    departments: [],
-    yearDocs: {},
-    defaultApprover: '',
-    boardDelegationDate: '',
-    sharedWeekFrames: {},
-    courses: [],
-    _coursesCount: Number(entry.coursesCount || 0),
-    _isStub: true,
-    updatedAt: entry.updatedAt || ''
-  };
-}
-
-function stampScheduleBlocksAndRecordRemovals(
-  holderObj,
-  prevBlocks = [],
-  nextBlocks = [],
-  nowIso = new Date().toISOString()
-) {
-  const prevMap = new Map(
-    (prevBlocks || []).filter(Boolean).map((b) => [b.id, JSON.stringify({ ...b, updatedAt: undefined })])
-  );
-  const nextIds = new Set((nextBlocks || []).filter(Boolean).map((b) => b.id));
-
-  for (const oldId of prevMap.keys()) {
-    if (oldId && !nextIds.has(oldId)) {
-      stampTombstone(holderObj, oldId, nowIso);
-    }
-  }
-
-  return (nextBlocks || []).map((b) => {
-    if (!b) return b;
-    const comparable = JSON.stringify({ ...b, updatedAt: undefined });
-    const prevComparable = prevMap.get(b.id);
-    if (prevComparable !== comparable || !b.updatedAt) {
-      return { ...b, updatedAt: nowIso };
-    }
-    return b;
-  });
-}
-
 class IndholdsplanStore {
   constructor() {
     this.mode = USE_FIREBASE ? 'firebase' : 'local';
@@ -189,6 +106,8 @@ class IndholdsplanStore {
     this.listeners = new Set();
     this.db = null;
     this.auth = null;
+    /** @type {any} */
+    this._fb = null;
     this.migratedFromKey = null;
     this.migratedToIndexedDb = false;
     this._notifyFrame = null;
@@ -622,6 +541,13 @@ class IndholdsplanStore {
         }
       }
 
+      const semHeal = healSemesterIntegrity(activeSem);
+      if (semHeal.repairedCount > 0) {
+        for (const sw of activeSem.specialWeeks || []) {
+          if (sw?.week) this._recalcWeekFromSpecialWeeks(activeSem, sw.week);
+        }
+        this._recalcAllNormalWeeksStats(activeSem);
+      }
       this._semesterCatalog[this.currentSemesterId] = buildSemesterCatalogEntry(activeSem);
       const lazySemMap = {};
       for (const [sId, entry] of Object.entries(this._semesterCatalog)) {
@@ -662,6 +588,7 @@ class IndholdsplanStore {
         activeShortYr = seededShort[this.currentShortYearId] || Object.values(seededShort)[0];
       }
       activeShortYr._isStub = false;
+      const scHeal = healShortCourseYearIntegrity(activeShortYr);
       this._shortCourseCatalog[this.currentShortYearId] = buildShortCourseCatalogEntry(activeShortYr);
 
       const finalShortYears = {};
@@ -680,9 +607,12 @@ class IndholdsplanStore {
         semesters: lazySemMap
       };
 
-      if ((globalsRec.schemaVersion || 0) < SCHEMA_VERSION) {
+      if ((globalsRec.schemaVersion || 0) < SCHEMA_VERSION || semHeal.repairedCount > 0) {
         this._persistGlobalsToIdb(true);
         this._persistSemesterToIdb(activeSem, true);
+      }
+      if (scHeal.repairedCount > 0) {
+        await idbStorage.putRecord('shortCourseYears', structuredCloneSafe(activeShortYr));
       }
     }
 
@@ -778,884 +708,84 @@ class IndholdsplanStore {
   }
 
   // === FIREBASE MULTI-USER MOTOR (TRANSAKTIONER, LAZY-LOAD & GOOGLE WORKSPACE AUTH) ===
-  async _initFirebase() {
-    await idbStorage.open();
-    // Indlæs lokal IndexedDB cache som øjeblikkelig baseline så appen også starter offline
-    await this._initLocal();
-    this.authStatus = 'loading';
-
-    try {
-      const { initializeApp } = await import('firebase/app');
-      const { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } = await import(
-        'firebase/auth'
-      );
-      const fbStore = await import('firebase/firestore');
-      const {
-        initializeFirestore,
-        persistentLocalCache,
-        doc,
-        getDoc,
-        setDoc,
-        collection,
-        getDocs,
-        writeBatch,
-        onSnapshot,
-        runTransaction,
-        deleteDoc
-      } = fbStore;
-
-      const app = initializeApp(firebaseConfig);
-      this.auth = getAuth(app);
-      const cacheOpts = fbStore.persistentMultipleTabManager
-        ? { tabManager: fbStore.persistentMultipleTabManager() }
-        : undefined;
-      this.db = initializeFirestore(app, { localCache: persistentLocalCache(cacheOpts) });
-      this._fb = {
-        GoogleAuthProvider,
-        signInWithPopup,
-        signOut,
-        doc,
-        getDoc,
-        setDoc,
-        collection,
-        getDocs,
-        writeBatch,
-        onSnapshot,
-        runTransaction,
-        deleteDoc
-      };
-
-      onAuthStateChanged(this.auth, async (user) => {
-        if (!user || !user.email) {
-          this._detachAllFirestoreListeners();
-          this.authStatus = 'signed_out';
-          this.authError = '';
-          this._notify('local');
-          return;
-        }
-
-        const email = user.email.toLowerCase();
-        const isVih = email.endsWith('@vih.dk');
-        const isVies = email.endsWith('@vies.dk');
-        if (!isVih && !isVies) {
-          this._detachAllFirestoreListeners();
-          this.authStatus = 'unauthorized';
-          this.authError = `Kontoen ${email} har ikke adgang. Log venligst ind med din @vih.dk eller @vies.dk Google-konto.`;
-          await signOut(this.auth).catch(() => {});
-          this._notify('local');
-          return;
-        }
-
-        this.authStatus = 'loading';
-        this.authError = '';
-        this._notify('local');
-
-        await this._loadFromFirestore(isVies && !isVih);
-        const match = this.state.teachers.find(
-          (t) =>
-            !t.mergedInto &&
-            (String(t.id).toLowerCase() === email ||
-              (Array.isArray(t.aliases) && t.aliases.some((a) => String(a).toLowerCase() === email)))
-        );
-        this.currentUser = match || {
-          id: email,
-          name: user.displayName || email,
-          initials: (user.displayName || email).slice(0, 2).toUpperCase(),
-          employment: 'fast',
-          role: isVies ? 'calendar_vies' : 'teacher'
-        };
-        this.authStatus = 'ready';
-        this._attachGlobalFirestoreListeners();
-        if (!this.isCalendarOnlyUser()) {
-          this._attachSemesterFirestoreListeners(this.currentSemesterId);
-          this._attachShortCourseYearFirestoreListeners(this.currentShortYearId);
-        }
-        // Afvikl eventuelle offline-ændringer der lå i kø før login
-        this.flushOfflineQueue();
-        this._notify('local');
-      });
-    } catch (err) {
-      console.error('Firebase initialiseringsfejl:', err);
-      this.authStatus = 'signed_out';
-      this.authError =
-        'Kunne ikke forbinde til Firebase — tjek at nøglerne i src/firebase-config.js er udfyldt korrekt.';
-    }
+  async _initFirebase(...args) {
+    return firestoreStoreSlice._initFirebase.call(this, ...args);
   }
 
-  async signInWithGoogle() {
-    if (this.mode !== 'firebase' || !this.auth || !this._fb) return;
-    const { GoogleAuthProvider, signInWithPopup } = this._fb;
-    const provider = new GoogleAuthProvider();
-    provider.setCustomParameters({ prompt: 'select_account' });
-    this.authError = '';
-    try {
-      await signInWithPopup(this.auth, provider);
-    } catch (err) {
-      this.authError = err?.message || 'Google-login blev afbrudt.';
-      this._notify('local');
-    }
+  async signInWithGoogle(...args) {
+    return firestoreStoreSlice.signInWithGoogle.call(this, ...args);
   }
 
-  async signOutUser() {
-    presenceService.clearMyPresence();
-    if (this.mode !== 'firebase' || !this.auth || !this._fb?.signOut) return;
-    this._detachAllFirestoreListeners();
-    await this._fb.signOut(this.auth);
-    this.authStatus = 'signed_out';
-    this._notify('local');
+  async signOutUser(...args) {
+    return firestoreStoreSlice.signOutUser.call(this, ...args);
   }
 
-  _detachAllFirestoreListeners() {
-    this._unsubGlobalSnapshots.forEach((u) => {
-      try {
-        u();
-      } catch {}
-    });
-    this._unsubGlobalSnapshots = [];
-    this._unsubSemesterSnapshots.forEach((u) => {
-      try {
-        u();
-      } catch {}
-    });
-    this._unsubSemesterSnapshots = [];
-    this._attachedLiveSemId = null;
-    this._unsubShortCourseSnapshots.forEach((u) => {
-      try {
-        u();
-      } catch {}
-    });
-    this._unsubShortCourseSnapshots = [];
-    this._attachedShortYearId = null;
-    presenceService.detachFirestore();
+  _detachAllFirestoreListeners(...args) {
+    return firestoreStoreSlice._detachAllFirestoreListeners.call(this, ...args);
   }
 
-  _attachGlobalFirestoreListeners() {
-    if (this.mode !== 'firebase' || !this.db || !this._fb?.onSnapshot) return;
-    this._unsubGlobalSnapshots.forEach((u) => {
-      try {
-        u();
-      } catch {}
-    });
-    this._unsubGlobalSnapshots = [];
-    const { doc, collection, onSnapshot } = this._fb;
-    const isViesOnly = this.currentUser?.role === 'calendar_vies';
-
-    // Lyt på hele /masterCalendar kollektionen (meta + year_2026, year_2027, year_2028...) — ekskl. annualPlans for VIES!
-    // For VIES lytter vi specifikt på meta + kendte år for at overholde firestore.rules (`docId != 'annualPlans'`)
-    const activeCalYears = [
-      ...new Set([
-        ...Object.keys(splitMasterCalendarByYear(this.state.masterCalendar).years),
-        String(new Date().getFullYear()),
-        String(new Date().getFullYear() + 1),
-        String(new Date().getFullYear() + 2)
-      ])
-    ];
-
-    const unsubCalMeta = onSnapshot(doc(this.db, 'masterCalendar', 'meta'), (snap) => {
-      if (!snap.exists() || snap.metadata.hasPendingWrites) return;
-      const mergedMeta = mergeMasterCalendarMetaGranular(snap.data(), this.state.masterCalendar);
-      this.state.masterCalendar = {
-        ...this.state.masterCalendar,
-        holidays: mergedMeta.holidays,
-        proposals: mergedMeta.proposals,
-        trashBin: mergedMeta.trashBin,
-        deletedIds: mergedMeta.deletedIds
-      };
-      this._persistGlobalsToIdb(false);
-      this._notify('remote', { area: 'calendar' });
-    });
-    this._unsubGlobalSnapshots.push(unsubCalMeta);
-
-    for (const yr of activeCalYears) {
-      const unsubYr = onSnapshot(doc(this.db, 'masterCalendar', `year_${yr}`), (snap) => {
-        if (!snap.exists() || snap.metadata.hasPendingWrites) return;
-        const remoteYearDays = snap.data().days || {};
-        const curDays = this.state.masterCalendar?.days || {};
-        const localYearDays = {};
-        const otherDays = {};
-        for (const [iso, entry] of Object.entries(curDays)) {
-          if (iso.startsWith(`${yr}-`)) localYearDays[iso] = entry;
-          else otherDays[iso] = entry;
-        }
-        const mergedYearDays = mergeCalendarYearDaysGranular(remoteYearDays, localYearDays);
-        this.state.masterCalendar.days = { ...otherDays, ...mergedYearDays };
-        this._persistGlobalsToIdb(false);
-        this._notify('remote', { area: 'calendar' });
-      });
-      this._unsubGlobalSnapshots.push(unsubYr);
-    }
-
-    if (!isViesOnly) {
-      const unsubAnnual = onSnapshot(doc(this.db, 'masterCalendar', 'annualPlans'), (snap) => {
-        if (!snap.exists() || snap.metadata.hasPendingWrites) return;
-        this.state.annualPlans = mergeAnnualPlansGranular(snap.data().plans || {}, this.state.annualPlans);
-        this._persistGlobalsToIdb(false);
-        this._notify('remote', { area: 'annual' });
-      });
-      this._unsubGlobalSnapshots.push(unsubAnnual);
-
-      const unsubCatalog = onSnapshot(doc(this.db, 'appConfig', 'semesterCatalog'), (snap) => {
-        if (!snap.exists()) return;
-        const remoteCat = snap.data().semesters || {};
-        let added = false;
-        for (const [sId, entry] of Object.entries(remoteCat)) {
-          this._semesterCatalog[sId] = entry;
-          if (!this.state.semesters[sId]) {
-            this.state.semesters[sId] = buildStubFromCatalogEntry(entry);
-            added = true;
-          }
-        }
-        if (added) {
-          this._persistGlobalsToIdb(false);
-          this._notify('remote', { area: 'global' });
-        }
-      });
-      this._unsubGlobalSnapshots.push(unsubCatalog);
-    }
-
-    const unsubTeachers = onSnapshot(collection(this.db, 'teachers'), (snap) => {
-      if (snap.empty) return;
-      const tMap = new Map((this.state.teachers || []).map((t) => [t.id, t]));
-      let changed = false;
-      snap.docChanges().forEach((chg) => {
-        const rt = chg.doc.data();
-        const lt = tMap.get(rt.id);
-        if (!lt || (rt.updatedAt || '') > (lt.updatedAt || '')) {
-          tMap.set(rt.id, rt);
-          changed = true;
-        }
-      });
-      if (changed) {
-        this.state.teachers = [...tMap.values()];
-        this._reconcileTeachersAndLoadedPlans({ persist: true });
-        if (this.currentUser) {
-          const freshMe = tMap.get(this.currentUser.id);
-          if (freshMe) this.currentUser = freshMe;
-        }
-        this._persistGlobalsToIdb(false);
-        this._notify('remote', { area: 'global' });
-      }
-    });
-    this._unsubGlobalSnapshots.push(unsubTeachers);
+  _attachGlobalFirestoreListeners(...args) {
+    return firestoreStoreSlice._attachGlobalFirestoreListeners.call(this, ...args);
   }
 
-  _attachSemesterFirestoreListeners(semId) {
-    if (this.mode !== 'firebase' || !this.db || !this._fb?.onSnapshot || !semId) return;
-    if (this._attachedLiveSemId === semId && this._unsubSemesterSnapshots.length > 0) return;
-
-    this._unsubSemesterSnapshots.forEach((u) => {
-      try {
-        u();
-      } catch {}
-    });
-    this._unsubSemesterSnapshots = [];
-    this._attachedLiveSemId = semId;
-
-    const { collection, doc, onSnapshot } = this._fb;
-
-    // 1) Subcollection: offerings (88 uafhængige fagdokumenter)
-    const unsubOff = onSnapshot(collection(this.db, 'semesters', semId, 'offerings'), (snap) => {
-      if (snap.metadata.hasPendingWrites) return;
-      const sem = this.state.semesters?.[semId];
-      if (!sem || sem._isStub) return;
-      const changedOffIds = [];
-      snap.docChanges().forEach((chg) => {
-        const remoteOff = chg.doc.data();
-        const idx = (sem.offerings || []).findIndex((o) => o.id === remoteOff.id);
-        if (idx === -1) {
-          sem.offerings.push(remoteOff);
-          archiveService.indexSingleOffering(sem, remoteOff);
-          changedOffIds.push(remoteOff.id);
-        } else {
-          const prevOff = sem.offerings[idx];
-          if (
-            (remoteOff.updatedAt || '') !== (prevOff.updatedAt || '') ||
-            (remoteOff.lessonsUpdatedAt || '') !== (prevOff.lessonsUpdatedAt || '')
-          ) {
-            const mergedOff = mergeCourseGranular(remoteOff, prevOff);
-            sem.offerings[idx] = mergedOff;
-            archiveService.indexSingleOffering(sem, mergedOff);
-            changedOffIds.push(remoteOff.id);
-          }
-        }
-      });
-      if (changedOffIds.length > 0) {
-        this._persistSemesterToIdb(sem, false, { singleOfferingOnly: true });
-        this._notify('remote', { area: 'long_course', semId, offeringIds: changedOffIds });
-      }
-    });
-
-    // 2) Subcollection: specialWeeks (Rejser, Temauger & Særlige dage som egne dokumenter -> nul flaskehals!)
-    const unsubSw = onSnapshot(collection(this.db, 'semesters', semId, 'specialWeeks'), (snap) => {
-      if (snap.metadata.hasPendingWrites || snap.empty) return;
-      const sem = this.state.semesters?.[semId];
-      if (!sem || sem._isStub) return;
-      let changed = false;
-      snap.docChanges().forEach((chg) => {
-        const rSw = chg.doc.data();
-        if (
-          chg.type === 'removed' ||
-          rSw._deleted ||
-          (sem.deletedIds?.[rSw.id] && sem.deletedIds[rSw.id] >= (rSw.updatedAt || ''))
-        ) {
-          const before = (sem.specialWeeks || []).length;
-          sem.specialWeeks = (sem.specialWeeks || []).filter((s) => s.id !== rSw.id);
-          if (sem.specialWeeks.length !== before) changed = true;
-          return;
-        }
-        const idx = (sem.specialWeeks || []).findIndex((s) => s.id === rSw.id);
-        if (idx === -1) {
-          sem.specialWeeks.push(rSw);
-          changed = true;
-        } else if ((rSw.updatedAt || '') !== (sem.specialWeeks[idx].updatedAt || '')) {
-          sem.specialWeeks[idx] = mergeSpecialWeekGranular(rSw, sem.specialWeeks[idx], sem.deletedIds || {});
-          changed = true;
-        }
-      });
-      if (changed) {
-        sem.specialWeeks.sort(
-          (a, b) => a.week - b.week || (a.startDate || '').localeCompare(b.startDate || '')
-        );
-        this._persistSemesterToIdb(sem, false);
-        this._notify('remote', { area: 'long_special', semId });
-      }
-    });
-
-    // 3) Subcollection: checklist (Kalendertjekliste & Touchpoints som egne dokumenter -> 30 lærere kan krydse af samtidigt!)
-    const unsubChk = onSnapshot(collection(this.db, 'semesters', semId, 'checklist'), (snap) => {
-      if (snap.metadata.hasPendingWrites || snap.empty) return;
-      const sem = this.state.semesters?.[semId];
-      if (!sem || sem._isStub) return;
-      let changed = false;
-      snap.docChanges().forEach((chg) => {
-        const rChk = chg.doc.data();
-        const idx = (sem.checklist || []).findIndex((c) => c.id === rChk.id);
-        if (idx === -1) {
-          sem.checklist.push(rChk);
-          changed = true;
-        } else if ((rChk.updatedAt || '') > (sem.checklist[idx].updatedAt || '')) {
-          sem.checklist[idx] = rChk;
-          changed = true;
-        }
-      });
-      if (changed) {
-        sem.checklist.sort((a, b) => a.week - b.week || (a.weekEnd || a.week) - (b.weekEnd || b.week));
-        this._persistSemesterToIdb(sem, false, { skipCatalogCheck: true });
-        this._notify('remote', { area: 'long_meta', semId });
-      }
-    });
-
-    // 4) Semester-topdokument (uger, grundskema, rammetekster, Viggo-status)
-    const unsubSem = onSnapshot(doc(this.db, 'semesters', semId), (snap) => {
-      if (!snap.exists() || snap.metadata.hasPendingWrites) return;
-      const remoteMeta = snap.data();
-      const localSem = this.state.semesters?.[semId];
-      if (!localSem || localSem._isStub) return;
-      const keepSw = localSem.specialWeeks;
-      const keepChk = localSem.checklist;
-      const keepOff = localSem.offerings;
-      const merged = mergeSemesterMetaGranular(remoteMeta, localSem);
-      if (remoteMeta.subcollectionsV32) {
-        merged.specialWeeks = mergeArrayByIdWithTombstones(keepSw, keepSw, merged.deletedIds);
-        merged.checklist = keepChk;
-      }
-      merged.offerings = keepOff;
-      merged._isStub = false;
-      if (remoteMeta.lastClientVersion) {
-        presenceService.noteRemoteClientVersion(remoteMeta.lastClientVersion);
-      }
-      this.state.semesters[semId] = merged;
-      this._semesterCatalog[semId] = buildSemesterCatalogEntry(merged);
-      this._persistSemesterToIdb(merged, false);
-      this._notify('remote');
-    });
-
-    this._unsubSemesterSnapshots.push(unsubOff, unsubSw, unsubChk, unsubSem);
-    presenceService.attachFirestore(this.db, this._fb, semId);
-    presenceService.attachFirestore(this.db, this._fb, semId);
+  _attachSemesterFirestoreListeners(...args) {
+    return firestoreStoreSlice._attachSemesterFirestoreListeners.call(this, ...args);
   }
 
-  async _fetchSingleSemesterFromFirestore(semId) {
-    if (this.mode !== 'firebase' || !this.db || !semId) return null;
-    const { doc, getDoc, collection, getDocs } = this._fb;
-    const [semDoc, offSnap, swSnap, chkSnap] = await Promise.all([
-      getDoc(doc(this.db, 'semesters', semId)),
-      getDocs(collection(this.db, 'semesters', semId, 'offerings')),
-      getDocs(collection(this.db, 'semesters', semId, 'specialWeeks')),
-      getDocs(collection(this.db, 'semesters', semId, 'checklist'))
-    ]);
-    if (!semDoc.exists()) return null;
-    const semData = semDoc.data();
-    semData.offerings = offSnap.docs.map((d) => d.data());
-    if (!swSnap.empty) {
-      semData.specialWeeks = mergeArrayByIdWithTombstones(
-        swSnap.docs.map((d) => d.data()),
-        semData.specialWeeks || [],
-        semData.deletedIds || {}
-      ).sort((a, b) => a.week - b.week || (a.startDate || '').localeCompare(b.startDate || ''));
-    }
-    if (!chkSnap.empty) {
-      semData.checklist = mergeArrayByIdWithTombstones(
-        chkSnap.docs.map((d) => d.data()),
-        semData.checklist || [],
-        semData.deletedIds || {}
-      ).sort((a, b) => a.week - b.week || (a.weekEnd || a.week) - (b.weekEnd || b.week));
-    }
-    semData._isStub = false;
-    return semData;
+  async _fetchSingleSemesterFromFirestore(...args) {
+    return firestoreStoreSlice._fetchSingleSemesterFromFirestore.call(this, ...args);
   }
 
-  async _loadFromFirestore(calendarOnlyUser = false) {
-    if (this.mode !== 'firebase' || !this.db) return;
-    const { collection, getDocs, doc, getDoc, setDoc } = this._fb;
-    try {
-      // 1) Hent Årskalender-meta, Lærere & Indstillinger parallelt
-      const [calMetaDoc, teachersSnap, settingsDoc, annualDoc, catDoc] = await Promise.all([
-        getDoc(doc(this.db, 'masterCalendar', 'meta')),
-        getDocs(collection(this.db, 'teachers')),
-        getDoc(doc(this.db, 'appConfig', 'settings')),
-        calendarOnlyUser ? Promise.resolve(null) : getDoc(doc(this.db, 'masterCalendar', 'annualPlans')),
-        calendarOnlyUser ? Promise.resolve(null) : getDoc(doc(this.db, 'appConfig', 'semesterCatalog'))
-      ]);
-
-      // 1A) Indlæs års-opdelt Årskalender (meta + year_2026, year_2027...) — med automatisk migrering fra evt. legacy 'main'
-      if (calMetaDoc.exists()) {
-        const metaData = calMetaDoc.data();
-        const localSplit = splitMasterCalendarByYear(this.state.masterCalendar);
-        const yearsToFetch = [
-          ...new Set([...(metaData.activeYears || []), ...Object.keys(localSplit.years)])
-        ];
-        const yearSnaps = await Promise.all(
-          yearsToFetch.map((yr) => getDoc(doc(this.db, 'masterCalendar', `year_${yr}`)))
-        );
-        const remoteAssembled = assembleMasterCalendarFromShards(
-          metaData,
-          yearSnaps.filter((s) => s.exists()).map((s) => s.data())
-        );
-        this.state.masterCalendar = mergeMasterCalendarsGranular(remoteAssembled, this.state.masterCalendar);
-      } else {
-        const legacyMainDoc = await getDoc(doc(this.db, 'masterCalendar', 'main'));
-        if (legacyMainDoc.exists()) {
-          this.state.masterCalendar = mergeMasterCalendarsGranular(
-            legacyMainDoc.data(),
-            this.state.masterCalendar
-          );
-        }
-        await this._syncMasterCalendarToFirestore({ years: null, syncMeta: true });
-      }
-
-      if (!calendarOnlyUser && annualDoc) {
-        if (annualDoc.exists() && annualDoc.data()?.plans) {
-          this.state.annualPlans = mergeAnnualPlansGranular(annualDoc.data().plans, this.state.annualPlans);
-        } else {
-          await this._syncAnnualPlansToFirestore();
-        }
-      }
-
-      if (!teachersSnap.empty) {
-        const tMap = new Map((this.state.teachers || []).map((t) => [t.id, t]));
-        teachersSnap.docs.forEach((d) => {
-          const rt = d.data();
-          const lt = tMap.get(rt.id);
-          if (!lt || (rt.updatedAt || '') >= (lt.updatedAt || '')) tMap.set(rt.id, rt);
-        });
-        this.state.teachers = [...tMap.values()];
-        this._reconcileTeachersAndLoadedPlans({ persist: false });
-      } else if (!calendarOnlyUser) {
-        await this._syncTeachersToFirestore();
-      }
-
-      if (settingsDoc.exists()) {
-        const rs = settingsDoc.data();
-        if ((rs.updatedAt || '') > (this.state.settings?.updatedAt || '')) {
-          this.state.settings = rs;
-        }
-      }
-
-      if (calendarOnlyUser) {
-        this._persistGlobalsToIdb(false);
-        return;
-      }
-
-      // 2) Lazy-load KUN kataloget + det ene aktive semester
-      const catalog = catDoc?.exists() ? catDoc.data().semesters || {} : {};
-      if (Object.keys(catalog).length === 0) {
-        const semSnap = await getDocs(collection(this.db, 'semesters'));
-        if (semSnap.empty) {
-          // Første opstart på tom Firestore-database: Seed F2027 og lås /appConfig/bootstrap!
-          const f27 = this.state.semesters.F2027;
-          await this._saveWholeSemesterToFirestore(f27);
-          this._semesterCatalog[f27.id] = buildSemesterCatalogEntry(f27);
-          await setDoc(doc(this.db, 'appConfig', 'semesterCatalog'), { semesters: this._semesterCatalog });
-          await setDoc(doc(this.db, 'appConfig', 'bootstrap'), {
-            lockedAt: new Date().toISOString(),
-            initializedBy: this.auth?.currentUser?.email || 'admin@vih.dk'
-          });
-          return;
-        }
-        for (const sDoc of semSnap.docs) {
-          catalog[sDoc.id] = buildSemesterCatalogEntry(sDoc.data());
-        }
-        await setDoc(doc(this.db, 'appConfig', 'semesterCatalog'), { semesters: catalog }, { merge: true });
-      }
-
-      this._semesterCatalog = { ...this._semesterCatalog, ...catalog };
-      for (const [sId, entry] of Object.entries(this._semesterCatalog)) {
-        if (!this.state.semesters[sId]) {
-          this.state.semesters[sId] = buildStubFromCatalogEntry(entry);
-        }
-      }
-
-      if (!this._semesterCatalog[this.currentSemesterId]) {
-        this.currentSemesterId = this._semesterCatalog.F2027
-          ? 'F2027'
-          : Object.keys(this._semesterCatalog)[0];
-      }
-
-      const fbActive = await this._fetchSingleSemesterFromFirestore(this.currentSemesterId);
-      if (fbActive) {
-        const curLocal = this.state.semesters[this.currentSemesterId];
-        const mergedActive =
-          curLocal && !curLocal._isStub ? this._mergeFullSemesters(fbActive, curLocal) : fbActive;
-        this.state.semesters[this.currentSemesterId] = mergedActive;
-        this._persistSemesterToIdb(mergedActive, false);
-      }
-      await this._loadShortCourseYearFromFirestore(this.currentShortYearId);
-      this._persistGlobalsToIdb(false);
-    } catch (err) {
-      console.error('Fejl ved indlæsning fra Firestore:', err);
-    }
+  async _loadFromFirestore(...args) {
+    return firestoreStoreSlice._loadFromFirestore.call(this, ...args);
   }
 
-  async _syncOfferingGranularToFirestore(semId, localOff) {
-    if (this.mode !== 'firebase' || !this.db || !localOff) return;
-    const offId = localOff.id;
-    return this._enqueueFirestoreWrite(`off::${semId}::${offId}`, async () => {
-      const { doc, runTransaction } = this._fb;
-      const offRef = doc(this.db, 'semesters', semId, 'offerings', offId);
-      /** @type {any} */
-      let finalMerged = null;
-
-      await runTransaction(this.db, async (tx) => {
-        const snap = await tx.get(offRef);
-        const latestLocal = this.state.semesters?.[semId]?.offerings?.find((o) => o.id === offId) || localOff;
-        finalMerged = snap.exists()
-          ? mergeCourseGranular(snap.data(), latestLocal)
-          : structuredCloneSafe(latestLocal);
-        const { revisions, _revsLoadedFromCloud, ...cleanDoc } = finalMerged;
-        tx.set(offRef, cleanDoc);
-      });
-
-      if (finalMerged) {
-        const sem = this.state.semesters?.[semId];
-        const idx = sem?.offerings?.findIndex((o) => o.id === offId) ?? -1;
-        if (idx !== -1) {
-          finalMerged.revisions = sem.offerings[idx].revisions || finalMerged.revisions || [];
-          sem.offerings[idx] = finalMerged;
-        }
-      }
-    });
+  async _syncOfferingGranularToFirestore(...args) {
+    return firestoreStoreSlice._syncOfferingGranularToFirestore.call(this, ...args);
   }
 
-  async _syncSingleRevisionToFirestore(semId, offeringId, revObj) {
-    if (this.mode !== 'firebase' || !this.db || !revObj?.id) return;
-    try {
-      const { doc, setDoc } = this._fb;
-      const revRef = doc(this.db, 'semesters', semId, 'offerings', offeringId, 'revisions', revObj.id);
-      await setDoc(revRef, revObj);
-    } catch (err) {
-      console.warn('Kunne ikke gemme revision i Firestore:', err);
-    }
+  async _syncSingleRevisionToFirestore(...args) {
+    return firestoreStoreSlice._syncSingleRevisionToFirestore.call(this, ...args);
   }
 
-  async _syncSingleSpecialWeekToFirestore(semId, swObj) {
-    if (this.mode !== 'firebase' || !this.db || !swObj?.id) return;
-    const swId = swObj.id;
-    return this._enqueueFirestoreWrite(`sw::${semId}::${swId}`, async () => {
-      const { doc, runTransaction } = this._fb;
-      const swRef = doc(this.db, 'semesters', semId, 'specialWeeks', swId);
-      let finalSw = null;
-      await runTransaction(this.db, async (tx) => {
-        const snap = await tx.get(swRef);
-        const sem = this.state.semesters?.[semId];
-        const latestLocal = (sem?.specialWeeks || []).find((s) => s.id === swId) || swObj;
-        finalSw = snap.exists()
-          ? mergeSpecialWeekGranular(snap.data(), latestLocal, sem?.deletedIds || {})
-          : structuredCloneSafe(latestLocal);
-        tx.set(swRef, finalSw);
-      });
-      if (finalSw) {
-        const sem = this.state.semesters?.[semId];
-        const idx = sem?.specialWeeks?.findIndex((s) => s.id === swId) ?? -1;
-        if (idx !== -1) sem.specialWeeks[idx] = finalSw;
-      }
-    });
+  async _syncSingleSpecialWeekToFirestore(...args) {
+    return firestoreStoreSlice._syncSingleSpecialWeekToFirestore.call(this, ...args);
   }
 
-  async _deleteSpecialWeekFromFirestore(semId, swId) {
-    if (this.mode !== 'firebase' || !this.db || !swId) return;
-    return this._enqueueFirestoreWrite(`sw::${semId}::${swId}`, async () => {
-      const { doc, deleteDoc } = this._fb;
-      await deleteDoc(doc(this.db, 'semesters', semId, 'specialWeeks', swId)).catch(() => {});
-    });
+  async _deleteSpecialWeekFromFirestore(...args) {
+    return firestoreStoreSlice._deleteSpecialWeekFromFirestore.call(this, ...args);
   }
 
-  async _syncSingleChecklistItemToFirestore(semId, chkObj) {
-    if (this.mode !== 'firebase' || !this.db || !chkObj?.id) return;
-    const chkId = chkObj.id;
-    return this._enqueueFirestoreWrite(`chk::${semId}::${chkId}`, async () => {
-      const { doc, runTransaction } = this._fb;
-      const chkRef = doc(this.db, 'semesters', semId, 'checklist', chkId);
-      await runTransaction(this.db, async (tx) => {
-        const snap = await tx.get(chkRef);
-        const latestLocal =
-          (this.state.semesters?.[semId]?.checklist || []).find((c) => c.id === chkId) || chkObj;
-        if (snap.exists() && (snap.data().updatedAt || '') > (latestLocal.updatedAt || '')) return;
-        tx.set(chkRef, structuredCloneSafe(latestLocal));
-      });
-    });
+  async _syncSingleChecklistItemToFirestore(...args) {
+    return firestoreStoreSlice._syncSingleChecklistItemToFirestore.call(this, ...args);
   }
 
-  async ensureOfferingRevisionsLoaded(offeringId) {
-    const sem = this.getSemester();
-    const offering = sem?.offerings?.find((o) => o.id === offeringId);
-    if (!offering) return [];
-    if (
-      this.mode !== 'firebase' ||
-      !this.db ||
-      this.authStatus !== 'ready' ||
-      offering._revsLoadedFromCloud
-    ) {
-      return offering.revisions || [];
-    }
-    try {
-      const { collection, getDocs } = this._fb;
-      const snap = await getDocs(
-        collection(this.db, 'semesters', sem.id, 'offerings', offeringId, 'revisions')
-      );
-      if (!snap.empty) {
-        const cloudRevs = snap.docs.map((d) => d.data());
-        const merged = mergeCourseGranular({ ...offering, revisions: cloudRevs }, offering);
-        offering.revisions = pruneCourseRevisions(merged.revisions || []);
-        this._persistSemesterToIdb(sem, false);
-      }
-      offering._revsLoadedFromCloud = true;
-    } catch (err) {
-      console.warn('Kunne ikke hente sky-revisioner:', err);
-    }
-    return offering.revisions || [];
+  async ensureOfferingRevisionsLoaded(...args) {
+    return firestoreStoreSlice.ensureOfferingRevisionsLoaded.call(this, ...args);
   }
 
-  async _syncSemesterMetaGranularToFirestore(localSem) {
-    if (this.mode !== 'firebase' || !this.db || !localSem || localSem._isStub) return;
-    const semId = localSem.id;
-    return this._enqueueFirestoreWrite(`sem::${semId}`, async () => {
-      const { doc, runTransaction, setDoc } = this._fb;
-      const semRef = doc(this.db, 'semesters', semId);
-      /** @type {any} */
-      let finalMeta = null;
-
-      await runTransaction(this.db, async (tx) => {
-        const snap = await tx.get(semRef);
-        const latestLocal = this.state.semesters?.[semId] || localSem;
-        const { offerings: _lo, _isStub, ...localMetaOnly } = latestLocal;
-        const existingRemote = snap.exists() ? snap.data() : null;
-        finalMeta = existingRemote
-          ? mergeSemesterMetaGranular(existingRemote, localMetaOnly)
-          : structuredCloneSafe(localMetaOnly);
-
-        // Når en Ikke-Admin lærer gemmer uge-tilpasninger, bevares låste Admin-felter altid uændrede jf. firestore.rules!
-        if (existingRemote && !this.isAdmin()) {
-          finalMeta.schoolDocs = existingRemote.schoolDocs;
-          finalMeta.baseSchedule = existingRemote.baseSchedule;
-          finalMeta.approver = existingRemote.approver;
-          finalMeta.approvalDates = existingRemote.approvalDates;
-          finalMeta.isClosed = existingRemote.isClosed;
-        }
-
-        // Udskil offerings, specialWeeks, checklist og tunge snapshot-blobs fra selve semester-topdokumentet (~20 KB i alt!)
-        delete finalMeta.offerings;
-        delete finalMeta._isStub;
-        if (existingRemote?.subcollectionsV32 || localMetaOnly.subcollectionsV32) {
-          delete finalMeta.specialWeeks;
-          delete finalMeta.checklist;
-          finalMeta.subcollectionsV32 = true;
-        }
-        if (Array.isArray(finalMeta.snapshots)) {
-          finalMeta.snapshots = finalMeta.snapshots.map(({ frozenData, ...slim }) => slim);
-        }
-        if (Array.isArray(finalMeta.trashBin)) {
-          finalMeta.trashBin = stripTrashPayloadsForDoc(finalMeta.trashBin);
-        }
-        finalMeta.schemaVersion = Math.max(Number(existingRemote?.schemaVersion || 0), SCHEMA_VERSION);
-        finalMeta.lastClientVersion = APP_CLIENT_VERSION;
-        tx.set(semRef, finalMeta);
-      });
-
-      if (finalMeta) {
-        const cur = this.state.semesters?.[semId];
-        if (cur && !cur._isStub) {
-          this.state.semesters[semId] = {
-            ...finalMeta,
-            specialWeeks: cur.specialWeeks,
-            checklist: cur.checklist,
-            offerings: cur.offerings,
-            _isStub: false
-          };
-        }
-        this._semesterCatalog[semId] = buildSemesterCatalogEntry(cur || finalMeta);
-        await setDoc(
-          doc(this.db, 'appConfig', 'semesterCatalog'),
-          {
-            semesters: { [semId]: this._semesterCatalog[semId] }
-          },
-          { merge: true }
-        ).catch(() => {});
-      }
-    });
+  async _syncSemesterMetaGranularToFirestore(...args) {
+    return firestoreStoreSlice._syncSemesterMetaGranularToFirestore.call(this, ...args);
   }
 
-  /**
-   * Års-opdelt synkronisering af Årskalenderen (`/masterCalendar/meta` + `/masterCalendar/year_2026`, `year_2027`...).
-   * Intet enkelt dokument vokser over ~290 KB — uanset hvor mange årtier systemet kører!
-   */
-  async _syncMasterCalendarToFirestore({ years = null, syncMeta = true } = {}) {
-    if (this.mode !== 'firebase' || !this.db || !this.state.masterCalendar) return;
-    const split = splitMasterCalendarByYear(this.state.masterCalendar);
-    const targetYears = Array.isArray(years) && years.length > 0 ? years : Object.keys(split.years);
-
-    if (syncMeta) {
-      await this._enqueueFirestoreWrite('global::masterCalMeta', async () => {
-        const { doc, runTransaction } = this._fb;
-        const metaRef = doc(this.db, 'masterCalendar', 'meta');
-        /** @type {any} */
-        let mergedMeta = null;
-        await runTransaction(this.db, async (tx) => {
-          const snap = await tx.get(metaRef);
-          const curSplit = splitMasterCalendarByYear(this.state.masterCalendar);
-          mergedMeta = snap.exists()
-            ? mergeMasterCalendarMetaGranular(snap.data(), curSplit.meta)
-            : structuredCloneSafe(curSplit.meta);
-          if (Array.isArray(mergedMeta.trashBin)) {
-            mergedMeta.trashBin = stripTrashPayloadsForDoc(mergedMeta.trashBin);
-          }
-          tx.set(metaRef, mergedMeta);
-        });
-        if (mergedMeta) {
-          this.state.masterCalendar.holidays = mergedMeta.holidays;
-          this.state.masterCalendar.proposals = mergedMeta.proposals;
-          this.state.masterCalendar.deletedIds = mergedMeta.deletedIds;
-        }
-      });
-    }
-
-    for (const yr of targetYears) {
-      if (!/^\d{4}$/.test(yr)) continue;
-      await this._enqueueFirestoreWrite(`global::masterCalYear::${yr}`, async () => {
-        const { doc, runTransaction } = this._fb;
-        const yrRef = doc(this.db, 'masterCalendar', `year_${yr}`);
-        /** @type {any} */
-        let mergedDays = null;
-        await runTransaction(this.db, async (tx) => {
-          const snap = await tx.get(yrRef);
-          const curSplit = splitMasterCalendarByYear(this.state.masterCalendar);
-          const localYrDays = curSplit.years[yr] || {};
-          const remoteYrDays = snap.exists() ? snap.data().days || {} : {};
-          mergedDays = mergeCalendarYearDaysGranular(remoteYrDays, localYrDays);
-          tx.set(yrRef, { year: yr, days: mergedDays, updatedAt: new Date().toISOString() });
-        });
-        if (mergedDays) {
-          const otherDays = {};
-          for (const [iso, entry] of Object.entries(this.state.masterCalendar.days || {})) {
-            if (!iso.startsWith(`${yr}-`)) otherDays[iso] = entry;
-          }
-          this.state.masterCalendar.days = { ...otherDays, ...mergedDays };
-        }
-      });
-    }
+  async _syncMasterCalendarToFirestore(...args) {
+    return firestoreStoreSlice._syncMasterCalendarToFirestore.call(this, ...args);
   }
 
-  async _syncAnnualPlansToFirestore() {
-    if (this.mode !== 'firebase' || !this.db || !this.state.annualPlans || !this.isAdmin()) return;
-    return this._enqueueFirestoreWrite('global::annualPlans', async () => {
-      const { doc, runTransaction } = this._fb;
-      const ref = doc(this.db, 'masterCalendar', 'annualPlans');
-      let mergedPlans = null;
-      await runTransaction(this.db, async (tx) => {
-        const snap = await tx.get(ref);
-        const remotePlans = snap.exists() && snap.data()?.plans ? snap.data().plans : {};
-        mergedPlans = mergeAnnualPlansGranular(remotePlans, this.state.annualPlans);
-        tx.set(ref, { plans: mergedPlans, updatedAt: new Date().toISOString() });
-      });
-      if (mergedPlans) this.state.annualPlans = mergedPlans;
-    });
+  async _syncAnnualPlansToFirestore(...args) {
+    return firestoreStoreSlice._syncAnnualPlansToFirestore.call(this, ...args);
   }
 
-  async _syncTeachersToFirestore(singleEmail = null) {
-    if (this.mode !== 'firebase' || !this.db) return;
-    const { doc, setDoc, runTransaction } = this._fb;
-    const list = singleEmail ? this.state.teachers.filter((t) => t.id === singleEmail) : this.state.teachers;
-    if (singleEmail && runTransaction) {
-      for (const t of list) {
-        await this._enqueueFirestoreWrite(`teacher::${t.id}`, async () => {
-          const tRef = doc(this.db, 'teachers', t.id);
-          await runTransaction(this.db, async (tx) => {
-            const snap = await tx.get(tRef);
-            const latestLocal = this.state.teachers.find((x) => x.id === t.id) || t;
-            if (snap.exists() && (snap.data().updatedAt || '') > (latestLocal.updatedAt || '')) return;
-            tx.set(tRef, structuredCloneSafe(latestLocal));
-          });
-        });
-      }
-      return;
-    }
-    for (const t of list) {
-      await setDoc(doc(this.db, 'teachers', t.id), t).catch(console.error);
-    }
+  async _syncTeachersToFirestore(...args) {
+    return firestoreStoreSlice._syncTeachersToFirestore.call(this, ...args);
   }
 
-  async _syncSettingsToFirestore() {
-    if (this.mode !== 'firebase' || !this.db || !this.state.settings || !this.isAdmin()) return;
-    const { doc, setDoc } = this._fb;
-    await setDoc(doc(this.db, 'appConfig', 'settings'), this.state.settings).catch(console.error);
+  async _syncSettingsToFirestore(...args) {
+    return firestoreStoreSlice._syncSettingsToFirestore.call(this, ...args);
   }
 
-  async _saveWholeSemesterToFirestore(sem) {
-    if (this.mode !== 'firebase' || !this.db || !sem || sem._isStub) return;
-    sem.subcollectionsV32 = true;
-    await this._syncSemesterMetaGranularToFirestore(sem);
-
-    const { doc, writeBatch } = this._fb;
-    // 1) Skriv offerings i batches
-    const offerings = sem.offerings || [];
-    for (let i = 0; i < offerings.length; i += 20) {
-      const batch = writeBatch(this.db);
-      for (const off of offerings.slice(i, i + 20)) {
-        const { revisions, _revsLoadedFromCloud, ...cleanDoc } = off;
-        batch.set(doc(this.db, 'semesters', sem.id, 'offerings', off.id), cleanDoc);
-      }
-      await batch.commit();
-    }
-
-    // 2) Skriv specialWeeks til egen subcollection
-    const swList = sem.specialWeeks || [];
-    for (let i = 0; i < swList.length; i += 25) {
-      const batch = writeBatch(this.db);
-      for (const sw of swList.slice(i, i + 25)) {
-        batch.set(doc(this.db, 'semesters', sem.id, 'specialWeeks', sw.id), structuredCloneSafe(sw));
-      }
-      await batch.commit();
-    }
-
-    // 3) Skriv checklist til egen subcollection
-    const chkList = sem.checklist || [];
-    for (let i = 0; i < chkList.length; i += 40) {
-      const batch = writeBatch(this.db);
-      for (const chk of chkList.slice(i, i + 40)) {
-        batch.set(doc(this.db, 'semesters', sem.id, 'checklist', chk.id), structuredCloneSafe(chk));
-      }
-      await batch.commit();
-    }
+  async _saveWholeSemesterToFirestore(...args) {
+    return firestoreStoreSlice._saveWholeSemesterToFirestore.call(this, ...args);
   }
 
   subscribe(fn) {
@@ -4946,271 +4076,32 @@ class IndholdsplanStore {
     this._notify('local');
   }
 
-  _getProposalHost(sem, targetKind, targetId) {
-    if (targetKind === 'short_course') {
-      const yrDoc = this.getShortCourseYear();
-      return (yrDoc?.courses || []).find((c) => c.id === String(targetId)) || null;
-    }
-    if (targetKind === 'special' || targetKind === 'short_course') {
-      return (sem.specialWeeks || []).find((s) => s.id === String(targetId)) || null;
-    }
-    return (sem.weeks || []).find((w) => w.week === Number(targetId)) || null;
+  _getProposalHost(...args) {
+    return scheduleProposalsStoreSlice._getProposalHost.call(this, ...args);
   }
 
-  async createScheduleProposal({
-    targetKind = 'week',
-    targetId,
-    name = '',
-    basis = 'current',
-    sourceProposalId = null,
-    customSchedule = null
-  }) {
-    const sem = this.getSemester();
-    const host = this._getProposalHost(sem, targetKind, targetId);
-    if (!host) return null;
-    if (!Array.isArray(host.proposals)) host.proposals = [];
-
-    const uMeta = this._getUserMeta();
-    const nowIso = new Date().toISOString();
-    const weekObj =
-      targetKind === 'special' ? (sem.weeks || []).find((w) => w.week === Number(host.week)) : host;
-    const tpl = this.getTemplateForWeek(sem, weekObj);
-    const isDateScoped = targetKind === 'special' || targetKind === 'short_course';
-    const customDays = isDateScoped ? buildDateRangeColumns(host.startDate, host.endDate) : null;
-    const dayCount = isDateScoped ? (customDays ? customDays.length : host.dayCount || 7) : 5;
-
-    let initialSchedule = [];
-    if (Array.isArray(customSchedule)) {
-      initialSchedule = structuredCloneSafe(customSchedule);
-    } else if (basis === 'duplicate' && sourceProposalId) {
-      const srcP = host.proposals.find((p) => p.id === sourceProposalId);
-      initialSchedule = JSON.parse(JSON.stringify(srcP?.schedule || []));
-    } else if (basis === 'base') {
-      initialSchedule = cloneBaseScheduleOntoColumns(
-        tpl?.schedule || sem.baseSchedule || [],
-        customDays,
-        dayCount
-      );
-    } else if (basis === 'meals') {
-      initialSchedule = buildMealsOnlySchedule(customDays, dayCount);
-    } else {
-      const curActive =
-        targetKind === 'special' || targetKind === 'short_course'
-          ? host.schedule || []
-          : host.overrideSchedule || tpl?.schedule || [];
-      initialSchedule =
-        curActive.length > 0
-          ? JSON.parse(JSON.stringify(curActive))
-          : cloneBaseScheduleOntoColumns(tpl?.schedule || sem.baseSchedule || [], customDays, dayCount);
-    }
-
-    const defaultLabel =
-      basis === 'base'
-        ? `Forslag ${host.proposals.length + 1} (fra Grundskema)`
-        : `Forslag ${host.proposals.length + 1}`;
-
-    const created = {
-      id: `prop-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
-      name: (name || '').trim() || defaultLabel,
-      basis,
-      createdAt: nowIso,
-      updatedAt: nowIso,
-      authorEmail: uMeta.email,
-      authorName: uMeta.name,
-      authorInitials: uMeta.initials,
-      notes: '',
-      schedule: initialSchedule
-    };
-
-    host.proposals.push(created);
-    if (targetKind === 'short_course') this._persistShortCourseYear(this.currentShortYearId, host.id);
-    else this._persistLocal();
-    this._markSaved();
-    this._notify();
-    return created;
+  async createScheduleProposal(...args) {
+    return scheduleProposalsStoreSlice.createScheduleProposal.call(this, ...args);
   }
 
-  async updateScheduleProposal({ targetKind = 'week', targetId, proposalId, updates }, silent = false) {
-    const sem = this.getSemester();
-    const host = this._getProposalHost(sem, targetKind, targetId);
-    if (!host || !Array.isArray(host.proposals)) return;
-    const pIdx = host.proposals.findIndex((p) => p.id === proposalId);
-    if (pIdx === -1) return;
-
-    const uMeta = this._getUserMeta();
-    host.proposals[pIdx] = {
-      ...host.proposals[pIdx],
-      ...updates,
-      updatedAt: new Date().toISOString(),
-      authorEmail: uMeta.email,
-      authorName: uMeta.name,
-      authorInitials: uMeta.initials
-    };
-    if (targetKind === 'short_course') this._persistShortCourseYear(this.currentShortYearId, host.id);
-    else this._persistLocal();
-    this._markSaved();
-    if (!silent) this._notify();
+  async updateScheduleProposal(...args) {
+    return scheduleProposalsStoreSlice.updateScheduleProposal.call(this, ...args);
   }
 
-  async deleteScheduleProposal({ targetKind = 'week', targetId, proposalId }) {
-    const sem = this.getSemester();
-    const host = this._getProposalHost(sem, targetKind, targetId);
-    if (!host || !Array.isArray(host.proposals)) return null;
-    const target = host.proposals.find((p) => p.id === proposalId);
-    const trash = target
-      ? recordTrashItem(sem, {
-          kind: 'schedule_proposal',
-          title: target.name,
-          subtitle: targetKind === 'special' ? host.title || String(targetId) : `Uge ${targetId}`,
-          payload: { targetKind, targetId, proposal: target },
-          userMeta: this._getUserMeta()
-        })
-      : null;
-    stampTombstone(sem, proposalId);
-    host.updatedAt = new Date().toISOString();
-    host.proposals = host.proposals.filter((p) => p.id !== proposalId);
-    if (targetKind === 'short_course') {
-      stampTombstone(this.getShortCourseYear(), proposalId);
-      this._persistShortCourseYear(this.currentShortYearId, host.id);
-    } else {
-      this._persistLocal();
-    }
-    this._markSaved();
-    this._notify();
-    return trash;
+  async deleteScheduleProposal(...args) {
+    return scheduleProposalsStoreSlice.deleteScheduleProposal.call(this, ...args);
   }
 
-  async loadBaseScheduleIntoProposal({ targetKind = 'week', targetId, proposalId }) {
-    const sem = this.getSemester();
-    const host = this._getProposalHost(sem, targetKind, targetId);
-    if (!host || !Array.isArray(host.proposals)) return;
-    const prop = host.proposals.find((p) => p.id === proposalId);
-    if (!prop) return;
-    const weekObj =
-      targetKind === 'special' ? (sem.weeks || []).find((w) => w.week === Number(host.week)) : host;
-    const tpl = this.getTemplateForWeek(sem, weekObj);
-    const isDateScoped = targetKind === 'special' || targetKind === 'short_course';
-    const customDays = isDateScoped ? buildDateRangeColumns(host.startDate, host.endDate) : null;
-    const dayCount = isDateScoped ? (customDays ? customDays.length : host.dayCount || 7) : 5;
-    const cloned = cloneBaseScheduleOntoColumns(
-      tpl?.schedule || sem.baseSchedule || [],
-      customDays,
-      dayCount
-    );
-    await this.updateScheduleProposal(
-      { targetKind, targetId, proposalId, updates: { schedule: cloned } },
-      false
-    );
+  async loadBaseScheduleIntoProposal(...args) {
+    return scheduleProposalsStoreSlice.loadBaseScheduleIntoProposal.call(this, ...args);
   }
 
-  async applyBaseScheduleToSpecialWeek(swId) {
-    const sem = this.getSemester();
-    const sw = (sem.specialWeeks || []).find((s) => s.id === swId);
-    if (!sw) return;
-    const weekObj = (sem.weeks || []).find((w) => w.week === Number(sw.week));
-    const tpl = this.getTemplateForWeek(sem, weekObj);
-    const customDays = buildDateRangeColumns(sw.startDate, sw.endDate);
-    const dayCount = customDays ? customDays.length : sw.dayCount || 5;
-    const cloned = cloneBaseScheduleOntoColumns(
-      tpl?.schedule || sem.baseSchedule || [],
-      customDays,
-      dayCount
-    );
-    await this.updateSpecialWeek(swId, { schedule: cloned }, false);
+  async applyBaseScheduleToSpecialWeek(...args) {
+    return scheduleProposalsStoreSlice.applyBaseScheduleToSpecialWeek.call(this, ...args);
   }
 
-  async applyScheduleProposalAsActive({
-    targetKind = 'week',
-    targetId,
-    proposalId,
-    savePreviousAsProposal = true
-  }) {
-    const sem = this.getSemester();
-    const host = this._getProposalHost(sem, targetKind, targetId);
-    if (!host || !Array.isArray(host.proposals)) return false;
-    const prop = host.proposals.find((p) => p.id === proposalId);
-    if (!prop) return false;
-
-    const uMeta = this._getUserMeta();
-    const nowIso = new Date().toISOString();
-    const chosenSchedule = JSON.parse(JSON.stringify(prop.schedule || []));
-
-    if (targetKind === 'special' || targetKind === 'short_course') {
-      const prevSched = host.schedule || [];
-      if (
-        savePreviousAsProposal &&
-        prevSched.length > 0 &&
-        JSON.stringify(prevSched) !== JSON.stringify(chosenSchedule)
-      ) {
-        const alreadySaved = host.proposals.some(
-          (p) => p.id !== proposalId && JSON.stringify(p.schedule || []) === JSON.stringify(prevSched)
-        );
-        if (!alreadySaved) {
-          host.proposals.push({
-            id: `prop-prev-${Date.now().toString(36)}`,
-            name: `Tidligere gældende (${new Date().toLocaleDateString('da-DK')})`,
-            basis: 'backup',
-            createdAt: nowIso,
-            updatedAt: nowIso,
-            authorEmail: uMeta.email,
-            authorName: uMeta.name,
-            authorInitials: uMeta.initials,
-            notes: 'Automatisk gemt ved aktivering af nyt forslag',
-            schedule: JSON.parse(JSON.stringify(prevSched))
-          });
-        }
-      }
-      if (targetKind === 'short_course')
-        await this.updateShortCourse(host.id, { schedule: chosenSchedule }, true);
-      else await this.updateSpecialWeek(host.id, { schedule: chosenSchedule }, true);
-    } else {
-      const tpl = this.getTemplateForWeek(sem, host);
-      const prevSched = host.overrideSchedule || [];
-      if (
-        savePreviousAsProposal &&
-        prevSched.length > 0 &&
-        JSON.stringify(prevSched) !== JSON.stringify(chosenSchedule)
-      ) {
-        const alreadySaved = host.proposals.some(
-          (p) => p.id !== proposalId && JSON.stringify(p.schedule || []) === JSON.stringify(prevSched)
-        );
-        if (!alreadySaved) {
-          host.proposals.push({
-            id: `prop-prev-${Date.now().toString(36)}`,
-            name: `Tidligere gældende (${new Date().toLocaleDateString('da-DK')})`,
-            basis: 'backup',
-            createdAt: nowIso,
-            updatedAt: nowIso,
-            authorEmail: uMeta.email,
-            authorName: uMeta.name,
-            authorInitials: uMeta.initials,
-            notes: 'Automatisk gemt ved aktivering af nyt forslag',
-            schedule: JSON.parse(JSON.stringify(prevSched))
-          });
-        }
-      }
-      host.overrideSchedule = chosenSchedule;
-      const stats = calcScheduleStats(chosenSchedule, tpl?.schedule || null, sem, host);
-      host.teachingHours = stats.hours;
-      host.ubakHours = stats.ubakHours;
-      host.teachingDays = Math.max(1, stats.daysCount);
-    }
-
-    const wkNum = Number(host.week);
-    for (const blk of chosenSchedule) {
-      if (blk.checklistId) {
-        const chk = (sem.checklist || []).find((c) => c.id === blk.checklistId);
-        if (chk && !chk.done) {
-          chk.done = true;
-          chk.linkedPlacement = { kind: 'schedule', week: wkNum, day: blk.day || '' };
-        }
-      }
-    }
-
-    this._persistLocal();
-    this._markSaved();
-    this._notify();
-    return true;
+  async applyScheduleProposalAsActive(...args) {
+    return scheduleProposalsStoreSlice.applyScheduleProposalAsActive.call(this, ...args);
   }
 
   async syncCatalogFromSeedPreservingSchedule() {
@@ -5237,3077 +4128,340 @@ class IndholdsplanStore {
     this._notify('local');
   }
 
-  getMasterCalendar() {
-    if (!this.state.masterCalendar) {
-      this.state.masterCalendar = { holidays: [], proposals: [], deletedIds: {}, days: {} };
-    }
-    return this.state.masterCalendar;
-  }
-
-  _computeMasterViggoSig(trackObj, isoDate) {
-    if (!trackObj || !trackObj.title) return '';
-    return `${isoDate}|${(trackObj.title || '').trim()}|${trackObj.time || ''}`;
-  }
-
-  /**
-   * Lynhurtig Sheets-celle-opdatering på dato (`vih`, `vies`, `kursus` eller `coordNote`).
-   */
-  async upsertMasterCalendarCell(isoDate, fieldKey, rawValue, silent = true) {
-    if (!isoDate) return;
-    const cal = this.getMasterCalendar();
-    if (!cal.days) cal.days = {};
-    if (!cal.days[isoDate]) cal.days[isoDate] = {};
-    const dayObj = cal.days[isoDate];
-    const nowIso = new Date().toISOString();
-    const cleanVal = String(rawValue ?? '').trim();
-
-    if (fieldKey === 'coordNote') {
-      if ((dayObj.coordNote || '') === cleanVal) return;
-      dayObj.coordNote = cleanVal;
-      dayObj.coordUpdatedAt = nowIso;
-    } else if (['vih', 'vies', 'kursus'].includes(fieldKey)) {
-      const prev = dayObj[fieldKey] || null;
-      const prevTitle = !prev?._cleared && prev?.title ? prev.title : '';
-      if (prevTitle === cleanVal) return;
-
-      if (!cleanVal) {
-        if (prev && !prev._cleared && prevTitle) {
-          recordTrashItem(cal, {
-            kind: 'calendar_event',
-            title: prevTitle,
-            subtitle: `${isoDate} (${fieldKey.toUpperCase()})`,
-            payload: { track: fieldKey, entries: [{ iso: isoDate, data: prev }] },
-            userMeta: this._getUserMeta(),
-            nowIso
-          });
-        }
-        dayObj[fieldKey] = {
-          _cleared: true,
-          title: '',
-          viggo: { synced: false, sig: '', by: '', at: '' },
-          updatedAt: nowIso
-        };
-      } else if (fieldKey === 'vih') {
-        const inferred = autoInferVihMetaFromTitle(cleanVal, prev);
-        dayObj.vih = {
-          ...(prev && !prev._cleared ? prev : {}),
-          _cleared: false,
-          title: cleanVal,
-          category: inferred.category,
-          weekendType: inferred.weekendType,
-          status: inferred.status,
-          audience: inferred.audience,
-          viggo: prev?.viggo || { synced: false, sig: '', by: '', at: '' },
-          updatedAt: nowIso
-        };
-      } else {
-        dayObj[fieldKey] = {
-          ...(prev && !prev._cleared ? prev : {}),
-          _cleared: false,
-          title: cleanVal,
-          status: inferTypedCalendarStatus(cleanVal, prev),
-          viggo: prev?.viggo || { synced: false, sig: '', by: '', at: '' },
-          updatedAt: nowIso
-        };
-      }
-    }
-
-    this._persistLocal({ kind: 'master_calendar', entityId: isoDate, subId: fieldKey });
-    this._markSaved();
-    if (!silent) this._notify();
-  }
-
-  /**
-   * Opdaterer detaljer på en `🔵 VIH`-kalenderbegivenhed (og udbreder over `startIso..endIso` ved flerdages spænd!).
-   */
-  async updateMasterCalendarVihDetail({
-    startIso,
-    endIso = '',
-    origStartIso = '',
-    origEndIso = '',
-    title = '',
-    category = 'faellesskab',
-    weekendType = '',
-    status = 'planned',
-    audience = 'all',
-    time = '',
-    notes = '',
-    coordNote = undefined
-  }) {
-    if (!startIso) return;
-    const cal = this.getMasterCalendar();
-    if (!cal.days) cal.days = {};
-    const effEnd = endIso && endIso >= startIso ? endIso : startIso;
-    const dates = enumerateIsoDates(startIso, effEnd, 60);
-    const nowIso = new Date().toISOString();
-    const cleanTitle = String(title || '').trim();
-    const normStatus = normalizeCalendarStatus(status, cleanTitle);
-
-    // Ryd evt. afkortede/flyttede rest-datoer fra det oprindelige flerdages-spænd
-    const orphans = origStartIso
-      ? computeOrphanedSpanDates(origStartIso, origEndIso || origStartIso, startIso, effEnd)
-      : [];
-    for (const oIso of orphans) {
-      if (!cal.days[oIso]) cal.days[oIso] = {};
-      cal.days[oIso].vih = {
-        _cleared: true,
-        title: '',
-        viggo: { synced: false, sig: '', by: '', at: '' },
-        updatedAt: nowIso
-      };
-    }
-
-    if (!cleanTitle) {
-      const removedEntries = dates
-        .map((iso) => ({ iso, data: cal.days?.[iso]?.vih }))
-        .filter((x) => x.data && !x.data._cleared && x.data.title);
-      if (removedEntries.length > 0) {
-        recordTrashItem(cal, {
-          kind: 'calendar_event',
-          title: removedEntries[0].data.title,
-          subtitle: `${dates[0]}${dates.length > 1 ? ` → ${dates[dates.length - 1]}` : ''} (VIH)`,
-          payload: { track: 'vih', entries: removedEntries },
-          userMeta: this._getUserMeta(),
-          nowIso
-        });
-      }
-    }
-
-    for (const iso of dates) {
-      if (!cal.days[iso]) cal.days[iso] = {};
-      const prev = cal.days[iso].vih;
-      if (!cleanTitle) {
-        cal.days[iso].vih = {
-          _cleared: true,
-          title: '',
-          viggo: { synced: false, sig: '', by: '', at: '' },
-          updatedAt: nowIso
-        };
-      } else {
-        cal.days[iso].vih = {
-          ...(prev && !prev._cleared ? prev : {}),
-          _cleared: false,
-          title: cleanTitle,
-          category: category || 'faellesskab',
-          customCategoryLocked: true,
-          weekendType: weekendType || '',
-          status: normStatus,
-          audience: audience || 'all',
-          time: String(time || '').trim(),
-          notes: String(notes || '').trim(),
-          viggo: prev?.viggo || { synced: false, sig: '', by: '', at: '' },
-          updatedAt: nowIso
-        };
-      }
-      if (coordNote !== undefined && iso === startIso) {
-        cal.days[iso].coordNote = String(coordNote || '').trim();
-        cal.days[iso].coordUpdatedAt = nowIso;
-      }
-    }
-
-    const allTouched = [...dates, ...orphans];
-    const touchedYears = [...new Set(allTouched.map((d) => d.slice(0, 4)))];
-    this._persistLocal({ kind: 'master_calendar', years: touchedYears, syncMeta: false });
-    this._markSaved();
-    this._notify();
-  }
-
-  /**
-   * Opdaterer eller rydder et enkelt- eller flerdages spænd på `vies` eller `kursus` (inkl. status & koordineringsnote).
-   */
-  async updateMasterCalendarOtherTrackSpan({
-    track,
-    startIso,
-    endIso = '',
-    origStartIso = '',
-    origEndIso = '',
-    title = '',
-    status = 'planned',
-    time = '',
-    notes = '',
-    coordNote = undefined
-  }) {
-    if (!startIso || !['vies', 'kursus'].includes(track)) return;
-    const cal = this.getMasterCalendar();
-    if (!cal.days) cal.days = {};
-    const effEnd = endIso && endIso >= startIso ? endIso : startIso;
-    const dates = enumerateIsoDates(startIso, effEnd, 60);
-    const nowIso = new Date().toISOString();
-    const cleanTitle = String(title || '').trim();
-    const normStatus = normalizeCalendarStatus(status, cleanTitle);
-
-    const orphans = origStartIso
-      ? computeOrphanedSpanDates(origStartIso, origEndIso || origStartIso, startIso, effEnd)
-      : [];
-    for (const oIso of orphans) {
-      if (!cal.days[oIso]) cal.days[oIso] = {};
-      cal.days[oIso][track] = {
-        _cleared: true,
-        title: '',
-        viggo: { synced: false, sig: '', by: '', at: '' },
-        updatedAt: nowIso
-      };
-    }
-
-    if (!cleanTitle) {
-      const removedEntries = dates
-        .map((iso) => ({ iso, data: cal.days?.[iso]?.[track] }))
-        .filter((x) => x.data && !x.data._cleared && x.data.title);
-      if (removedEntries.length > 0) {
-        recordTrashItem(cal, {
-          kind: 'calendar_event',
-          title: removedEntries[0].data.title,
-          subtitle: `${dates[0]}${dates.length > 1 ? ` → ${dates[dates.length - 1]}` : ''} (${track.toUpperCase()})`,
-          payload: { track, entries: removedEntries },
-          userMeta: this._getUserMeta(),
-          nowIso
-        });
-      }
-    }
-
-    for (const iso of dates) {
-      if (!cal.days[iso]) cal.days[iso] = {};
-      const prev = cal.days[iso][track];
-      if (!cleanTitle) {
-        cal.days[iso][track] = {
-          _cleared: true,
-          title: '',
-          viggo: { synced: false, sig: '', by: '', at: '' },
-          updatedAt: nowIso
-        };
-      } else {
-        cal.days[iso][track] = {
-          ...(prev && !prev._cleared ? prev : {}),
-          _cleared: false,
-          title: cleanTitle,
-          status: normStatus,
-          time: String(time || '').trim(),
-          notes: String(notes || '').trim(),
-          viggo: prev?.viggo || { synced: false, sig: '', by: '', at: '' },
-          updatedAt: nowIso
-        };
-      }
-      if (coordNote !== undefined && iso === startIso) {
-        cal.days[iso].coordNote = String(coordNote || '').trim();
-        cal.days[iso].coordUpdatedAt = nowIso;
-      }
-    }
-
-    const allTouched = [...dates, ...orphans];
-    const touchedYears = [...new Set(allTouched.map((d) => d.slice(0, 4)))];
-    this._persistLocal({ kind: 'master_calendar', years: touchedYears, syncMeta: false });
-    this._markSaved();
-    this._notify();
-  }
-
-  /**
-   * Låser alle 'planned' begivenheder i et datointerval til 'confirmed' (Fastlagt).
-   */
-  async batchConfirmPlannedInRange(isoDates = [], track = 'vih') {
-    const cal = this.getMasterCalendar();
-    const nowIso = new Date().toISOString();
-    let count = 0;
-
-    for (const iso of isoDates) {
-      const item = cal.days?.[iso]?.[track];
-      if (!item || item._cleared || !String(item.title || '').trim()) continue;
-      const st = normalizeCalendarStatus(item.status, item.title);
-      if (st !== 'planned') continue;
-      item.status = 'confirmed';
-      item.updatedAt = nowIso;
-      count += 1;
-    }
-    if (count === 0) return 0;
-
-    const touchedYears = [
-      ...new Set(isoDates.map((d) => String(d || '').slice(0, 4)).filter((y) => /^\d{4}$/.test(y)))
-    ];
-    this._persistLocal({ kind: 'master_calendar', years: touchedYears, syncMeta: false });
-    this._markSaved();
-    this._notify();
-    return count;
-  }
-
-  async toggleMasterCalendarViggo(isoDate, track = 'vih') {
-    const cal = this.getMasterCalendar();
-    const item = cal.days?.[isoDate]?.[track];
-    if (!item || item._cleared || !item.title) return null;
-
-    const curSig = this._computeMasterViggoSig(item, isoDate);
-    const prevViggo = item.viggo || { synced: false, sig: '' };
-    const uMeta = this._getUserMeta();
-    const nowIso = new Date().toISOString();
-
-    let nextSynced = false;
-    if (!prevViggo.synced || (prevViggo.sig && prevViggo.sig !== curSig)) {
-      item.viggo = { synced: true, sig: curSig, by: uMeta.initials, at: nowIso };
-      nextSynced = true;
-    } else {
-      item.viggo = { synced: false, sig: '', by: uMeta.initials, at: nowIso };
-      nextSynced = false;
-    }
-    item.updatedAt = nowIso;
-
-    this._persistLocal({ kind: 'master_calendar', entityId: isoDate, subId: track });
-    this._markSaved();
-    this._notify();
-    return nextSynced;
-  }
-
-  async batchMasterCalendarViggo(isoDates = [], track = 'vih', targetSynced = true) {
-    const cal = this.getMasterCalendar();
-    const uMeta = this._getUserMeta();
-    const nowIso = new Date().toISOString();
-    let count = 0;
-
-    for (const iso of isoDates) {
-      const item = cal.days?.[iso]?.[track];
-      if (!item || item._cleared || !item.title) continue;
-      if (item.status !== 'confirmed' && targetSynced) continue;
-      const curSig = this._computeMasterViggoSig(item, iso);
-      item.viggo = targetSynced
-        ? { synced: true, sig: curSig, by: uMeta.initials, at: nowIso }
-        : { synced: false, sig: '', by: uMeta.initials, at: nowIso };
-      item.updatedAt = nowIso;
-      count++;
-    }
-
-    const touchedYears = [
-      ...new Set(isoDates.map((d) => String(d || '').slice(0, 4)).filter((y) => /^\d{4}$/.test(y)))
-    ];
-    this._persistLocal({ kind: 'master_calendar', years: touchedYears, syncMeta: false });
-    this._markSaved();
-    this._notify('local');
-    return count;
-  }
-
-  // === FORSLAGS-BAKKE I ÅRSKALENDEREN ===
-  async addMasterCalendarProposal({
-    track = 'vih',
-    title,
-    category = 'scene_kultur',
-    audience = 'all',
-    targetWindow = '',
-    suggestedDate = '',
-    notes = ''
-  }) {
-    const cal = this.getMasterCalendar();
-    if (!Array.isArray(cal.proposals)) cal.proposals = [];
-    const uMeta = this._getUserMeta();
-    const nowIso = new Date().toISOString();
-    const created = {
-      id: `calprop-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
-      track,
-      title: String(title || '').trim(),
-      category,
-      audience,
-      targetWindow: String(targetWindow || '').trim(),
-      suggestedDate: suggestedDate || '',
-      notes: String(notes || '').trim(),
-      createdBy: uMeta.initials,
-      updatedAt: nowIso
-    };
-    cal.proposals.unshift(created);
-    this._persistLocal({ kind: 'master_calendar', years: [], syncMeta: true });
-    this._markSaved();
-    this._notify();
-    return created;
-  }
-
-  async deleteMasterCalendarProposal(propId) {
-    const cal = this.getMasterCalendar();
-    const target = (cal.proposals || []).find((p) => p.id === propId);
-    const trash = target
-      ? recordTrashItem(cal, {
-          kind: 'calendar_proposal',
-          title: target.title,
-          subtitle: target.targetWindow || target.suggestedDate || 'Forslagsbakke',
-          payload: target,
-          userMeta: this._getUserMeta()
-        })
-      : null;
-    stampTombstone(cal, propId);
-    cal.proposals = (cal.proposals || []).filter((p) => p.id !== propId);
-    this._persistLocal({ kind: 'master_calendar', years: [], syncMeta: true });
-    this._markSaved();
-    this._notify();
-    return trash;
-  }
-
-  async placeMasterCalendarProposalOnDates(propId, startIso, endIso, targetStatus = 'planned') {
-    const cal = this.getMasterCalendar();
-    const prop = (cal.proposals || []).find((p) => p.id === propId);
-    if (!prop || !startIso) return false;
-
-    const effEnd = endIso && endIso >= startIso ? endIso : startIso;
-    if (prop.track === 'vih' || !prop.track) {
-      await this.updateMasterCalendarVihDetail({
-        startIso,
-        endIso: effEnd,
-        title: prop.title,
-        category: prop.category || 'scene_kultur',
-        status: targetStatus,
-        audience: prop.audience || 'all',
-        notes: prop.notes || ''
-      });
-    } else {
-      const dates = enumerateIsoDates(startIso, effEnd, 30);
-      for (const iso of dates) {
-        await this.upsertMasterCalendarCell(iso, prop.track, prop.title, true);
-      }
-    }
-
-    stampTombstone(cal, propId);
-    cal.proposals = (cal.proposals || []).filter((p) => p.id !== propId);
-    const touchedYears = [...new Set([startIso.slice(0, 4), effEnd.slice(0, 4)])];
-    this._persistLocal({ kind: 'master_calendar', years: touchedYears, syncMeta: true });
-    this._markSaved();
-    this._notify();
-    return true;
-  }
-
-  // === TOP-DOWN PLANLÆGNING: FRA ÅRSKALENDEREN NED I INDHOLDSPLANEN & UGESKEMAET ===
-  async pushCalendarItemToWeekScheduleBlock({
-    semId,
-    isoDate,
-    title,
-    start = '16:00',
-    end = '17:30',
-    type = 'undervisning',
-    ubakPct = 80,
-    category = 'scene_kultur'
-  }) {
-    const sem = this.state.semesters?.[semId];
-    if (!sem || !isoDate) return null;
-    const wkNum = getIsoWeekNumber(isoDate);
-    const wObj = (sem.weeks || []).find((w) => w.week === wkNum);
-    if (!wObj) return null;
-
-    const parts = isoDate.split('-').map(Number);
-    const dt = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2]));
-    const dayKey = ['son', 'man', 'tir', 'ons', 'tor', 'fre', 'lor'][dt.getUTCDay()];
-    const tpl = this.getTemplateForWeek(sem, wObj);
-    const curBlocks =
-      Array.isArray(wObj.overrideSchedule) && wObj.overrideSchedule.length > 0
-        ? JSON.parse(JSON.stringify(wObj.overrideSchedule))
-        : JSON.parse(JSON.stringify(tpl?.schedule || sem.baseSchedule || []));
-
-    const catColor = CALENDAR_CATEGORIES[category]?.color || '#7c3aed';
-    const newBlock = {
-      id: `calblk-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
-      day: dayKey,
-      title: String(title || 'Kalenderbegivenhed').trim(),
-      start,
-      end,
-      color: catColor,
-      textColor: computeContrastTextColor(catColor),
-      type,
-      ubakPct: Number(ubakPct ?? 80),
-      note: 'Fra Årskalender',
-      isDisruption: true,
-      keepOnOffDay: true
-    };
-    curBlocks.push(newBlock);
-
-    wObj.overrideSchedule = curBlocks;
-    const stats = calcScheduleStats(curBlocks, tpl?.schedule || null, sem, wObj);
-    wObj.teachingHours = stats.hours;
-    wObj.ubakHours = stats.ubakHours;
-    wObj.teachingDays = Math.max(1, stats.daysCount);
-    wObj.updatedAt = new Date().toISOString();
-
-    const cal = this.getMasterCalendar();
-    if (cal.days?.[isoDate]?.vih) {
-      cal.days[isoDate].vih.linkedPlan = { kind: 'schedule_block', semId, week: wkNum, blockId: newBlock.id };
-      cal.days[isoDate].vih.time = `${start}-${end}`;
-      cal.days[isoDate].vih.updatedAt = new Date().toISOString();
-    }
-
-    this._persistLocal();
-    this._markSaved();
-    this._notify();
-    return { semId, week: wkNum, dayKey, block: newBlock };
-  }
-
-  async pushCalendarRangeToSpecialWeek({
-    semId,
-    startIso,
-    endIso,
-    title,
-    specialCategory = 'saerlig_dag',
-    weekIntegration = 'replace_daytime',
-    icon = '⭐'
-  }) {
-    const sem = this.state.semesters?.[semId];
-    if (!sem || !startIso) return null;
-    const prevSemId = this.currentSemesterId;
-    this.currentSemesterId = semId;
-
-    const effEnd = endIso && endIso >= startIso ? endIso : startIso;
-    const wk =
-      inferPrimaryWeekForDateRange(startIso, effEnd, getIsoWeekNumber(startIso) || 2).primaryWeek ||
-      getIsoWeekNumber(startIso) ||
-      2;
-    const cols = buildDateRangeColumns(startIso, effEnd);
-    const daySpanCount = cols ? cols.length : 1;
-
-    const created = await this.addSpecialWeek({
-      week: wk,
-      startDate: startIso,
-      endDate: effEnd,
-      category: specialCategory,
-      weekIntegration,
-      icon,
-      title: String(title || 'Særligt forløb').trim(),
-      subtitle: '',
-      dayCount: daySpanCount,
-      leaders: this.currentUser && !this.isCalendarOnlyUser() ? [this.currentUser.id] : [],
-      overnightNights: specialCategory === 'rejseuge' ? Math.max(0, daySpanCount - 1) : 0,
-      purpose: '',
-      internalNotes: 'Oprettet direkte fra Semester- & Årskalenderen'
-    });
-
-    const cal = this.getMasterCalendar();
-    const dates = enumerateIsoDates(startIso, effEnd, 31);
-    for (const iso of dates) {
-      if (cal.days?.[iso]?.vih) {
-        cal.days[iso].vih.linkedPlan = { kind: 'special_week', semId, refId: created.id };
-        cal.days[iso].vih.updatedAt = new Date().toISOString();
-      }
-    }
-
-    const touchedYears = [...new Set(dates.map((d) => d.slice(0, 4)))];
-    this.currentSemesterId = prevSemId;
-    this._persistLocal({ kind: 'master_calendar', years: touchedYears, syncMeta: false });
-    this._markSaved();
-    this._notify();
-    return created;
-  }
-
-  async pushCalendarDayToWeekMode({ semId, isoDate, endIso = '', mode = 'alt_program', label = '' }) {
-    const sem = this.state.semesters?.[semId];
-    if (!sem || !isoDate) return false;
-    const effEnd = endIso && endIso >= isoDate ? endIso : isoDate;
-    const dates = enumerateIsoDates(isoDate, effEnd, 14);
-    const prevSemId = this.currentSemesterId;
-    this.currentSemesterId = semId;
-
-    let appliedCount = 0;
-    const cal = this.getMasterCalendar();
-    for (const dIso of dates) {
-      const ok = await this.setDayModeByIsoDate(dIso, mode, label);
-      if (ok) {
-        appliedCount += 1;
-        if (cal.days?.[dIso]?.vih) {
-          cal.days[dIso].vih.linkedPlan = { kind: 'day_mode', semId, mode };
-          cal.days[dIso].vih.updatedAt = new Date().toISOString();
-        }
-      }
-    }
-    this.currentSemesterId = prevSemId;
-
-    if (appliedCount > 0) {
-      const touchedYears = [...new Set(dates.map((d) => d.slice(0, 4)))];
-      this._persistLocal({ kind: 'master_calendar', years: touchedYears, syncMeta: false });
-    }
-    return appliedCount > 0;
-  }
-
-  async pushCalendarItemToChecklist({ semId, isoDate, title, weeksBefore = 2, targetOfferingId = '' }) {
-    const sem = this.state.semesters?.[semId];
-    if (!sem || !isoDate) return null;
-    const eventWk = getIsoWeekNumber(isoDate) || 2;
-    const totalWeeks = (sem.weeks || []).length || 25;
-    const calc = computeRelativeTouchpointWeeks(
-      eventWk,
-      -Math.abs(weeksBefore),
-      -Math.max(0, Math.abs(weeksBefore) - 1),
-      1,
-      totalWeeks
-    );
-
-    const prevSemId = this.currentSemesterId;
-    this.currentSemesterId = semId;
-    await this.addChecklistItem({
-      week: calc.week,
-      weekEnd: calc.weekEnd,
-      timingMode: 'relative',
-      relOffsetStart: -Math.abs(weeksBefore),
-      relOffsetEnd: -Math.max(0, Math.abs(weeksBefore) - 1),
-      category: 'Kalender-optakt',
-      title: `${title} — forberedelse / orientering`,
-      sourceType: 'general',
-      sourceId: '',
-      targetOfferingId,
-      owner: this.currentUser?.id || ''
-    });
-    this.currentSemesterId = prevSemId;
-    return calc;
-  }
-
-  async importMasterCalendarCsv(csvText) {
-    const { outDays, importedCount } = parseOversigtCsvText(csvText);
-    if (importedCount === 0) return 0;
-    const cal = this.getMasterCalendar();
-    cal.days = mergeMasterCalendarsGranular(cal, { days: outDays, holidays: [], proposals: [] }).days;
-    this._persistLocal({ kind: 'master_calendar' });
-    this._markSaved();
-    this._notify();
-    return importedCount;
-  }
-
-  // ============================================================================
-  // SKOLENS ÅRSPLAN & TILSKUDSUGER (LANGE KURSER, KORTE KURSER & SCENARIER)
-  // ============================================================================
-  getAnnualPlansMap() {
-    if (!this.state.annualPlans) {
-      this.state.annualPlans = createInitialAnnualPlans();
-    }
-    return this.state.annualPlans;
-  }
-
-  getAnnualPlanYearsSorted() {
-    return Object.values(this.getAnnualPlansMap())
-      .filter((p) => p && !p._deleted)
-      .sort((a, b) => (a.startDate || a.id).localeCompare(b.startDate || b.id));
-  }
-
-  async createAnnualPlanYear(startYearNum) {
-    const map = this.getAnnualPlansMap();
-    const yr = Number(startYearNum) || 2028;
-    const id = `${yr}/${yr + 1}`;
-    if (this._deletedShortYearIds) this._deletedShortYearIds.delete(id);
-    if (map[id] && !map[id]._deleted) return map[id];
-    map[id] = buildEmptySchoolYearPlan(yr);
-    this._persistLocal({ kind: 'annual_plans', entityId: id });
-    this._markSaved();
-    this._notify();
-    return map[id];
-  }
-
-  async updateAnnualPlanMeta(yearId, metaUpdates, silent = true) {
-    const plan = this.getAnnualPlansMap()[yearId];
-    if (!plan) return;
-    Object.assign(plan, metaUpdates, { updatedAt: new Date().toISOString() });
-    this._persistLocal({ kind: 'annual_plans', entityId: yearId });
-    this._markSaved();
-    if (!silent) this._notify();
-  }
-
-  _getAnnualCoursesContainer(yearId, proposalId = null) {
-    const plan = this.getAnnualPlansMap()[yearId];
-    if (!plan) return { plan: null, target: null };
-    if (!proposalId) return { plan, target: plan };
-    const prop = (plan.proposals || []).find((p) => p.id === proposalId) || null;
-    return { plan, target: prop };
-  }
-
-  async addAnnualPlanCourse(yearId, proposalId = null, courseData = {}) {
-    const { plan, target } = this._getAnnualCoursesContainer(yearId, proposalId);
-    if (!plan || !target) return null;
-    if (!Array.isArray(target.courses)) target.courses = [];
-    const nowIso = new Date().toISOString();
-    const startYear = (plan.startDate || '2027-08-01').slice(0, 4);
-    const endYear = (plan.endDate || '2028-07-31').slice(0, 4);
-    const cType = courseData.courseType || 'short';
-    const defStart = cType === 'short' ? `${endYear}-07-03` : `${startYear}-08-09`;
-    const defEnd = cType === 'short' ? `${endYear}-07-09` : `${startYear}-12-19`;
-
-    const created = {
-      id: `apc-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
-      title:
-        courseData.title ||
-        (cType === 'short'
-          ? 'Nyt kort højskolekursus'
-          : cType === 'commercial'
-            ? 'Øvrigt kursus / Udlejning'
-            : 'Nyt højskolekursus'),
-      courseType: cType,
-      startDate: courseData.startDate || defStart,
-      endDate: courseData.endDate || defEnd,
-      weekSplitMode: 'rolling',
-      breakStart: '',
-      breakEnd: '',
-      breakNote: '',
-      priceBoardWeekly: cType === 'short' ? 5195 : 2095,
-      priceDayWeekly: cType === 'short' ? 3995 : 1465,
-      expectedStudents: cType === 'short' ? 45 : 100,
-      linkedSemesterId: '',
-      notes: '',
-      ...courseData,
-      updatedAt: nowIso
-    };
-    target.courses.push(created);
-    target.updatedAt = nowIso;
-    plan.updatedAt = nowIso;
-    this._persistLocal({ kind: 'annual_plans', entityId: yearId });
-    if (!proposalId && (created.courseType === 'short' || created.courseType === 'medium')) {
-      await this.ensureShortCourseYearLoaded(yearId);
-      this._autoSyncShortYearWithAnnualPlan(yearId);
-    }
-    this._markSaved();
-    this._notify();
-    return created;
-  }
-
-  async updateAnnualPlanCourse(yearId, proposalId = null, courseId, updates, silent = false) {
-    const { plan, target } = this._getAnnualCoursesContainer(yearId, proposalId);
-    if (!plan || !target || !Array.isArray(target.courses)) return;
-    const idx = target.courses.findIndex((c) => c.id === courseId);
-    if (idx === -1) return;
-    const nowIso = new Date().toISOString();
-    target.courses[idx] = { ...target.courses[idx], ...updates, updatedAt: nowIso };
-    target.updatedAt = nowIso;
-    plan.updatedAt = nowIso;
-    this._persistLocal({ kind: 'annual_plans', entityId: yearId });
-    if (!proposalId) {
-      this._autoSyncShortYearWithAnnualPlan(yearId);
-    }
-    this._markSaved();
-    if (!silent) this._notify();
-  }
-
-  async deleteAnnualPlanCourse(yearId, proposalId = null, courseId) {
-    const { plan, target } = this._getAnnualCoursesContainer(yearId, proposalId);
-    if (!plan || !target || !Array.isArray(target.courses)) return null;
-    const removed = target.courses.find((c) => c.id === courseId);
-    const nowIso = new Date().toISOString();
-    const cal = this.getMasterCalendar();
-    const trash = removed
-      ? recordTrashItem(cal, {
-          kind: 'annual_course',
-          title: removed.title,
-          subtitle: `Årsplan ${yearId}${proposalId ? ' (forslag)' : ''}`,
-          payload: { yearId, proposalId, course: removed },
-          userMeta: this._getUserMeta(),
-          nowIso
-        })
-      : null;
-    stampTombstone(plan, courseId, nowIso);
-    target.courses = target.courses.filter((c) => c.id !== courseId);
-    if (!proposalId && removed && (removed.courseType === 'short' || removed.courseType === 'medium')) {
-      const yrDoc = this.state?.shortCourseYears?.[yearId];
-      const linkedSc =
-        yrDoc && !yrDoc._isStub
-          ? (yrDoc.courses || []).find((sc) => sc.annualCourseId === courseId || sc.id === `sc-${courseId}`)
-          : null;
-      if (linkedSc) {
-        await this.deleteShortCourse(linkedSc.id, yearId, { skipAnnualSync: true });
-      }
-    }
-    target.updatedAt = nowIso;
-    plan.updatedAt = nowIso;
-    this._persistLocal({ kind: 'annual_plans', entityId: yearId });
-    if (trash) this._persistLocal({ kind: 'master_calendar', years: [], syncMeta: true });
-    this._markSaved();
-    this._notify();
-    return trash;
-  }
-
-  // === ÅRSPLAN-FORSLAG / SCENARIER ===
-  async createAnnualPlanProposal(yearId, name = '', sourceProposalId = null) {
-    const plan = this.getAnnualPlansMap()[yearId];
-    if (!plan) return null;
-    if (!Array.isArray(plan.proposals)) plan.proposals = [];
-    const srcCourses = sourceProposalId
-      ? plan.proposals.find((p) => p.id === sourceProposalId)?.courses || plan.courses || []
-      : plan.courses || [];
-    const uMeta = this._getUserMeta();
-    const nowIso = new Date().toISOString();
-    const created = {
-      id: `approp-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
-      name: (name || '').trim() || `Forslag ${plan.proposals.length + 1}`,
-      authorInitials: uMeta.initials,
-      updatedAt: nowIso,
-      notes: '',
-      courses: JSON.parse(JSON.stringify(srcCourses))
-    };
-    plan.proposals.push(created);
-    plan.updatedAt = nowIso;
-    this._persistLocal({ kind: 'annual_plans', entityId: yearId });
-    this._markSaved();
-    this._notify();
-    return created;
-  }
-
-  async updateAnnualPlanProposalMeta(yearId, proposalId, updates, silent = true) {
-    const plan = this.getAnnualPlansMap()[yearId];
-    const prop = (plan?.proposals || []).find((p) => p.id === proposalId);
-    if (!plan || !prop) return;
-    const nowIso = new Date().toISOString();
-    Object.assign(prop, updates, { updatedAt: nowIso });
-    plan.updatedAt = nowIso;
-    this._persistLocal({ kind: 'annual_plans', entityId: yearId });
-    this._markSaved();
-    if (!silent) this._notify();
-  }
-
-  async deleteAnnualPlanProposal(yearId, proposalId) {
-    const plan = this.getAnnualPlansMap()[yearId];
-    if (!plan || !Array.isArray(plan.proposals)) return null;
-    const removed = plan.proposals.find((p) => p.id === proposalId);
-    const cal = this.getMasterCalendar();
-    const trash = removed
-      ? recordTrashItem(cal, {
-          kind: 'annual_proposal',
-          title: removed.name,
-          subtitle: `Årsplan-scenarie (${yearId})`,
-          payload: { yearId, proposal: removed },
-          userMeta: this._getUserMeta()
-        })
-      : null;
-    stampTombstone(plan, proposalId);
-    plan.proposals = plan.proposals.filter((p) => p.id !== proposalId);
-    plan.updatedAt = new Date().toISOString();
-    this._persistLocal({ kind: 'annual_plans', entityId: yearId });
-    if (trash) this._persistLocal({ kind: 'master_calendar', years: [], syncMeta: true });
-    this._markSaved();
-    this._notify();
-    return trash;
-  }
-
-  async activateAnnualPlanProposal(yearId, proposalId) {
-    const plan = this.getAnnualPlansMap()[yearId];
-    const prop = (plan?.proposals || []).find((p) => p.id === proposalId);
-    if (!plan || !prop) return false;
-    const nowIso = new Date().toISOString();
-    const uMeta = this._getUserMeta();
-
-    // Gem tidligere gældende som backup-forslag hvis det adskiller sig
-    const prevCourses = plan.courses || [];
-    if (prevCourses.length > 0 && JSON.stringify(prevCourses) !== JSON.stringify(prop.courses || [])) {
-      plan.proposals.push({
-        id: `approp-prev-${Date.now().toString(36)}`,
-        name: `Tidligere gældende (${new Date().toLocaleDateString('da-DK')})`,
-        authorInitials: uMeta.initials,
-        updatedAt: nowIso,
-        notes: 'Automatisk gemt ved aktivering af nyt årsplan-forslag',
-        courses: JSON.parse(JSON.stringify(prevCourses))
-      });
-    }
-    plan.courses = JSON.parse(JSON.stringify(prop.courses || []));
-    plan.updatedAt = nowIso;
-    this._persistLocal({ kind: 'annual_plans', entityId: yearId });
-    this._autoSyncShortYearWithAnnualPlan(yearId);
-    this._markSaved();
-    this._notify();
-    return true;
-  }
-
-  /**
-   * Skyder kurserne fra en Årsplan direkte ind på datoerne i den tværgående Årskalender (`masterCalendar`),
-   * så Ankomst, Afslutning, Korte højskolekurser og Øvrige kurser står synligt i kalenderen!
-   */
-  async syncAnnualPlanToMasterCalendar(yearId, proposalId = null) {
-    const { plan, target } = this._getAnnualCoursesContainer(yearId, proposalId);
-    if (!plan || !target) return 0;
-    const cal = this.getMasterCalendar();
-    if (!cal.days) cal.days = {};
-    let writtenDays = 0;
-
-    for (const c of target.courses || []) {
-      if (!c.startDate || !c.endDate || c.endDate < c.startDate) continue;
-      if (c.courseType === 'long' || c.courseType === 'medium') {
-        // Skriv Ankomst og Sidste dag på 🔵 VIH (uden at overskrive alle de mellemliggende ugers temaer)
-        await this.updateMasterCalendarVihDetail({
-          startIso: c.startDate,
-          endIso: c.startDate,
-          title: `Ankomst / Start: ${c.title.split('—')[0].trim()}`,
-          category: 'hus_praktisk',
-          status: 'confirmed',
-          audience: 'all'
-        });
-        await this.updateMasterCalendarVihDetail({
-          startIso: c.endDate,
-          endIso: c.endDate,
-          title: `Sidste dag / Afslutning: ${c.title.split('—')[0].trim()}`,
-          category: 'hus_praktisk',
-          status: 'confirmed',
-          audience: 'all'
-        });
-        writtenDays += 2;
-      } else if (c.courseType === 'short') {
-        // Korte sommer-/ugekurser skrives på alle deres kursusdage (samler flere parallelle korte kurser samme dag på én pæn linje!)
-        const dates = enumerateIsoDates(c.startDate, c.endDate, 21);
-        const cleanShortName = c.title.replace(/\s*\([^)]*Uge\s*\d+[^)]*\)\s*/gi, '').trim();
-        for (const iso of dates) {
-          const existing =
-            !cal.days?.[iso]?.vih?._cleared && cal.days?.[iso]?.vih?.title ? cal.days[iso].vih.title : '';
-          let nextTitle = `Kort kursus: ${cleanShortName}`;
-          if (existing && existing.startsWith('Kort kursus:') && !existing.includes(cleanShortName)) {
-            nextTitle = `${existing} + ${cleanShortName}`;
-          } else if (existing && !existing.startsWith('Kort kursus:')) {
-            continue; // Respektér eksisterende sær-event
-          }
-          await this.updateMasterCalendarVihDetail({
-            startIso: iso,
-            endIso: iso,
-            title: nextTitle,
-            category: 'rejse_tema',
-            status: 'confirmed',
-            audience: 'all'
-          });
-          writtenDays++;
-        }
-      } else if (c.courseType === 'commercial') {
-        const dates = enumerateIsoDates(c.startDate, c.endDate, 30);
-        for (const iso of dates) {
-          await this.upsertMasterCalendarCell(iso, 'kursus', c.title, true);
-          writtenDays++;
-        }
-      }
-    }
-
-    this._persistLocal({ kind: 'master_calendar' });
-    this._markSaved();
-    this._notify();
-    return writtenDays;
-  }
-
-  /**
-   * Opretter (eller opdaterer start/slutdato på) en Indholdsplan-semesterskal ud fra et langt kursus i Årsplanen!
-   */
-  async syncOrCreateSemesterFromAnnualCourse(yearId, proposalId = null, courseId) {
-    const { plan, target } = this._getAnnualCoursesContainer(yearId, proposalId);
-    const course = (target?.courses || []).find((c) => c.id === courseId);
-    if (!plan || !course || !course.startDate || !course.endDate) return null;
-
-    const sMo = Number(course.startDate.slice(5, 7));
-    const sYr = course.startDate.slice(0, 4);
-    const semCode = (course.linkedSemesterId || `${sMo >= 7 ? 'E' : 'F'}${sYr}`).trim().toUpperCase();
-
-    if (this.state.semesters[semCode]) {
-      // Opdatér start- og slutdato på det eksisterende semester
-      const existingSem = this.state.semesters[semCode];
-      existingSem.startDate = course.startDate;
-      existingSem.endDate = course.endDate;
-      course.linkedSemesterId = semCode;
-      this._persistLocal();
-      this._markSaved();
-      this._notify();
-      return { action: 'updated', semId: semCode };
-    }
-
-    // Klon fra F2027 som skabelon med nye start-/slutdatoer og kursustitel
-    const templateSem = this.state.semesters.F2027 || Object.values(this.state.semesters)[0];
-    const cloned = JSON.parse(JSON.stringify(templateSem));
-    const startWk = getIsoWeekNumber(course.startDate) || 1;
-    const endWk = getIsoWeekNumber(course.endDate) || 25;
-    const diffDays = Math.max(
-      7,
-      Math.round((new Date(course.endDate).getTime() - new Date(course.startDate).getTime()) / 86400000) + 1
-    );
-    const approxWeeksCount = Math.max(12, Math.min(28, Math.ceil(diffDays / 7)));
-
-    cloned.id = semCode;
-    cloned.title = course.title.split('—')[0].trim() || semCode;
-    cloned.startDate = course.startDate;
-    cloned.endDate = course.endDate;
-    cloned.totalWeeks = approxWeeksCount;
-    cloned.snapshots = [];
-    cloned.viggoSyncedDates = {};
-
-    // Byg ren ugerække ud fra kursets startdato
-    const newWeeks = [];
-    const curMon = new Date(course.startDate + 'T00:00:00Z');
-    const dow = curMon.getUTCDay() || 7;
-    curMon.setUTCDate(curMon.getUTCDate() - (dow - 1));
-    for (let i = 0; i < approxWeeksCount; i++) {
-      const iso = curMon.toISOString().slice(0, 10);
-      const wk = getIsoWeekNumber(iso);
-      newWeeks.push({
-        week: wk,
-        kind: i === 0 || i === approxWeeksCount - 1 ? 'temauge' : 'normal',
-        title: i === 0 ? 'INTROUGE' : i === approxWeeksCount - 1 ? 'OUTROUGE' : 'NORMAL',
-        teachingDays: i === 0 ? 4 : 5,
-        teachingHours: i === 0 ? 18 : 26.8,
-        ubakHours: i === 0 ? 14 : 15,
-        overnightNights: 0,
-        flyttedag: false,
-        notes: ''
-      });
-      curMon.setUTCDate(curMon.getUTCDate() + 7);
-    }
-    cloned.weeks = newWeeks;
-    cloned.specialWeeks = [];
-    cloned.offerings = (cloned.offerings || []).map((o) => ({
-      ...o,
-      id: `${semCode.toLowerCase()}-${o.id.replace(/^[ef]\d{4}-/i, '')}`,
-      lessons: [],
-      todos: [],
-      revisions: []
-    }));
-
-    cloned._isStub = false;
-    this.state.semesters[semCode] = cloned;
-    this._semesterCatalog[semCode] = buildSemesterCatalogEntry(cloned);
-    await idbStorage.putRecord('semesters', cloned);
-    if (this.mode === 'firebase' && this.db && this.authStatus === 'ready') {
-      await this._saveWholeSemesterToFirestore(cloned);
-    }
-    course.linkedSemesterId = semCode;
-    this._persistLocal({ kind: 'annual_plans', entityId: yearId });
-    this._markSaved();
-    this._notify();
-    return { action: 'created', semId: semCode, startWk, endWk };
-  }
-
-  recordCustomSemesterTrash(kind, title, subtitle, payload) {
-    const sem = this.getSemester();
-    if (!sem) return null;
-    const entry = recordTrashItem(sem, {
-      kind,
-      title,
-      subtitle,
-      payload,
-      userMeta: this._getUserMeta()
-    });
-    this._persistLocal({ kind: 'semester_meta' });
-    return entry;
-  }
-
-  /**
-   * @returns {Array<import('../types.js').TrashEntry & { _scope: 'semester' | 'calendar' }>}
-   */
-  getAllTrashItems() {
-    const sem = this.getSemester();
-    const cal = this.getMasterCalendar();
-    const semItems = (sem?.trashBin || []).map((t) => ({
-      ...t,
-      _scope: /** @type {'semester'} */ ('semester')
-    }));
-    const calItems = (cal?.trashBin || []).map((t) => ({
-      ...t,
-      _scope: /** @type {'calendar'} */ ('calendar')
-    }));
-    return [...semItems, ...calItems].sort((a, b) => (b.deletedAt || '').localeCompare(a.deletedAt || ''));
-  }
-
-  /**
-   * @param {string} trashId
-   * @returns {Promise<boolean>}
-   */
-  async restoreTrashItem(trashId) {
-    if (!trashId) return false;
-    const sem = this.getSemester();
-    const cal = this.getMasterCalendar();
-    let entry = (sem?.trashBin || []).find((t) => t.id === trashId);
-    let scope = 'semester';
-    if (!entry) {
-      entry = (cal?.trashBin || []).find((t) => t.id === trashId);
-      scope = 'calendar';
-    }
-    if (!entry) return false;
-
-    let resolvedPayload = entry.payload;
-    if (resolvedPayload === undefined) {
-      const idbRec = await idbStorage.getRecord('snapshots', `trashpayload::${trashId}`);
-      if (idbRec?.payload !== undefined) {
-        resolvedPayload = idbRec.payload;
-      } else if (this.mode === 'firebase' && this.db && this._fb?.getDoc) {
-        try {
-          const { doc, getDoc } = this._fb;
-          const ref =
-            scope === 'calendar'
-              ? doc(this.db, 'masterCalendar', 'meta', 'trash', trashId)
-              : doc(this.db, 'semesters', sem?.id || this.currentSemesterId, 'trash', trashId);
-          const snap = await getDoc(ref);
-          if (snap.exists()) resolvedPayload = snap.data()?.payload;
-        } catch {
-          // Ignore
-        }
-      }
-    }
-    if (resolvedPayload === undefined) return false;
-    const p = resolvedPayload || {};
-    const nowIso = new Date().toISOString();
-
-    if (entry.kind === 'offering' && sem) {
-      const off = (sem.offerings || []).find((o) => o.id === p.offeringId);
-      if (off) await this.setOfferingArchived(off.id, false);
-    } else if (entry.kind === 'lesson' && sem) {
-      const off = (sem.offerings || []).find((o) => o.id === p.offeringId);
-      if (off) {
-        const exists = (off.lessons || []).some((l) => l.id === p.lessonId);
-        const nextLessons = exists
-          ? (off.lessons || []).map((l) =>
-              l.id === p.lessonId ? { ...l, archived: false, updatedAt: nowIso } : l
-            )
-          : [...(off.lessons || []), { ...p.lessonSnapshot, archived: false, updatedAt: nowIso }];
-        await this.upsertLessons(off.id, nextLessons, `↺ Gendannede lektionen "${entry.title}"`);
-      }
-    } else if (entry.kind === 'practice_story' && sem) {
-      const off = (sem.offerings || []).find((o) => o.id === p.offeringId);
-      if (off && p.story) {
-        clearTombstoneForRestore(off, p.story.id);
-        const cur = Array.isArray(off.practiceStories) ? [...off.practiceStories] : [];
-        if (!cur.some((s) => s.id === p.story.id)) cur.push({ ...p.story, updatedAt: nowIso });
-        await this.autoSaveOffering(
-          off.id,
-          { practiceStories: cur },
-          '↺ Gendannede praksisfortælling',
-          false
-        );
-      }
-    } else if (entry.kind === 'course_todo' && sem) {
-      const off = (sem.offerings || []).find((o) => o.id === p.offeringId);
-      if (off && p.todo) {
-        clearTombstoneForRestore(off, p.todo.id);
-        off.todos = [...(off.todos || []), { ...p.todo, updatedAt: nowIso }];
-        this._persistLocal({ kind: 'course', entityId: off.id });
-      }
-    } else if (entry.kind === 'offering_revision' && sem) {
-      const off = (sem.offerings || []).find((o) => o.id === p.offeringId);
-      if (off && p.revision) {
-        clearTombstoneForRestore(off, p.revision.id);
-        off.revisions = pruneCourseRevisions([
-          { ...p.revision, updatedAt: nowIso },
-          ...(off.revisions || [])
-        ]);
-        this._syncSingleRevisionToFirestore(sem.id, off.id, p.revision);
-        this._persistLocal({ kind: 'course', entityId: off.id });
-      }
-    } else if (entry.kind === 'special_week' && sem && p.id) {
-      clearTombstoneForRestore(sem, p.id);
-      const restoredSw = { ...structuredCloneSafe(p), updatedAt: nowIso };
-      sem.specialWeeks = [...(sem.specialWeeks || []).filter((s) => s.id !== restoredSw.id), restoredSw].sort(
-        (a, b) => a.week - b.week || (a.startDate || '').localeCompare(b.startDate || '')
-      );
-      this._recalcWeekFromSpecialWeeks(sem, restoredSw.week);
-      const calYears = this._syncSpecialWeekInMasterCalendar(sem, restoredSw, { overwriteExisting: false });
-      if (calYears.length > 0)
-        this._persistLocal({ kind: 'master_calendar', years: calYears, syncMeta: false });
-      this._persistLocal({ kind: 'special_week', entityId: restoredSw.id, alsoSyncSemMeta: true });
-    } else if (entry.kind === 'sub_track' && sem && p.swId && p.track) {
-      clearTombstoneForRestore(sem, p.track.id);
-      const sw = (sem.specialWeeks || []).find((s) => s.id === p.swId);
-      if (sw) {
-        const curTrks = normalizeSpecialWeekSubTracks(sw.subTracks);
-        if (!curTrks.some((t) => t.id === p.track.id)) {
-          sw.subTracks = [...curTrks, { ...structuredCloneSafe(p.track), updatedAt: nowIso }];
-          sw.updatedAt = nowIso;
-          this._recalcWeekFromSpecialWeeks(sem, sw.week);
-          this._persistLocal({ kind: 'special_week', entityId: sw.id, alsoSyncSemMeta: true });
-        }
-      }
-    } else if (entry.kind === 'checklist_item' && sem) {
-      const item = (sem.checklist || []).find((c) => c.id === p.itemId);
-      if (item) {
-        item.archived = false;
-        item.updatedAt = nowIso;
-        this._persistLocal({ kind: 'checklist', entityId: item.id });
-      } else if (p.snapshot) {
-        const restoredChk = { ...structuredCloneSafe(p.snapshot), archived: false, updatedAt: nowIso };
-        sem.checklist = [...(sem.checklist || []), restoredChk];
-        this._persistLocal({ kind: 'checklist', entityId: restoredChk.id });
-      }
-    } else if (entry.kind === 'schedule_proposal' && sem && p.proposal) {
-      clearTombstoneForRestore(sem, p.proposal.id);
-      const host = this._getProposalHost(sem, p.targetKind, p.targetId);
-      if (host) {
-        if (!Array.isArray(host.proposals)) host.proposals = [];
-        if (!host.proposals.some((pr) => pr.id === p.proposal.id)) {
-          host.proposals.push({ ...structuredCloneSafe(p.proposal), updatedAt: nowIso });
-          host.updatedAt = nowIso;
-        }
-      }
-    } else if (entry.kind === 'week_override' && sem && p.weekNum) {
-      await this.saveWeekOverrideSchedule(p.weekNum, structuredCloneSafe(p.overrideSchedule || []), true);
-    } else if (entry.kind === 'short_course' && p.yearId && p.course) {
-      await this.ensureShortCourseYearLoaded(p.yearId);
-      const yrDoc = this.getShortCourseYear(p.yearId);
-      if (yrDoc) {
-        clearTombstoneForRestore(yrDoc, p.course.id);
-        yrDoc.courses = [
-          ...(yrDoc.courses || []).filter((c) => c.id !== p.course.id),
-          { ...structuredCloneSafe(p.course), updatedAt: nowIso }
-        ].sort((a, b) => (a.startDate || '').localeCompare(b.startDate || ''));
-        this._persistShortCourseYear(p.yearId, p.course.id);
-      }
-    } else if (entry.kind === 'schedule_blocks' && sem && Array.isArray(p.previousSchedule)) {
-      if (p.scopeKind === 'short_course_track' && p.courseId && p.trackId) {
-        await this.updateShortCourseSubTrack(
-          p.courseId,
-          p.trackId,
-          { schedule: structuredCloneSafe(p.previousSchedule) },
-          true
-        );
-      } else if (p.scopeKind === 'short_course' && p.courseId) {
-        await this.updateShortCourse(p.courseId, { schedule: structuredCloneSafe(p.previousSchedule) }, true);
-      } else if (p.scopeKind === 'short_week_named_frame' && p.yearId && p.weekKey && p.frame) {
-        clearTombstoneForRestore(this.getShortCourseYear(p.yearId), p.frame.id);
-        await this.saveShortCourseWeekNamedFrame(
-          p.yearId,
-          p.weekKey,
-          {
-            frameId: p.frame.id,
-            name: p.frame.name,
-            icon: p.frame.icon || '🏡',
-            defaultForAll: p.frame.defaultForAll !== false,
-            schedule: structuredCloneSafe(p.previousSchedule)
-          },
-          true
-        );
-      } else if (p.scopeKind === 'short_week_frame' && p.yearId && p.weekKey) {
-        await this.saveShortCourseSharedWeekFrame(
-          p.yearId,
-          p.weekKey,
-          { schedule: structuredCloneSafe(p.previousSchedule) },
-          true
-        );
-      } else if (p.scopeKind === 'special_track' && p.swId && p.trackId) {
-        await this.updateSpecialWeekSubTrack(
-          p.swId,
-          p.trackId,
-          { schedule: structuredCloneSafe(p.previousSchedule) },
-          true
-        );
-      } else if (p.scopeKind === 'special' && p.swId) {
-        await this.updateSpecialWeek(p.swId, { schedule: structuredCloneSafe(p.previousSchedule) }, true);
-      } else if (p.scopeKind === 'week' && p.weekNum) {
-        await this.saveWeekOverrideSchedule(p.weekNum, structuredCloneSafe(p.previousSchedule), true);
-      } else if (p.scopeKind === 'template' && p.tplId) {
-        await this.saveScheduleTemplate(p.tplId, structuredCloneSafe(p.previousSchedule));
-      }
-    } else if (entry.kind === 'period' && sem && p.id) {
-      clearTombstoneForRestore(sem, p.id);
-      if (!(sem.periods || []).some((x) => x.id === p.id)) {
-        sem.periods = [...(sem.periods || []), { ...structuredCloneSafe(p), updatedAt: nowIso }];
-      }
-    } else if (entry.kind === 'flyttedag' && sem && p.id) {
-      clearTombstoneForRestore(sem, p.id);
-      if (!(sem.flyttedage || []).some((x) => x.id === p.id)) {
-        sem.flyttedage = [...(sem.flyttedage || []), { ...structuredCloneSafe(p), updatedAt: nowIso }];
-        const wFrom = (sem.weeks || []).find((w) => w.week === Number(p.fromWeek));
-        if (wFrom) wFrom.flyttedag = true;
-      }
-    } else if (entry.kind === 'cross_theme' && sem && p.id) {
-      clearTombstoneForRestore(sem, p.id);
-      if (!(sem.crossThemes || []).some((x) => x.id === p.id)) {
-        sem.crossThemes = [...(sem.crossThemes || []), { ...structuredCloneSafe(p), updatedAt: nowIso }].sort(
-          (a, b) => a.week - b.week
-        );
-      }
-    } else if (entry.kind === 'holiday' && sem && p.date) {
-      if (!(sem.holidays || []).some((h) => h.date === p.date)) {
-        sem.holidays = [...(sem.holidays || []), structuredCloneSafe(p)].sort((a, b) =>
-          a.date.localeCompare(b.date)
-        );
-        sem.holidaysUpdatedAt = nowIso;
-        this._recalcAllNormalWeeksStats(sem);
-      }
-    } else if (entry.kind === 'calendar_event' && cal && Array.isArray(p.entries)) {
-      if (!cal.days) cal.days = {};
-      const touchedYears = new Set();
-      for (const { iso, data } of p.entries) {
-        if (!iso || !data) continue;
-        if (!cal.days[iso]) cal.days[iso] = {};
-        cal.days[iso][p.track || 'vih'] = {
-          ...structuredCloneSafe(data),
-          _cleared: false,
-          updatedAt: nowIso
-        };
-        touchedYears.add(String(iso).slice(0, 4));
-      }
-      this._persistLocal({ kind: 'master_calendar', years: [...touchedYears], syncMeta: true });
-    } else if (entry.kind === 'calendar_proposal' && cal && p.id) {
-      clearTombstoneForRestore(cal, p.id);
-      if (!(cal.proposals || []).some((pr) => pr.id === p.id)) {
-        cal.proposals = [{ ...structuredCloneSafe(p), updatedAt: nowIso }, ...(cal.proposals || [])];
-      }
-    } else if (entry.kind === 'annual_course' && p.yearId && p.course) {
-      const { plan, target } = this._getAnnualCoursesContainer(p.yearId, p.proposalId || null);
-      if (plan && target) {
-        clearTombstoneForRestore(plan, p.course.id);
-        if (!(target.courses || []).some((c) => c.id === p.course.id)) {
-          target.courses = [
-            ...(target.courses || []),
-            { ...structuredCloneSafe(p.course), updatedAt: nowIso }
-          ];
-          plan.updatedAt = nowIso;
-          this._persistLocal({ kind: 'annual_plans', entityId: p.yearId });
-        }
-      }
-    } else if (entry.kind === 'annual_proposal' && p.yearId && p.proposal) {
-      const plan = this.getAnnualPlansMap()[p.yearId];
-      if (plan) {
-        clearTombstoneForRestore(plan, p.proposal.id);
-        if (!(plan.proposals || []).some((pr) => pr.id === p.proposal.id)) {
-          plan.proposals = [
-            ...(plan.proposals || []),
-            { ...structuredCloneSafe(p.proposal), updatedAt: nowIso }
-          ];
-          plan.updatedAt = nowIso;
-          this._persistLocal({ kind: 'annual_plans', entityId: p.yearId });
-        }
-      }
-    }
-
-    idbStorage.deleteRecord('snapshots', `trashpayload::${trashId}`).catch(() => {});
-    if (this.mode === 'firebase' && this.db && this._fb?.deleteDoc) {
-      const { doc, deleteDoc } = this._fb;
-      const tRef =
-        scope === 'calendar'
-          ? doc(this.db, 'masterCalendar', 'meta', 'trash', trashId)
-          : doc(this.db, 'semesters', sem?.id || this.currentSemesterId, 'trash', trashId);
-      deleteDoc(tRef).catch(() => {});
-    }
-
-    if (scope === 'semester' && sem) {
-      stampTombstone(sem, trashId, nowIso);
-      sem.trashBin = (sem.trashBin || []).filter((t) => t.id !== trashId);
-      this._persistLocal({ kind: 'semester_meta' });
-    } else if (cal) {
-      stampTombstone(cal, trashId, nowIso);
-      cal.trashBin = (cal.trashBin || []).filter((t) => t.id !== trashId);
-      this._persistLocal({ kind: 'master_calendar', years: [], syncMeta: true });
-    }
-
-    this._markSaved();
-    this._notify('local');
-    return true;
-  }
-
-  async listDeletedSemesterBackups() {
-    try {
-      const allRecs = await idbStorage.getAllRecords('snapshots');
-      return (allRecs || [])
-        .filter(
-          (r) =>
-            r && (r.kind === 'safety_semester_backup' || r.kind === 'safety_shortyear_backup') && r.frozenData
-        )
-        .sort((a, b) => String(b.deletedAt || '').localeCompare(String(a.deletedAt || '')));
-    } catch {
-      return [];
-    }
-  }
-
-  async restoreDeletedSemesterBackup(backupId) {
-    const rec = await idbStorage.getRecord('snapshots', backupId);
-    if (!rec || !rec.frozenData) return false;
-    if (rec.kind === 'safety_shortyear_backup' && rec.shortYearId) {
-      const yId = rec.shortYearId;
-      const restoredYr = structuredCloneSafe(rec.frozenData);
-      restoredYr._isStub = false;
-      delete restoredYr._deleted;
-      if (!this._deletedShortYearIds) this._deletedShortYearIds = new Set();
-      this._deletedShortYearIds.delete(yId);
-      const map = this.getShortCourseYearsMap();
-      map[yId] = restoredYr;
-      this._shortCourseCatalog[yId] = buildShortCourseCatalogEntry(restoredYr);
-      await idbStorage.putRecord('shortCourseYears', restoredYr);
-      await idbStorage.deleteRecord('snapshots', backupId);
-      this._persistGlobalsToIdb(true);
-      this._persistShortCourseYear(yId, null, null, true);
-      await this.setCurrentShortYear(yId);
-      return true;
-    }
-    if (!rec.semId) return false;
-    const restoredSem = structuredCloneSafe(rec.frozenData);
-    restoredSem._isStub = false;
-    healSemesterIntegrity(restoredSem);
-    this.state.semesters[rec.semId] = restoredSem;
-    this._semesterCatalog[rec.semId] = buildSemesterCatalogEntry(restoredSem);
-    await idbStorage.putRecord('semesters', restoredSem);
-    await idbStorage.deleteRecord('snapshots', backupId);
-    this._persistGlobalsToIdb(true);
-    if (this.mode === 'firebase' && this.db && this.authStatus === 'ready') {
-      await this._saveWholeSemesterToFirestore(restoredSem);
-    }
-    await this.setCurrentSemester(rec.semId);
-    return true;
-  }
-
-  // ============================================================================
-  // 📱 OFFENTLIG ELEV-DELING (QR-KODE & DIREKTE LINK UDEN LOGIN)
-  // ============================================================================
-  async _publishOrUnpublishPublicShareDoc(shareId, enabled, docPayload) {
-    if (!shareId) return;
-    if (enabled && docPayload) {
-      await idbStorage.putRecord('publicShares', docPayload);
-      idbStorage.broadcastChange({ scope: 'public_share', shareId });
-      if (this.mode === 'firebase' && this.db && this.authStatus === 'ready' && this._fb?.setDoc) {
-        const { doc, setDoc } = this._fb;
-        await setDoc(doc(this.db, 'publicShares', shareId), structuredCloneSafe(docPayload)).catch((err) => {
-          console.warn('Kunne ikke synkronisere elev-deling til Firestore:', err);
-        });
-      }
-    } else {
-      await idbStorage.deleteRecord('publicShares', shareId);
-      idbStorage.broadcastChange({ scope: 'public_share', shareId });
-      if (this.mode === 'firebase' && this.db && this.authStatus === 'ready' && this._fb?.deleteDoc) {
-        const { doc, deleteDoc } = this._fb;
-        await deleteDoc(doc(this.db, 'publicShares', shareId)).catch(() => {});
-      }
-    }
-  }
-
-  _syncPublicShareForSpecialWeekObj(sem, sw) {
-    if (!sem || !sw) return;
-    const teachers = this.state?.teachers || [];
-    const settings = this.getSettings();
-    if (sw.studentShare?.shareId) {
-      const sCfg = normalizeSpecialWeekShareConfig(sw.studentShare);
-      if (!sCfg.enabled) {
-        this._publishOrUnpublishPublicShareDoc(sCfg.shareId, false, null);
-      } else {
-        const pubDoc = buildPublicSpecialWeekShareDoc(sem, sw, teachers, settings, { audience: 'student' });
-        if (pubDoc) this._publishOrUnpublishPublicShareDoc(sCfg.shareId, true, pubDoc);
-      }
-    }
-    if (sw.staffShare?.shareId) {
-      const tCfg = normalizeSpecialWeekShareConfig(sw.staffShare);
-      if (!tCfg.enabled) {
-        this._publishOrUnpublishPublicShareDoc(tCfg.shareId, false, null);
-      } else {
-        const staffDoc = buildPublicSpecialWeekShareDoc(sem, sw, teachers, settings, { audience: 'staff' });
-        if (staffDoc) this._publishOrUnpublishPublicShareDoc(tCfg.shareId, true, staffDoc);
-      }
-    }
-  }
-
-  _syncPublicShareForOfferingObj(sem, offering) {
-    if (!sem || !offering || !offering.studentShare?.shareId) return;
-    const cfg = normalizeCourseShareConfig(offering.studentShare);
-    if (!cfg.enabled || offering.archived) {
-      this._publishOrUnpublishPublicShareDoc(cfg.shareId, false, null);
-      return;
-    }
-    const pubDoc = buildPublicCourseShareDoc(sem, offering, this.state?.teachers || [], this.getSettings());
-    if (pubDoc) {
-      this._publishOrUnpublishPublicShareDoc(cfg.shareId, true, pubDoc);
-    }
-  }
-
-  /**
-   * Gemmer og publicerer elev-delingsindstillinger for en Rejseuge / Temauge / Særlig dag.
-   */
-  async saveSpecialWeekStudentShareConfig(swId, configPatch = {}, { regenerateToken = false } = {}) {
-    const sem = this.getSemester();
-    const sw = (sem?.specialWeeks || []).find((s) => s.id === swId);
-    if (!sem || !sw) return null;
-
-    const prevCfg = normalizeSpecialWeekShareConfig(sw.studentShare);
-    const oldShareId = prevCfg.shareId;
-    const nextShareId = regenerateToken || !oldShareId ? generateRandomShareId() : oldShareId;
-
-    const nextCfg = normalizeSpecialWeekShareConfig({
-      ...prevCfg,
-      ...configPatch,
-      shareId: nextShareId,
-      updatedAt: new Date().toISOString()
-    });
-
-    if (regenerateToken && oldShareId && oldShareId !== nextShareId) {
-      await this._publishOrUnpublishPublicShareDoc(oldShareId, false, null);
-    }
-
-    await this.updateSpecialWeek(swId, { studentShare: nextCfg }, false);
-    return nextCfg;
-  }
-
-  /**
-   * Gemmer og publicerer separat login-fri Lærer-QR (`staffShare`) for en Rejseuge / Temauge / Særlig dag.
-   */
-  async saveSpecialWeekStaffShareConfig(swId, configPatch = {}, { regenerateToken = false } = {}) {
-    const sem = this.getSemester();
-    const sw = (sem?.specialWeeks || []).find((s) => s.id === swId);
-    if (!sem || !sw) return null;
-
-    const defaultBase = sw.staffShare || {
-      showDescriptions: true,
-      showTeachers: true,
-      showWeekLinks: true,
-      showScheduleNotes: true,
-      showPauses: true
-    };
-    const prevCfg = normalizeSpecialWeekShareConfig(defaultBase);
-    const oldShareId = prevCfg.shareId;
-    const nextShareId = regenerateToken || !oldShareId ? generateRandomShareId() : oldShareId;
-
-    const nextCfg = normalizeSpecialWeekShareConfig({
-      ...prevCfg,
-      ...configPatch,
-      shareId: nextShareId,
-      updatedAt: new Date().toISOString()
-    });
-
-    if (regenerateToken && oldShareId && oldShareId !== nextShareId) {
-      await this._publishOrUnpublishPublicShareDoc(oldShareId, false, null);
-    }
-
-    await this.updateSpecialWeek(swId, { staffShare: nextCfg }, false);
-    return nextCfg;
-  }
-
-  /**
-   * Gemmer og publicerer elev-delingsindstillinger for et fags Lektionsplan.
-   */
-  async saveCourseStudentShareConfig(offeringId, configPatch = {}, { regenerateToken = false } = {}) {
-    const sem = this.getSemester();
-    const offering = (sem?.offerings || []).find((o) => o.id === offeringId);
-    if (!sem || !offering) return null;
-
-    const prevCfg = normalizeCourseShareConfig(offering.studentShare);
-    const oldShareId = prevCfg.shareId;
-    const nextShareId = regenerateToken || !oldShareId ? generateRandomShareId() : oldShareId;
-
-    const nextCfg = normalizeCourseShareConfig({
-      ...prevCfg,
-      ...configPatch,
-      shareId: nextShareId,
-      updatedAt: new Date().toISOString()
-    });
-
-    if (regenerateToken && oldShareId && oldShareId !== nextShareId) {
-      await this._publishOrUnpublishPublicShareDoc(oldShareId, false, null);
-    }
-
-    await this.autoSaveOffering(offeringId, { studentShare: nextCfg }, 'Opdaterede elev-deling', false);
-    return nextCfg;
-  }
-
-  /**
-   * Henter og live-abonnerer på et enkelt offentligt elev-dokument (`/publicShares/{shareId}`)
-   * HELT UDEN LOGIN og uden at indlæse eller blotlægge lærer-appens øvrige data!
-   *
-   * @param {string} shareId
-   * @param {(docData: import('../types.js').PublicShareDoc | null, status: 'loading' | 'ready' | 'not_found' | 'error') => void} onUpdate
-   * @returns {Promise<() => void>}
-   */
-  async subscribeToPublicShareDoc(shareId, onUpdate) {
-    if (!shareId) {
-      onUpdate(null, 'not_found');
-      return () => {};
-    }
-
-    if (this.mode === 'firebase') {
-      try {
-        const { initializeApp, getApps } = await import('firebase/app');
-        const fbStore = await import('firebase/firestore');
-        const { getFirestore, doc, onSnapshot } = fbStore;
-        const app = getApps().length > 0 ? getApps()[0] : initializeApp(firebaseConfig);
-        const db = this.db || getFirestore(app);
-        const ref = doc(db, 'publicShares', shareId);
-
-        // Tjek evt. lokal cache som lynhurtig fallback mens skyen svarer
-        const localCached = await idbStorage.getRecord('publicShares', shareId);
-        if (localCached) {
-          onUpdate(localCached, 'ready');
-        }
-
-        const unsub = onSnapshot(
-          ref,
-          (snap) => {
-            if (snap.exists()) {
-              const data = /** @type {import('../types.js').PublicShareDoc} */ (snap.data());
-              idbStorage.putRecord('publicShares', data).catch(() => {});
-              onUpdate(data, 'ready');
-            } else {
-              onUpdate(null, 'not_found');
-            }
-          },
-          (err) => {
-            console.warn('Fejl ved læsning af offentligt elev-link:', err);
-            if (!localCached) onUpdate(null, 'error');
-          }
-        );
-        return () => {
-          try {
-            unsub();
-          } catch {}
-        };
-      } catch (err) {
-        console.warn('Kunne ikke starte Firebase til elev-link:', err);
-        onUpdate(null, 'error');
-        return () => {};
-      }
-    }
-
-    // Lokal tilstand: Læs fra IndexedDB `publicShares` (eller genopbyg fra gemte lokale semestre på samme browser)
-    const loadFromLocalIdb = async () => {
-      const direct = await idbStorage.getRecord('publicShares', shareId);
-      if (direct) return direct;
-
-      // Fallback: hvis læreren tester i lokal tilstand og IndexedDB blev opgraderet
-      const globals = await idbStorage.getRecord('globals', 'app_globals');
-      const allSems = await idbStorage.getAllRecords('semesters');
-      const teachers = globals?.teachers || [];
-      const settings = globals?.settings || {};
-      for (const sem of allSems || []) {
-        for (const sw of sem.specialWeeks || []) {
-          if (sw?.studentShare?.enabled && sw?.studentShare?.shareId === shareId) {
-            const built = buildPublicSpecialWeekShareDoc(sem, sw, teachers, settings, {
-              audience: 'student'
-            });
-            if (built) await idbStorage.putRecord('publicShares', built);
-            return built;
-          }
-          if (sw?.staffShare?.enabled && sw?.staffShare?.shareId === shareId) {
-            const builtStaff = buildPublicSpecialWeekShareDoc(sem, sw, teachers, settings, {
-              audience: 'staff'
-            });
-            if (builtStaff) await idbStorage.putRecord('publicShares', builtStaff);
-            return builtStaff;
-          }
-        }
-        for (const off of sem.offerings || []) {
-          if (!off.archived && off?.studentShare?.enabled && off?.studentShare?.shareId === shareId) {
-            const built = buildPublicCourseShareDoc(sem, off, teachers, settings);
-            if (built) await idbStorage.putRecord('publicShares', built);
-            return built;
-          }
-        }
-      }
-      const allShortYrs = await idbStorage.getAllRecords('shortCourseYears');
-      for (const yrDoc of allShortYrs || []) {
-        for (const sc of yrDoc.courses || []) {
-          const shares = normalizeShortCourseSharesMap(sc.shares);
-          for (const pKey of /** @type {const} */ (['schedule', 'lessons', 'ministry'])) {
-            if (shares[pKey]?.enabled && shares[pKey]?.shareId === shareId) {
-              const built = buildPublicShortCourseShareDoc(yrDoc, sc, pKey, teachers, settings);
-              if (built) await idbStorage.putRecord('publicShares', built);
-              return built;
-            }
-          }
-        }
-      }
-      return null;
-    };
-
-    const initialDoc = await loadFromLocalIdb();
-    onUpdate(initialDoc, initialDoc ? 'ready' : 'not_found');
-
-    let active = true;
-    let bc = null;
-    if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
-      try {
-        bc = new BroadcastChannel('vih_indholdsplan_channel_v1');
-        bc.onmessage = async (ev) => {
-          if (!active) return;
-          if (ev.data?.scope === 'public_share' && ev.data?.shareId === shareId) {
-            const fresh = await loadFromLocalIdb();
-            onUpdate(fresh, fresh ? 'ready' : 'not_found');
-          }
-        };
-      } catch {
-        bc = null;
-      }
-    }
-
-    return () => {
-      active = false;
-      if (bc) {
-        try {
-          bc.close();
-        } catch {}
-      }
-    };
-  }
-
-  _firestoreSafeShortYearKey(yearId) {
-    return String(yearId || '2026_2027').replace(/\//g, '_');
-  }
-
-  getShortCourseYearsMap() {
-    if (!this.state.shortCourseYears || typeof this.state.shortCourseYears !== 'object') {
-      this.state.shortCourseYears = createInitialShortCourseYears(this.getAnnualPlansMap());
-    }
-    const delShortSet = this._deletedShortYearIds || new Set();
-    for (const [yId, ap] of Object.entries(this.getAnnualPlansMap())) {
-      if (delShortSet.has(yId)) continue;
-      if (!this.state.shortCourseYears[yId]) {
-        const stubOrEmpty =
-          yId === this.currentShortYearId
-            ? buildEmptyShortCourseYearDoc(yId, ap)
-            : buildShortCourseStubFromCatalogEntry(
-                this._shortCourseCatalog[yId] || {
-                  id: yId,
-                  label: ap?.label || `Skoleåret ${yId}`,
-                  coursesCount: 0,
-                  updatedAt: ''
-                }
-              );
-        this.state.shortCourseYears[yId] = stubOrEmpty;
-      }
-    }
-    return this.state.shortCourseYears;
-  }
-
-  getShortCourseYearIdsSorted() {
-    return Object.keys(this.getShortCourseYearsMap()).sort();
-  }
-
-  getShortCourseYear(yearId = this.currentShortYearId) {
-    const map = this.getShortCourseYearsMap();
-    if (map[yearId]) return map[yearId];
-    const first = Object.keys(map).sort()[0] || '2026/2027';
-    this.currentShortYearId = first;
-    return map[first];
-  }
-
-  _autoSyncShortYearWithAnnualPlan(yearId, { persist = true } = {}) {
-    const ap = this.getAnnualPlansMap()?.[yearId];
-    const yrDoc = this.state?.shortCourseYears?.[yearId];
-    if (!ap || !yrDoc || yrDoc._isStub) return false;
-    const { updatedYearDoc, addedCount, updatedDatesCount, updatedMetaCount } =
-      syncShortCoursesFromAnnualPlan(yrDoc, ap);
-    if (addedCount === 0 && updatedDatesCount === 0 && !updatedMetaCount) return false;
-    this.state.shortCourseYears[yearId] = updatedYearDoc;
-    if (persist) {
-      this._persistShortCourseYear(yearId, null, null, true);
-    }
-    return true;
-  }
-
-  async ensureShortCourseYearLoaded(yearId) {
-    if (!yearId) return null;
-    const map = this.getShortCourseYearsMap();
-    const cur = map[yearId];
-    if (cur && !cur._isStub) {
-      this._autoSyncShortYearWithAnnualPlan(yearId);
-      return this.state.shortCourseYears[yearId];
-    }
-
-    let loaded = await idbStorage.getRecord('shortCourseYears', yearId);
-    if (!loaded || loaded._isStub) {
-      loaded = buildEmptyShortCourseYearDoc(yearId, this.getAnnualPlansMap()[yearId] || null);
-      await idbStorage.putRecord('shortCourseYears', loaded);
-    }
-    loaded._isStub = false;
-    if (
-      activeTeacherAliasMap.size > 0 &&
-      canonicalizeShortCourseYearTeacherRefs(loaded, activeTeacherAliasMap) > 0
-    ) {
-      await idbStorage.putRecord('shortCourseYears', structuredCloneSafe(loaded));
-    }
-    map[yearId] = loaded;
-    this._shortCourseCatalog[yearId] = buildShortCourseCatalogEntry(loaded);
-
-    if (this.mode === 'firebase' && this.db && this.authStatus === 'ready' && !this.isCalendarOnlyUser()) {
-      await this._loadShortCourseYearFromFirestore(yearId);
-    }
-    this._autoSyncShortYearWithAnnualPlan(yearId);
-    return this.state.shortCourseYears[yearId];
-  }
-
-  async setCurrentShortYear(yearId) {
-    this.currentShortYearId = yearId;
-    idbStorage.savePrefs({ currentShortYearId: yearId });
-    await this.ensureShortCourseYearLoaded(yearId);
-    if (this.mode === 'firebase' && this.db && this.authStatus === 'ready' && !this.isCalendarOnlyUser()) {
-      this._attachShortCourseYearFirestoreListeners(yearId);
-    }
-    this._notify('local');
-  }
-
-  _persistShortCourseYear(
-    yearId = this.currentShortYearId,
-    singleCourseId = null,
-    deletedCourseId = null,
-    syncAllCourses = false
-  ) {
-    const yrDoc = this.getShortCourseYear(yearId);
-    if (!yrDoc || yrDoc._isStub) return;
-    yrDoc.updatedAt = new Date().toISOString();
-
-    const prevCatJson = JSON.stringify(this._shortCourseCatalog[yrDoc.id] || null);
-    const nextCat = buildShortCourseCatalogEntry(yrDoc);
-    this._shortCourseCatalog[yrDoc.id] = nextCat;
-    if (prevCatJson !== JSON.stringify(nextCat)) {
-      this._persistGlobalsToIdb(false);
-    }
-
-    idbStorage.schedulePut(
-      `shortYr::${yrDoc.id}`,
-      'shortCourseYears',
-      () => {
-        const latest = this.getShortCourseYear(yrDoc.id);
-        return latest && !latest._isStub ? structuredCloneSafe(latest) : null;
-      },
-      { scope: 'short_courses', yearId: yrDoc.id },
-      160
-    );
-
-    if (!syncEngine.isOnline) {
-      syncEngine.enqueueMutation({
-        semId: yrDoc.id,
-        userEmail: this.currentUser?.id || '',
-        kind: singleCourseId || deletedCourseId ? 'short_course' : 'short_course_year',
-        entityId: singleCourseId || deletedCourseId || yrDoc.id,
-        subId: deletedCourseId ? 'deleted' : ''
-      });
-      return;
-    }
-
-    if (this.mode === 'firebase' && this.db && this.authStatus === 'ready' && !this.isCalendarOnlyUser()) {
-      this._syncShortCourseYearToFirestore(yrDoc.id, {
-        singleCourseId,
-        deletedCourseId,
-        syncAllCourses
-      }).catch(console.error);
-    }
-  }
-
-  async _loadShortCourseYearFromFirestore(yearId) {
-    if (this.mode !== 'firebase' || !this.db || !yearId || this.isCalendarOnlyUser()) return;
-    const { doc, getDoc, collection, getDocs } = this._fb;
-    const safeKey = this._firestoreSafeShortYearKey(yearId);
-    try {
-      const [metaSnap, coursesSnap] = await Promise.all([
-        getDoc(doc(this.db, 'shortCourseYears', safeKey)),
-        getDocs(collection(this.db, 'shortCourseYears', safeKey, 'courses'))
-      ]);
-      const localYr = this.getShortCourseYear(yearId);
-      if (!metaSnap.exists() && coursesSnap.empty) {
-        await this._syncShortCourseYearToFirestore(yearId, { syncAllCourses: true });
-        return;
-      }
-      const remoteYr = metaSnap.exists() ? metaSnap.data() : { id: yearId, label: localYr.label };
-      remoteYr.courses = coursesSnap.docs.map((d) => d.data());
-      const merged = mergeShortCourseYearGranular(remoteYr, localYr);
-      this.state.shortCourseYears[yearId] = merged;
-      await idbStorage.putRecord('shortCourseYears', merged);
-    } catch (err) {
-      console.warn('Kunne ikke hente korte kurser fra Firestore:', err);
-    }
-  }
-
-  _attachShortCourseYearFirestoreListeners(yearId) {
-    if (this.mode !== 'firebase' || !this.db || !this._fb?.onSnapshot || !yearId || this.isCalendarOnlyUser())
-      return;
-    if (this._attachedShortYearId === yearId && this._unsubShortCourseSnapshots.length > 0) return;
-
-    this._unsubShortCourseSnapshots.forEach((u) => {
-      try {
-        u();
-      } catch {}
-    });
-    this._unsubShortCourseSnapshots = [];
-    this._attachedShortYearId = yearId;
-
-    const { doc, collection, onSnapshot } = this._fb;
-    const safeKey = this._firestoreSafeShortYearKey(yearId);
-
-    const unsubMeta = onSnapshot(
-      doc(this.db, 'shortCourseYears', safeKey),
-      (snap) => {
-        if (!snap.exists() || snap.metadata.hasPendingWrites) return;
-        const localYr = this.getShortCourseYear(yearId);
-        const keepCourses = localYr.courses || [];
-        const merged = mergeShortCourseYearGranular({ ...snap.data(), courses: keepCourses }, localYr);
-        this.state.shortCourseYears[yearId] = merged;
-        idbStorage.putRecord('shortCourseYears', merged).catch(() => {});
-        this._notify('remote', { area: 'short', shortYearId: yearId });
-      },
-      () => {}
-    );
-
-    const unsubCourses = onSnapshot(
-      collection(this.db, 'shortCourseYears', safeKey, 'courses'),
-      (snap) => {
-        if (snap.metadata.hasPendingWrites || snap.empty) return;
-        const localYr = this.getShortCourseYear(yearId);
-        let changed = false;
-        snap.docChanges().forEach((chg) => {
-          const rSc = chg.doc.data();
-          if (
-            chg.type === 'removed' ||
-            (localYr.deletedIds?.[rSc.id] && localYr.deletedIds[rSc.id] >= (rSc.updatedAt || ''))
-          ) {
-            const before = (localYr.courses || []).length;
-            localYr.courses = (localYr.courses || []).filter((c) => c.id !== rSc.id);
-            if (localYr.courses.length !== before) changed = true;
-            return;
-          }
-          const idx = (localYr.courses || []).findIndex((c) => c.id === rSc.id);
-          if (idx === -1) {
-            localYr.courses.push(rSc);
-            changed = true;
-          } else if ((rSc.updatedAt || '') !== (localYr.courses[idx].updatedAt || '')) {
-            localYr.courses[idx] = mergeSingleShortCourseGranular(
-              rSc,
-              localYr.courses[idx],
-              localYr.deletedIds || {}
-            );
-            changed = true;
-          }
-        });
-        if (changed) {
-          localYr.courses.sort((a, b) => (a.startDate || '').localeCompare(b.startDate || ''));
-          idbStorage.putRecord('shortCourseYears', localYr).catch(() => {});
-          this._notify('remote', { area: 'short', shortYearId: yearId });
-        }
-      },
-      () => {}
-    );
-
-    this._unsubShortCourseSnapshots.push(unsubMeta, unsubCourses);
-  }
-
-  async _syncShortCourseYearToFirestore(
-    yearId,
-    { singleCourseId = null, deletedCourseId = null, syncAllCourses = false } = {}
-  ) {
-    if (this.mode !== 'firebase' || !this.db || this.isCalendarOnlyUser()) return;
-    const safeKey = this._firestoreSafeShortYearKey(yearId);
-    const yrDoc = this.getShortCourseYear(yearId);
-    if (!yrDoc) return;
-
-    await this._enqueueFirestoreWrite(`shortYrMeta::${safeKey}`, async () => {
-      const { doc, runTransaction } = this._fb;
-      const metaRef = doc(this.db, 'shortCourseYears', safeKey);
-      await runTransaction(this.db, async (tx) => {
-        const snap = await tx.get(metaRef);
-        const latestLocal = this.getShortCourseYear(yearId);
-        const { courses: _lc, ...localMeta } = latestLocal;
-        const merged = snap.exists()
-          ? mergeShortCourseYearGranular(snap.data(), localMeta)
-          : structuredCloneSafe(localMeta);
-        if (snap.exists() && !this.isAdmin()) {
-          merged.isClosed = snap.data().isClosed;
-        }
-        delete merged.courses;
-        if (Array.isArray(merged.snapshots)) {
-          merged.snapshots = merged.snapshots.map(({ frozenData, ...slim }) => slim);
-        }
-        tx.set(metaRef, merged);
-      });
-    });
-
-    if (deletedCourseId) {
-      await this._enqueueFirestoreWrite(`shortCourse::${safeKey}::${deletedCourseId}`, async () => {
-        const { doc, deleteDoc } = this._fb;
-        await deleteDoc(doc(this.db, 'shortCourseYears', safeKey, 'courses', deletedCourseId)).catch(
-          () => {}
-        );
-      });
-    }
-
-    const coursesToSync = syncAllCourses
-      ? yrDoc.courses || []
-      : singleCourseId
-        ? (yrDoc.courses || []).filter((c) => c.id === singleCourseId)
-        : [];
-
-    for (const scObj of coursesToSync) {
-      await this._enqueueFirestoreWrite(`shortCourse::${safeKey}::${scObj.id}`, async () => {
-        const { doc, runTransaction } = this._fb;
-        const cRef = doc(this.db, 'shortCourseYears', safeKey, 'courses', scObj.id);
-        await runTransaction(this.db, async (tx) => {
-          const snap = await tx.get(cRef);
-          const latestYr = this.getShortCourseYear(yearId);
-          const latestSc = (latestYr?.courses || []).find((c) => c.id === scObj.id) || scObj;
-          const finalSc = snap.exists()
-            ? mergeSingleShortCourseGranular(snap.data(), latestSc, latestYr?.deletedIds || {})
-            : structuredCloneSafe(latestSc);
-          tx.set(cRef, finalSc);
-        });
-      });
-    }
-  }
-
-  _syncPublicTeacherSharesForShortYear(yrDoc, onlyWeekKey = '') {
-    if (!yrDoc || !yrDoc.teacherWeekShares) return;
-    const globalTeachers = this.state?.teachers || [];
-    const settings = this.getSettings();
-    for (const [shareKey, rawCfg] of Object.entries(yrDoc.teacherWeekShares)) {
-      const sepIdx = shareKey.indexOf('::');
-      if (sepIdx === -1) continue;
-      const wkKey = shareKey.slice(0, sepIdx);
-      const tid = shareKey.slice(sepIdx + 2);
-      if (onlyWeekKey && wkKey !== onlyWeekKey) continue;
-      const cfg = normalizeTeacherWeekShareConfig(rawCfg);
-      if (!cfg.shareId) continue;
-      if (!cfg.enabled) {
-        this._publishOrUnpublishPublicShareDoc(cfg.shareId, false, null);
-      } else {
-        const pubDoc = buildPublicShortCourseTeacherWeekShareDoc(yrDoc, wkKey, tid, globalTeachers, settings);
-        if (pubDoc) this._publishOrUnpublishPublicShareDoc(cfg.shareId, true, pubDoc);
-      }
-    }
-  }
-
-  async addShortCourseExternalTeacher(
-    yearId = this.currentShortYearId,
-    /** @type {Record<string, any>} */ teacherData = {}
-  ) {
-    const yrDoc = this.getShortCourseYear(yearId);
-    const cleanName = String(teacherData.name || '').trim();
-    const cleanInits = String(teacherData.initials || '')
-      .trim()
-      .toUpperCase();
-    if (!yrDoc || !cleanName || !cleanInits) return null;
-    const nowIso = new Date().toISOString();
-    const slug =
-      cleanName
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, '-')
-        .replace(/^-|-$/g, '')
-        .slice(0, 18) || 'ext';
-    const created = {
-      id: `ext:${slug}-${Math.random().toString(36).slice(2, 6)}`,
-      name: cleanName,
-      initials: cleanInits,
-      season: String(teacherData.season || '').trim(),
-      note: String(teacherData.note || '').trim(),
-      employment: /** @type {const} */ ('timelaerer'),
-      isSeasonExternal: true,
-      archived: false,
-      updatedAt: nowIso
-    };
-    if (!Array.isArray(yrDoc.externalTeachers)) yrDoc.externalTeachers = [];
-    yrDoc.externalTeachers.push(created);
-    yrDoc.metaUpdatedAt = nowIso;
-    this._persistShortCourseYear(yearId);
-    this._markSaved();
-    this._notify('local');
-    return created;
-  }
-
-  async updateShortCourseExternalTeacher(yearId, teacherId, /** @type {Record<string, any>} */ updates = {}) {
-    const yrDoc = this.getShortCourseYear(yearId);
-    if (!yrDoc || !Array.isArray(yrDoc.externalTeachers)) return null;
-    const idx = yrDoc.externalTeachers.findIndex((t) => t && t.id === teacherId);
-    if (idx === -1) return null;
-    const prev = yrDoc.externalTeachers[idx];
-    const nowIso = new Date().toISOString();
-    const updated = {
-      ...prev,
-      ...(typeof updates.name === 'string' && updates.name.trim() ? { name: updates.name.trim() } : {}),
-      ...(typeof updates.initials === 'string' && updates.initials.trim()
-        ? { initials: updates.initials.trim().toUpperCase() }
-        : {}),
-      ...(updates.season !== undefined ? { season: String(updates.season || '').trim() } : {}),
-      ...(updates.note !== undefined ? { note: String(updates.note || '').trim() } : {}),
-      employment: /** @type {const} */ ('timelaerer'),
-      isSeasonExternal: true,
-      updatedAt: nowIso
-    };
-    yrDoc.externalTeachers[idx] = updated;
-    yrDoc.metaUpdatedAt = nowIso;
-    this._persistShortCourseYear(yearId);
-    for (const sc of yrDoc.courses || []) {
-      this._syncPublicSharesForShortCourseObj(yrDoc, sc);
-    }
-    this._syncPublicTeacherSharesForShortYear(yrDoc);
-    this._markSaved();
-    this._notify('local');
-    return updated;
-  }
-
-  async deleteShortCourseExternalTeacher(yearId, teacherId) {
-    const yrDoc = this.getShortCourseYear(yearId);
-    if (!yrDoc || !teacherId || !Array.isArray(yrDoc.externalTeachers)) return false;
-    const nowIso = new Date().toISOString();
-    stampTombstone(yrDoc, teacherId, nowIso);
-    yrDoc.externalTeachers = yrDoc.externalTeachers.filter((t) => t && t.id !== teacherId);
-    if (yrDoc.teacherWeekShares) {
-      for (const [sk, cfg] of Object.entries(yrDoc.teacherWeekShares)) {
-        if (sk.endsWith(`::${teacherId}`) && cfg?.shareId) {
-          this._publishOrUnpublishPublicShareDoc(cfg.shareId, false, null);
-          delete yrDoc.teacherWeekShares[sk];
-        }
-      }
-    }
-    yrDoc.metaUpdatedAt = nowIso;
-    this._persistShortCourseYear(yearId);
-    this._markSaved();
-    this._notify('local');
-    return true;
-  }
-
-  async saveShortCourseTeacherWeekShare(
-    yearId,
-    weekKey,
-    teacherId,
-    /** @type {Record<string, any>} */ configPatch = {},
-    { regenerateToken = false } = {}
-  ) {
-    const yrDoc = this.getShortCourseYear(yearId);
-    if (!yrDoc || !weekKey || !teacherId) return null;
-    if (!yrDoc.teacherWeekShares) yrDoc.teacherWeekShares = {};
-    const shareKey = `${weekKey}::${teacherId}`;
-    const prev = normalizeTeacherWeekShareConfig(yrDoc.teacherWeekShares[shareKey]);
-    const oldShareId = prev.shareId;
-    const nextShareId = regenerateToken || !oldShareId ? generateRandomShareId() : oldShareId;
-    const nowIso = new Date().toISOString();
-    const nextCfg = normalizeTeacherWeekShareConfig({
-      ...prev,
-      ...configPatch,
-      shareId: nextShareId,
-      updatedAt: nowIso
-    });
-    if (regenerateToken && oldShareId && oldShareId !== nextShareId) {
-      await this._publishOrUnpublishPublicShareDoc(oldShareId, false, null);
-    }
-    yrDoc.teacherWeekShares[shareKey] = nextCfg;
-    yrDoc.metaUpdatedAt = nowIso;
-    this._persistShortCourseYear(yearId);
-    this._syncPublicTeacherSharesForShortYear(yrDoc, weekKey);
-    this._markSaved();
-    this._notify('local');
-    return nextCfg;
-  }
-
-  _syncPublicSharesForShortCourseObj(yrDoc, course) {
-    if (!yrDoc || !course) return;
-    const shares = normalizeShortCourseSharesMap(course.shares);
-    const teachers = this.state?.teachers || [];
-    const settings = this.getSettings();
-
-    for (const pKey of /** @type {const} */ (['schedule', 'lessons', 'ministry'])) {
-      const cfg = shares[pKey];
-      if (!cfg?.shareId) continue;
-      if (!cfg.enabled) {
-        this._publishOrUnpublishPublicShareDoc(cfg.shareId, false, null);
-      } else {
-        const pubDoc = buildPublicShortCourseShareDoc(yrDoc, course, pKey, teachers, settings);
-        if (pubDoc) this._publishOrUnpublishPublicShareDoc(cfg.shareId, true, pubDoc);
-      }
-    }
-  }
-
-  async syncShortCoursesWithAnnualPlan(yearId = this.currentShortYearId) {
-    const yrDoc = this.getShortCourseYear(yearId);
-    const ap = this.getAnnualPlansMap()[yearId];
-    if (!yrDoc || !ap) return { addedCount: 0, updatedDatesCount: 0 };
-    const { updatedYearDoc, addedCount, updatedDatesCount } = syncShortCoursesFromAnnualPlan(yrDoc, ap);
-    this.state.shortCourseYears[yearId] = updatedYearDoc;
-    this._persistShortCourseYear(yearId);
-    if (addedCount > 0 || updatedDatesCount > 0) {
-      this._syncShortCourseYearToFirestore(yearId, { syncAllCourses: true }).catch(() => {});
-    }
-    this._markSaved();
-    this._notify('local');
-    return { addedCount, updatedDatesCount };
-  }
-
-  async saveShortCourseYearFrameworkDocs(yearId, docUpdates = {}, metaUpdates = {}, silent = true) {
-    const yrDoc = this.getShortCourseYear(yearId);
-    if (!yrDoc || yrDoc._isStub) return;
-    const nowIso = new Date().toISOString();
-    yrDoc.yearDocs = { ...(yrDoc.yearDocs || {}), ...docUpdates };
-    if (!yrDoc.yearDocsTimestamps) yrDoc.yearDocsTimestamps = {};
-    for (const k of Object.keys(docUpdates || {})) {
-      yrDoc.yearDocsTimestamps[k] = nowIso;
-    }
-    if (metaUpdates && Object.keys(metaUpdates).length > 0) {
-      Object.assign(yrDoc, metaUpdates, { metaUpdatedAt: nowIso });
-    }
-    this._persistShortCourseYear(yearId);
-    for (const sc of yrDoc.courses || []) {
-      if (sc.shares?.ministry?.enabled) {
-        this._syncPublicSharesForShortCourseObj(yrDoc, sc);
-      }
-    }
-    this._markSaved();
-    if (!silent) this._notify('local');
-  }
-
-  async addShortCourseDepartment(yearId, deptName) {
-    const yrDoc = this.getShortCourseYear(yearId);
-    const clean = String(deptName || '').trim();
-    if (!yrDoc || !clean) return;
-    if (!Array.isArray(yrDoc.departments)) yrDoc.departments = [];
-    if (!yrDoc.departments.includes(clean)) {
-      const nowIso = new Date().toISOString();
-      yrDoc.departments.push(clean);
-      yrDoc.departmentsUpdatedAt = nowIso;
-      yrDoc.metaUpdatedAt = nowIso;
-      this._persistShortCourseYear(yearId);
-      this._markSaved();
-      this._notify('local');
-    }
-  }
-
-  async renameShortCourseDepartment(yearId, oldName, newName) {
-    const yrDoc = this.getShortCourseYear(yearId);
-    const cleanOld = String(oldName || '').trim();
-    const cleanNew = String(newName || '').trim();
-    if (!yrDoc || !cleanOld || !cleanNew || cleanOld === cleanNew) return false;
-
-    const currentDepts = [
-      ...new Set([
-        ...(yrDoc.departments || []),
-        ...(yrDoc.courses || []).map((c) => c?.department).filter(Boolean)
-      ])
-    ];
-    /** @type {string[]} */
-    const nextDepts = [];
-    for (const d of currentDepts) {
-      const mapped = d === cleanOld ? cleanNew : d;
-      if (mapped && !nextDepts.includes(mapped)) nextDepts.push(mapped);
-    }
-    if (!nextDepts.includes(cleanNew)) nextDepts.push(cleanNew);
-
-    const nowIso = new Date().toISOString();
-    yrDoc.departments = nextDepts;
-    yrDoc.departmentsUpdatedAt = nowIso;
-    yrDoc.metaUpdatedAt = nowIso;
-    if (yrDoc.seasonDocs?.[cleanOld]) {
-      if (!yrDoc.seasonDocs[cleanNew]) {
-        yrDoc.seasonDocs[cleanNew] = { ...yrDoc.seasonDocs[cleanOld], updatedAt: nowIso };
-      }
-      delete yrDoc.seasonDocs[cleanOld];
-    }
-    if (Array.isArray(yrDoc.externalTeachers)) {
-      for (const ext of yrDoc.externalTeachers) {
-        if (ext && ext.season === cleanOld) {
-          ext.season = cleanNew;
-          ext.updatedAt = nowIso;
-        }
-      }
-    }
-    if (Array.isArray(yrDoc.plannedWeeks)) {
-      for (const pw of yrDoc.plannedWeeks) {
-        if (pw && pw.season === cleanOld) {
-          pw.season = cleanNew;
-          pw.updatedAt = nowIso;
-        }
-      }
-    }
-
-    let touchedCourses = false;
-    for (const c of yrDoc.courses || []) {
-      if (c && c.department === cleanOld) {
-        c.department = cleanNew;
-        c.fieldTimestamps = { ...(c.fieldTimestamps || {}), meta: nowIso };
-        c.updatedAt = nowIso;
-        touchedCourses = true;
-        this._syncPublicSharesForShortCourseObj(yrDoc, c);
-      }
-    }
-
-    this._persistShortCourseYear(yearId, null, null, touchedCourses);
-    this._markSaved();
-    this._notify('local');
-    return true;
-  }
-
-  async deleteShortCourseDepartment(yearId, deptName, fallbackDept = '') {
-    const yrDoc = this.getShortCourseYear(yearId);
-    const cleanTarget = String(deptName || '').trim();
-    if (!yrDoc || !cleanTarget) return false;
-
-    const currentDepts = [
-      ...new Set([
-        ...(yrDoc.departments || []),
-        ...(yrDoc.courses || []).map((c) => c?.department).filter(Boolean)
-      ])
-    ];
-    const remaining = currentDepts.filter((d) => d !== cleanTarget);
-    const cleanFallback = String(fallbackDept || '').trim() || remaining[0] || '';
-
-    const nowIso = new Date().toISOString();
-    let touchedCourses = false;
-    for (const c of yrDoc.courses || []) {
-      if (c && c.department === cleanTarget) {
-        c.department = cleanFallback;
-        c.fieldTimestamps = { ...(c.fieldTimestamps || {}), meta: nowIso };
-        c.updatedAt = nowIso;
-        touchedCourses = true;
-        this._syncPublicSharesForShortCourseObj(yrDoc, c);
-      }
-    }
-
-    if (touchedCourses && cleanFallback && !remaining.includes(cleanFallback)) {
-      remaining.push(cleanFallback);
-    }
-
-    yrDoc.departments = remaining;
-    yrDoc.departmentsUpdatedAt = nowIso;
-    yrDoc.metaUpdatedAt = nowIso;
-    if (Array.isArray(yrDoc.externalTeachers)) {
-      for (const ext of yrDoc.externalTeachers) {
-        if (ext && ext.season === cleanTarget) {
-          ext.season = cleanFallback;
-          ext.updatedAt = nowIso;
-        }
-      }
-    }
-    if (yrDoc.seasonDocs?.[cleanTarget]) {
-      if (cleanFallback && !yrDoc.seasonDocs[cleanFallback]) {
-        yrDoc.seasonDocs[cleanFallback] = { ...yrDoc.seasonDocs[cleanTarget], updatedAt: nowIso };
-      }
-      delete yrDoc.seasonDocs[cleanTarget];
-    }
-    if (Array.isArray(yrDoc.plannedWeeks)) {
-      if (cleanFallback) {
-        for (const pw of yrDoc.plannedWeeks) {
-          if (pw && pw.season === cleanTarget) {
-            pw.season = cleanFallback;
-            pw.updatedAt = nowIso;
-          }
-        }
-      } else {
-        for (const pw of yrDoc.plannedWeeks) {
-          if (pw && pw.season === cleanTarget) stampTombstone(yrDoc, pw.id, nowIso);
-        }
-        yrDoc.plannedWeeks = yrDoc.plannedWeeks.filter((pw) => pw && pw.season !== cleanTarget);
-      }
-    }
-
-    this._persistShortCourseYear(yearId, null, null, touchedCourses);
-    this._markSaved();
-    this._notify('local');
-    return true;
-  }
-
-  async addShortCoursePlannedWeek(yearId, /** @type {Record<string, any>} */ opts = {}) {
-    const yrDoc = this.getShortCourseYear(yearId);
-    if (!yrDoc) return null;
-    const startDate = String(opts.startDate || '').trim();
-    const endDate = String(opts.endDate || startDate).trim();
-    const season = String(opts.season || '').trim();
-    const weekKey = computeShortCourseWeekKey(startDate, endDate);
-    if (!weekKey) return null;
-    const weekNum = parseShortCourseWeekNumber(weekKey, startDate, endDate) || 27;
-    const nowIso = new Date().toISOString();
-
-    if (!Array.isArray(yrDoc.departments)) yrDoc.departments = [];
-    if (season && !yrDoc.departments.includes(season)) {
-      yrDoc.departments.push(season);
-      yrDoc.departmentsUpdatedAt = nowIso;
-    }
-    if (!Array.isArray(yrDoc.plannedWeeks)) yrDoc.plannedWeeks = [];
-
-    const existing = yrDoc.plannedWeeks.find((pw) => pw && pw.season === season && pw.weekKey === weekKey);
-    if (existing) {
-      existing.startDate = startDate;
-      existing.endDate = endDate;
-      existing.weekNum = weekNum;
-      existing.updatedAt = nowIso;
-      this._persistShortCourseYear(yearId);
-      this._markSaved();
-      this._notify('local');
-      return existing;
-    }
-
-    const created = {
-      id: `scwk-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
-      weekKey,
-      weekNum,
-      season,
-      startDate,
-      endDate,
-      updatedAt: nowIso
-    };
-    yrDoc.plannedWeeks.push(created);
-    yrDoc.metaUpdatedAt = nowIso;
-    this._persistShortCourseYear(yearId);
-    this._markSaved();
-    this._notify('local');
-    return created;
-  }
-
-  async deleteShortCoursePlannedWeek(yearId, plannedWeekId) {
-    const yrDoc = this.getShortCourseYear(yearId);
-    if (!yrDoc || !plannedWeekId || !Array.isArray(yrDoc.plannedWeeks)) return false;
-    const nowIso = new Date().toISOString();
-    stampTombstone(yrDoc, plannedWeekId, nowIso);
-    yrDoc.plannedWeeks = yrDoc.plannedWeeks.filter((pw) => pw && pw.id !== plannedWeekId);
-    yrDoc.metaUpdatedAt = nowIso;
-    this._persistShortCourseYear(yearId);
-    this._markSaved();
-    this._notify('local');
-    return true;
-  }
-
-  async saveShortCourseWeekNamedFrame(
-    yearId,
-    weekKey,
-    /** @type {Record<string, any>} */ opts = {},
-    silent = false
-  ) {
-    const yrDoc = this.getShortCourseYear(yearId);
-    if (!yrDoc || !weekKey) return null;
-    if (!yrDoc.sharedWeekFrames) yrDoc.sharedWeekFrames = {};
-
-    const nowIso = new Date().toISOString();
-    const curFrames = getNormalizedWeekSharedFrames(yrDoc, weekKey);
-    const reqId = String(opts.frameId || '').trim();
-    const idx = reqId ? curFrames.findIndex((f) => f.id === reqId) : -1;
-    const prevFrame =
-      idx !== -1
-        ? curFrames[idx]
-        : {
-            id: reqId || `wfr-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
-            name: String(opts.name || 'Fællesramme').trim() || 'Fællesramme',
-            icon: String(opts.icon || '🏡').trim() || '🏡',
-            defaultForAll:
-              opts.defaultForAll !== undefined ? Boolean(opts.defaultForAll) : curFrames.length === 0,
-            schedule: [],
-            updatedAt: nowIso
-          };
-
-    const nextSchedule = Array.isArray(opts.schedule)
-      ? stampScheduleBlocksAndRecordRemovals(
-          yrDoc,
-          prevFrame.schedule,
-          stripInheritedBlocksForTrackSave(opts.schedule),
-          nowIso
-        )
-      : prevFrame.schedule;
-
-    const savedFrame = {
-      ...prevFrame,
-      ...(opts.name !== undefined ? { name: String(opts.name).trim() || prevFrame.name } : {}),
-      ...(opts.icon !== undefined ? { icon: String(opts.icon).trim() || prevFrame.icon } : {}),
-      ...(opts.defaultForAll !== undefined ? { defaultForAll: Boolean(opts.defaultForAll) } : {}),
-      schedule: nextSchedule,
-      updatedAt: nowIso
-    };
-
-    const nextFrames =
-      idx !== -1 ? curFrames.map((f, i) => (i === idx ? savedFrame : f)) : [...curFrames, savedFrame];
-    const wkNum = Number(opts.week || parseShortCourseWeekNumber(weekKey) || 27);
-
-    yrDoc.sharedWeekFrames[weekKey] = {
-      week: wkNum,
-      frames: nextFrames,
-      updatedAt: nowIso
-    };
-
-    this._persistShortCourseYear(yearId);
-    for (const sc of yrDoc.courses || []) {
-      this._syncPublicSharesForShortCourseObj(yrDoc, sc);
-    }
-    this._syncPublicTeacherSharesForShortYear(yrDoc, weekKey);
-    this._markSaved();
-    if (!silent) this._notify('local');
-    return savedFrame;
-  }
-
-  async deleteShortCourseWeekNamedFrame(yearId, weekKey, frameId) {
-    const yrDoc = this.getShortCourseYear(yearId);
-    if (!yrDoc || !weekKey || !frameId) return null;
-    const curFrames = getNormalizedWeekSharedFrames(yrDoc, weekKey);
-    const target = curFrames.find((f) => f.id === frameId);
-    if (!target) return null;
-
-    const nowIso = new Date().toISOString();
-    const sem = this.getSemester();
-    const trash = sem
-      ? recordTrashItem(sem, {
-          kind: 'schedule_blocks',
-          title: `Fællesramme: ${target.name}`,
-          subtitle: `Korte kurser ${yearId} (${weekKey})`,
-          payload: {
-            scopeKind: 'short_week_named_frame',
-            yearId,
-            weekKey,
-            frame: structuredCloneSafe(target),
-            previousSchedule: structuredCloneSafe(target.schedule || [])
-          },
-          userMeta: this._getUserMeta()
-        })
-      : null;
-
-    stampTombstone(yrDoc, frameId, nowIso);
-    const remaining = curFrames.filter((f) => f.id !== frameId);
-    yrDoc.sharedWeekFrames[weekKey] = {
-      week: parseShortCourseWeekNumber(weekKey) || 27,
-      frames: remaining,
-      updatedAt: nowIso
-    };
-
-    let touchedCourses = false;
-    for (const sc of yrDoc.courses || []) {
-      if (Array.isArray(sc.activeSharedFrameIds) && sc.activeSharedFrameIds.includes(frameId)) {
-        sc.activeSharedFrameIds = sc.activeSharedFrameIds.filter((id) => id !== frameId);
-        sc.fieldTimestamps = { ...(sc.fieldTimestamps || {}), meta: nowIso };
-        sc.updatedAt = nowIso;
-        touchedCourses = true;
-      }
-      this._syncPublicSharesForShortCourseObj(yrDoc, sc);
-    }
-
-    this._syncPublicTeacherSharesForShortYear(yrDoc, weekKey);
-    this._persistShortCourseYear(yearId, null, null, touchedCourses);
-    if (trash) this._persistLocal({ kind: 'semester_meta' });
-    this._markSaved();
-    this._notify('local');
-    return { trash, frame: target };
-  }
-
-  async toggleShortCourseSharedFrame(
-    courseId,
-    weekKey,
-    frameId,
-    /** @type {boolean | undefined} */ forceActive = undefined,
-    yearId = this.currentShortYearId
-  ) {
-    const yrDoc = this.getShortCourseYear(yearId);
-    const course = (yrDoc?.courses || []).find((c) => c.id === courseId);
-    if (!yrDoc || !course || !weekKey || !frameId) return null;
-
-    const weekFrames = getNormalizedWeekSharedFrames(yrDoc, weekKey);
-    const curActive = resolveActiveSharedFrameIdsForCourse(course, weekFrames);
-    const nextOn = forceActive !== undefined ? Boolean(forceActive) : !curActive.includes(frameId);
-    const nextIds = nextOn ? [...new Set([...curActive, frameId])] : curActive.filter((id) => id !== frameId);
-
-    return this.updateShortCourse(
-      courseId,
-      {
-        activeSharedFrameIds: nextIds,
-        inheritSharedWeekFrame: nextIds.length > 0
-      },
-      false,
-      yearId
-    );
-  }
-
-  async saveShortCourseSharedWeekFrame(
-    yearId,
-    weekKey,
-    /** @type {Record<string, any>} */ opts = {},
-    silent = false
-  ) {
-    const yrDoc = this.getShortCourseYear(yearId);
-    const curFrames = getNormalizedWeekSharedFrames(yrDoc, weekKey);
-    const targetId = curFrames[0]?.id || 'default';
-    return this.saveShortCourseWeekNamedFrame(
-      yearId,
-      weekKey,
-      {
-        frameId: targetId,
-        ...(opts.title !== undefined ? { name: opts.title } : {}),
-        ...(opts.week !== undefined ? { week: opts.week } : {}),
-        ...(opts.schedule !== undefined ? { schedule: opts.schedule } : {})
-      },
-      silent
-    );
-  }
-
-  async addShortCourse(yearId = this.currentShortYearId, courseData = {}) {
-    const yrDocForSanitize = this.getShortCourseYear(yearId);
-    if (courseData && Array.isArray(courseData.leaders)) {
-      courseData = {
-        ...courseData,
-        leaders: this._sanitizeShortCourseTeachers(courseData.leaders, yrDocForSanitize)
-      };
-    }
-    const yrDoc = this.getShortCourseYear(yearId);
-    if (!yrDoc) return null;
-    const nowIso = new Date().toISOString();
-    const sDate = courseData.startDate || `${yearId.slice(-4)}-07-03`;
-    const eDate = courseData.endDate || `${yearId.slice(-4)}-07-09`;
-    const dept = String(courseData.department || '').trim();
-
-    const isFam = Boolean(courseData.isFamilyCourse || /familie/i.test(courseData.title || ''));
-    const created = {
-      id: `sc-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
-      annualCourseId: courseData.annualCourseId || '',
-      department: dept,
-      title: String(courseData.title || 'Nyt kort kursus').trim(),
-      subtitle: courseData.subtitle || '',
-      icon: courseData.icon || (isFam ? '👨‍👩‍👧‍👦' : '☀️'),
-      startDate: sDate,
-      endDate: eDate,
-      startTime: courseData.startTime || '15:00',
-      endTime: courseData.endTime || '10:00',
-      isFamilyCourse: isFam,
-      expectedStudents: Number(courseData.expectedStudents || 35),
-      leaders: Array.isArray(courseData.leaders)
-        ? courseData.leaders
-        : this.currentUser && !this.isCalendarOnlyUser()
-          ? [this.currentUser.id]
-          : [],
-      overviewHtml: courseData.overviewHtml || '',
-      scheduleNotes: '',
-      internalNotes: '',
-      docOverrides: {},
-      inheritSharedWeekFrame: true,
-      excludedSharedWeekIds: [],
-      links: [],
-      schedule: [],
-      subTracks: isFam
-        ? [
-            {
-              id: `trk-vok-${Date.now()}`,
-              name: 'Voksne',
-              icon: '🧑',
-              color: '#0284c7',
-              leaders: [],
-              schedule: [],
-              excludedCommonIds: []
-            },
-            {
-              id: `trk-brn-${Date.now() + 1}`,
-              name: 'Børn (6–15 år)',
-              icon: '🧒',
-              color: '#059669',
-              leaders: [],
-              schedule: [],
-              excludedCommonIds: []
-            }
-          ]
-        : [],
-      proposals: [],
-      approvedBy: '',
-      approvedDate: '',
-      shares: {},
-      updatedAt: nowIso
-    };
-
-    yrDoc.courses.push(created);
-    yrDoc.courses.sort((a, b) => (a.startDate || '').localeCompare(b.startDate || ''));
-    this._persistShortCourseYear(yearId, created.id);
-    this._markSaved();
-    this._notify('local');
-    return created;
-  }
-
-  async updateShortCourse(courseId, updates, silent = false, yearId = this.currentShortYearId) {
-    const yrDocForSanitize = this.getShortCourseYear(yearId);
-    if (updates && Array.isArray(updates.leaders)) {
-      updates = { ...updates, leaders: this._sanitizeShortCourseTeachers(updates.leaders, yrDocForSanitize) };
-    }
-    const yrDoc = this.getShortCourseYear(yearId);
-    const idx = (yrDoc?.courses || []).findIndex((c) => c.id === courseId);
-    if (!yrDoc || idx === -1) return null;
-    const prev = yrDoc.courses[idx];
-    const nowIso = new Date().toISOString();
-    const cleanUpdates = { ...updates };
-    const holderCopy = { ...prev };
-
-    const nextFt = { ...(prev.fieldTimestamps || {}) };
-    for (const fk of ['overviewHtml', 'scheduleNotes', 'internalNotes', 'links', 'shares']) {
-      if (fk in cleanUpdates) nextFt[fk] = nowIso;
-    }
-    if (
-      'title' in cleanUpdates ||
-      'department' in cleanUpdates ||
-      'startDate' in cleanUpdates ||
-      'endDate' in cleanUpdates ||
-      'leaders' in cleanUpdates ||
-      'approvedBy' in cleanUpdates ||
-      'approvedDate' in cleanUpdates ||
-      'isFamilyCourse' in cleanUpdates ||
-      'activeSharedFrameIds' in cleanUpdates ||
-      'inheritSharedWeekFrame' in cleanUpdates ||
-      'excludedSharedWeekIds' in cleanUpdates
-    ) {
-      nextFt.meta = nowIso;
-    }
-
-    let nextDocOvTs = prev.docOverridesTimestamps ? { ...prev.docOverridesTimestamps } : undefined;
-    if (cleanUpdates.docOverrides && typeof cleanUpdates.docOverrides === 'object') {
-      nextDocOvTs = { ...(prev.docOverridesTimestamps || {}) };
-      const prevOv = prev.docOverrides || {};
-      const allOvKeys = new Set([...Object.keys(prevOv), ...Object.keys(cleanUpdates.docOverrides)]);
-      for (const ok of allOvKeys) {
-        if (prevOv[ok] !== cleanUpdates.docOverrides[ok]) {
-          nextDocOvTs[ok] = nowIso;
-        }
-      }
-    }
-
-    if (cleanUpdates.schedule !== undefined) {
-      nextFt.schedule = nowIso;
-      const stripped = stripInheritedBlocksForTrackSave(cleanUpdates.schedule);
-      cleanUpdates.schedule = stampScheduleBlocksAndRecordRemovals(
-        holderCopy,
-        prev.schedule,
-        stripped,
-        nowIso
-      );
-    }
-    if (cleanUpdates.department && !yrDoc.departments.includes(cleanUpdates.department)) {
-      yrDoc.departments.push(cleanUpdates.department);
-    }
-    const updated = {
-      ...prev,
-      ...(holderCopy.deletedIds ? { deletedIds: holderCopy.deletedIds } : {}),
-      ...cleanUpdates,
-      fieldTimestamps: nextFt,
-      ...(nextDocOvTs ? { docOverridesTimestamps: nextDocOvTs } : {}),
-      updatedAt: nowIso
-    };
-    yrDoc.courses[idx] = updated;
-    yrDoc.courses.sort((a, b) => (a.startDate || '').localeCompare(b.startDate || ''));
-    if (updated.annualCourseId && (this.isAdmin() || this.mode !== 'firebase')) {
-      const ap = this.getAnnualPlansMap()?.[yearId];
-      const apIdx = (ap?.courses || []).findIndex((ac) => ac.id === updated.annualCourseId);
-      if (ap && apIdx !== -1) {
-        const curAc = ap.courses[apIdx];
-        if (
-          curAc.title !== updated.title ||
-          curAc.startDate !== updated.startDate ||
-          curAc.endDate !== updated.endDate ||
-          Number(curAc.expectedStudents || 0) !== Number(updated.expectedStudents || 0)
-        ) {
-          ap.courses[apIdx] = {
-            ...curAc,
-            title: updated.title,
-            startDate: updated.startDate,
-            endDate: updated.endDate,
-            expectedStudents: Number(updated.expectedStudents || curAc.expectedStudents || 0),
-            updatedAt: nowIso
-          };
-          ap.updatedAt = nowIso;
-          this._persistLocal({ kind: 'annual_plans', entityId: yearId });
-        }
-      }
-    }
-    this._persistShortCourseYear(yearId, courseId);
-    this._syncPublicSharesForShortCourseObj(yrDoc, updated);
-    this._syncPublicTeacherSharesForShortYear(yrDoc);
-    this._markSaved();
-    if (!silent) this._notify('local');
-    return updated;
-  }
-
-  async deleteShortCourse(courseId, yearId = this.currentShortYearId, { skipAnnualSync = false } = {}) {
-    const yrDoc = this.getShortCourseYear(yearId);
-    const target = (yrDoc?.courses || []).find((c) => c.id === courseId);
-    if (!yrDoc || !target) return null;
-
-    const sem = this.getSemester();
-    const trash = sem
-      ? recordTrashItem(sem, {
-          kind: 'short_course',
-          title: target.title,
-          subtitle: `${target.department || yearId} (${target.startDate || ''})`,
-          payload: { yearId, course: target },
-          userMeta: this._getUserMeta()
-        })
-      : null;
-
-    const shares = normalizeShortCourseSharesMap(target.shares);
-    for (const pKey of /** @type {const} */ (['schedule', 'lessons', 'ministry'])) {
-      if (shares[pKey]?.shareId) {
-        this._publishOrUnpublishPublicShareDoc(shares[pKey].shareId, false, null);
-      }
-    }
-
-    stampTombstone(yrDoc, courseId);
-    yrDoc.courses = (yrDoc.courses || []).filter((c) => c.id !== courseId);
-    if (!skipAnnualSync && target.annualCourseId && (this.isAdmin() || this.mode !== 'firebase')) {
-      const ap = this.getAnnualPlansMap()?.[yearId];
-      if (ap && Array.isArray(ap.courses) && ap.courses.some((ac) => ac.id === target.annualCourseId)) {
-        const nowIso = new Date().toISOString();
-        stampTombstone(ap, target.annualCourseId, nowIso);
-        ap.courses = ap.courses.filter((ac) => ac.id !== target.annualCourseId);
-        ap.updatedAt = nowIso;
-        this._persistLocal({ kind: 'annual_plans', entityId: yearId });
-      }
-    }
-    this._syncPublicTeacherSharesForShortYear(yrDoc);
-    this._persistShortCourseYear(yearId, null, courseId);
-    if (trash) this._persistLocal({ kind: 'semester_meta' });
-    this._markSaved();
-    this._notify('local');
-    return trash;
-  }
-
-  /**
-   * @param {string} courseId
-   * @param {{ name?: string, icon?: string, color?: string, leaders?: string[] }} [opts]
-   */
-  async addShortCourseSubTrack(courseId, { name = '', icon = '🎯', color = '#0284c7', leaders = [] } = {}) {
-    leaders = Array.isArray(leaders)
-      ? this._sanitizeShortCourseTeachers(leaders, this.getShortCourseYear())
-      : [];
-    const yrDoc = this.getShortCourseYear();
-    const sc = (yrDoc?.courses || []).find((c) => c.id === courseId);
-    if (!yrDoc || !sc) return null;
-    const curTracks = normalizeSpecialWeekSubTracks(sc.subTracks);
-    const nowIso = new Date().toISOString();
-    const created = {
-      id: `sctrk-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
-      name: String(name || `Spor ${curTracks.length + 1}`).trim() || `Spor ${curTracks.length + 1}`,
-      icon: String(icon || '🎯').trim() || '🎯',
-      color: String(color || '#0284c7'),
-      leaders: Array.isArray(leaders) ? [...leaders] : [],
-      schedule: [],
-      excludedCommonIds: [],
-      updatedAt: nowIso
-    };
-    await this.updateShortCourse(courseId, { subTracks: [...curTracks, created] }, false);
-    return created;
-  }
-
-  async updateShortCourseSubTrack(courseId, trackId, updates, silent = false) {
-    if (updates && Array.isArray(updates.leaders)) {
-      updates = {
-        ...updates,
-        leaders: this._sanitizeShortCourseTeachers(updates.leaders, this.getShortCourseYear())
-      };
-    }
-    const yrDoc = this.getShortCourseYear();
-    const sc = (yrDoc?.courses || []).find((c) => c.id === courseId);
-    if (!yrDoc || !sc) return;
-    const curTracks = normalizeSpecialWeekSubTracks(sc.subTracks);
-    const idx = curTracks.findIndex((t) => t.id === trackId);
-    if (idx === -1) return;
-    const cleanUpdates = { ...updates };
-    const nowIso = new Date().toISOString();
-    if (cleanUpdates.schedule !== undefined) {
-      const stripped = stripInheritedBlocksForTrackSave(cleanUpdates.schedule);
-      cleanUpdates.schedule = stampScheduleBlocksAndRecordRemovals(
-        sc,
-        curTracks[idx].schedule,
-        stripped,
-        nowIso
-      );
-    }
-    curTracks[idx] = { ...curTracks[idx], ...cleanUpdates, updatedAt: nowIso };
-    await this.updateShortCourse(courseId, { subTracks: curTracks }, silent);
-  }
-
-  async deleteShortCourseSubTrack(courseId, trackId) {
-    const yrDoc = this.getShortCourseYear();
-    const sc = (yrDoc?.courses || []).find((c) => c.id === courseId);
-    if (!yrDoc || !sc) return null;
-    const curTracks = normalizeSpecialWeekSubTracks(sc.subTracks);
-    stampTombstone(yrDoc, trackId);
-    await this.updateShortCourse(courseId, { subTracks: curTracks.filter((t) => t.id !== trackId) }, false);
-    return null;
-  }
-
-  async excludeCommonBlockOnShortCourseTrack(courseId, trackId, commonBlockId) {
-    const yrDoc = this.getShortCourseYear();
-    const sc = (yrDoc?.courses || []).find((c) => c.id === courseId);
-    if (!yrDoc || !sc || !commonBlockId) return;
-    const curTracks = normalizeSpecialWeekSubTracks(sc.subTracks);
-    const tr = curTracks.find((t) => t.id === trackId);
-    if (!tr) return;
-    const nextEx = [...new Set([...tr.excludedCommonIds, String(commonBlockId)])];
-    await this.updateShortCourseSubTrack(courseId, trackId, { excludedCommonIds: nextEx }, false);
-  }
-
-  async restoreCommonBlockOnShortCourseTrack(courseId, trackId, commonBlockId) {
-    const yrDoc = this.getShortCourseYear();
-    const sc = (yrDoc?.courses || []).find((c) => c.id === courseId);
-    if (!yrDoc || !sc || !commonBlockId) return;
-    const curTracks = normalizeSpecialWeekSubTracks(sc.subTracks);
-    const tr = curTracks.find((t) => t.id === trackId);
-    if (!tr) return;
-    const nextEx = tr.excludedCommonIds.filter((id) => id !== String(commonBlockId));
-    await this.updateShortCourseSubTrack(courseId, trackId, { excludedCommonIds: nextEx }, false);
-  }
-
-  async customizeCommonBlockOnShortCourseTrack(courseId, trackId, commonBlockId, mergedCommonPool = []) {
-    const yrDoc = this.getShortCourseYear();
-    const sc = (yrDoc?.courses || []).find((c) => c.id === courseId);
-    if (!yrDoc || !sc || !commonBlockId) return null;
-    const commonBlk =
-      (mergedCommonPool || []).find(
-        (b) =>
-          String(b._commonBlockId || b.id) === String(commonBlockId) || String(b.id) === String(commonBlockId)
-      ) || (sc.schedule || []).find((b) => String(b.id) === String(commonBlockId));
-    const curTracks = normalizeSpecialWeekSubTracks(sc.subTracks);
-    const tr = curTracks.find((t) => t.id === trackId);
-    if (!commonBlk || !tr) return null;
-
-    const cleanSrc =
-      stripInheritedBlocksForTrackSave([
-        { ...commonBlk, _isInheritedCommon: false, _isFromSharedWeekFrame: false, id: 'tmp' }
-      ])[0] || commonBlk;
-    const clonedBlk = {
-      ...JSON.parse(JSON.stringify(cleanSrc)),
-      id: `sctrkblk-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`
-    };
-    const nextEx = [...new Set([...tr.excludedCommonIds, String(commonBlockId)])];
-    await this.updateShortCourseSubTrack(
-      courseId,
-      trackId,
-      {
-        excludedCommonIds: nextEx,
-        schedule: [...tr.schedule, clonedBlk]
-      },
-      false
-    );
-    return clonedBlk.id;
-  }
-
-  async excludeSharedWeekBlockOnShortCourse(courseId, sharedBlockId) {
-    const yrDoc = this.getShortCourseYear();
-    const sc = (yrDoc?.courses || []).find((c) => c.id === courseId);
-    if (!sc || !sharedBlockId) return;
-    const nextEx = [...new Set([...(sc.excludedSharedWeekIds || []), String(sharedBlockId)])];
-    await this.updateShortCourse(courseId, { excludedSharedWeekIds: nextEx }, false);
-  }
-
-  async restoreSharedWeekBlockOnShortCourse(courseId, sharedBlockId) {
-    const yrDoc = this.getShortCourseYear();
-    const sc = (yrDoc?.courses || []).find((c) => c.id === courseId);
-    if (!sc || !sharedBlockId) return;
-    const nextEx = (sc.excludedSharedWeekIds || []).filter((id) => id !== String(sharedBlockId));
-    await this.updateShortCourse(courseId, { excludedSharedWeekIds: nextEx }, false);
-  }
-
-  async saveShortCourseShareProfile(
-    courseId,
-    profileKey,
-    configPatch = {},
-    { regenerateToken = false } = {}
-  ) {
-    const yrDoc = this.getShortCourseYear();
-    const sc = (yrDoc?.courses || []).find((c) => c.id === courseId);
-    if (!yrDoc || !sc || !['schedule', 'lessons', 'ministry'].includes(profileKey)) return null;
-
-    const prevMap = normalizeShortCourseSharesMap(sc.shares);
-    const prevProfile = prevMap[profileKey];
-    const oldShareId = prevProfile.shareId;
-    const nextShareId = regenerateToken || !oldShareId ? generateRandomShareId() : oldShareId;
-
-    const nextMap = normalizeShortCourseSharesMap({
-      ...prevMap,
-      [profileKey]: {
-        ...prevProfile,
-        ...configPatch,
-        shareId: nextShareId,
-        updatedAt: new Date().toISOString()
-      }
-    });
-
-    if (regenerateToken && oldShareId && oldShareId !== nextShareId) {
-      await this._publishOrUnpublishPublicShareDoc(oldShareId, false, null);
-    }
-
-    await this.updateShortCourse(courseId, { shares: nextMap }, false);
-    return nextMap[profileKey];
-  }
-
-  /**
-   * Importerer både `[Fælles]` og `[Spor: ...]` atomart på en Rejseuge / Temauge / Særlig dag.
-   * Ved `importMode === 'replace'` gemmes eksisterende skema i Papirkurven til 1-klik fortrydelse.
-   */
-  async importMultiTrackToSpecialWeek(swId, { commonBlocks = [], tracks = [], importMode = 'replace' } = {}) {
-    const sem = this.getSemester();
-    const sw = (sem?.specialWeeks || []).find((s) => s.id === swId);
-    if (!sem || !sw) return null;
-
-    const prevSnapshot = {
-      schedule: structuredCloneSafe(sw.schedule || []),
-      subTracks: structuredCloneSafe(sw.subTracks || [])
-    };
-    const trash =
-      importMode === 'replace' && (prevSnapshot.schedule.length > 0 || prevSnapshot.subTracks.length > 0)
-        ? this.recordCustomSemesterTrash('schedule_blocks', `Før tekst-import på ${sw.title}`, sw.title, {
-            scopeKind: 'special',
-            swId: sw.id,
-            previousSchedule: prevSnapshot.schedule
-          })
-        : null;
-
-    const nowIso = new Date().toISOString();
-    const curTracks = normalizeSpecialWeekSubTracks(sw.subTracks);
-    const nextTracks = [...curTracks];
-
-    for (const impTr of tracks) {
-      const matchIdx = nextTracks.findIndex(
-        (t) => t.name.trim().toLowerCase() === impTr.name.trim().toLowerCase()
-      );
-      if (matchIdx !== -1) {
-        const existing = nextTracks[matchIdx];
-        nextTracks[matchIdx] = {
-          ...existing,
-          icon: impTr.icon || existing.icon,
-          schedule:
-            importMode === 'merge' ? [...(existing.schedule || []), ...impTr.schedule] : [...impTr.schedule],
-          updatedAt: nowIso
-        };
-      } else {
-        nextTracks.push({
-          id: `swtrk-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
-          name: impTr.name,
-          icon: impTr.icon || '🎯',
-          color: impTr.color || '#0284c7',
-          leaders: this.currentUser && !this.isCalendarOnlyUser() ? [this.currentUser.id] : [],
-          schedule: [...impTr.schedule],
-          excludedCommonIds: [],
-          updatedAt: nowIso
-        });
-      }
-    }
-
-    const nextCommon =
-      importMode === 'merge'
-        ? [...(sw.schedule || []), ...commonBlocks]
-        : commonBlocks.length > 0 || importMode === 'replace'
-          ? [...commonBlocks]
-          : [...(sw.schedule || [])];
-
-    await this.updateSpecialWeek(swId, {
-      schedule: nextCommon,
-      subTracks: nextTracks
-    });
-
-    return { trash, prevSnapshot };
-  }
-
-  /**
-   * Importerer både `[Fælles]` og `[Spor: ...]` atomart på et Kort Højskolekursus (fx Familiehøjskole Voksne/Børn).
-   */
-  async importMultiTrackToShortCourse(
-    courseId,
-    { commonBlocks = [], tracks = [], importMode = 'replace' } = {}
-  ) {
-    const yrDoc = this.getShortCourseYear();
-    const sc = (yrDoc?.courses || []).find((c) => c.id === courseId);
-    if (!yrDoc || !sc) return null;
-
-    const prevSnapshot = {
-      schedule: structuredCloneSafe(sc.schedule || []),
-      subTracks: structuredCloneSafe(sc.subTracks || [])
-    };
-    const trash =
-      importMode === 'replace' && (prevSnapshot.schedule.length > 0 || prevSnapshot.subTracks.length > 0)
-        ? this.recordCustomSemesterTrash('schedule_blocks', `Før tekst-import på ${sc.title}`, sc.title, {
-            scopeKind: 'short_course',
-            courseId: sc.id,
-            previousSchedule: prevSnapshot.schedule
-          })
-        : null;
-
-    const nowIso = new Date().toISOString();
-    const curTracks = normalizeSpecialWeekSubTracks(sc.subTracks);
-    const nextTracks = [...curTracks];
-
-    for (const impTr of tracks) {
-      const matchIdx = nextTracks.findIndex(
-        (t) => t.name.trim().toLowerCase() === impTr.name.trim().toLowerCase()
-      );
-      if (matchIdx !== -1) {
-        const existing = nextTracks[matchIdx];
-        nextTracks[matchIdx] = {
-          ...existing,
-          icon: impTr.icon || existing.icon,
-          schedule:
-            importMode === 'merge' ? [...(existing.schedule || []), ...impTr.schedule] : [...impTr.schedule],
-          updatedAt: nowIso
-        };
-      } else {
-        nextTracks.push({
-          id: `sctrk-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
-          name: impTr.name,
-          icon: impTr.icon || '🎯',
-          color: impTr.color || '#0284c7',
-          leaders: this.currentUser && !this.isCalendarOnlyUser() ? [this.currentUser.id] : [],
-          schedule: [...impTr.schedule],
-          excludedCommonIds: [],
-          updatedAt: nowIso
-        });
-      }
-    }
-
-    const nextCommon =
-      importMode === 'merge'
-        ? [...(sc.schedule || []), ...commonBlocks]
-        : commonBlocks.length > 0 || importMode === 'replace'
-          ? [...commonBlocks]
-          : [...(sc.schedule || [])];
-
-    await this.updateShortCourse(courseId, {
-      schedule: nextCommon,
-      subTracks: nextTracks
-    });
-
-    return { trash, prevSnapshot };
+  getMasterCalendar(...args) {
+    return calendarAnnualStoreSlice.getMasterCalendar.call(this, ...args);
+  }
+
+  _computeMasterViggoSig(...args) {
+    return calendarAnnualStoreSlice._computeMasterViggoSig.call(this, ...args);
+  }
+
+  async upsertMasterCalendarCell(...args) {
+    return calendarAnnualStoreSlice.upsertMasterCalendarCell.call(this, ...args);
+  }
+
+  async updateMasterCalendarVihDetail(...args) {
+    return calendarAnnualStoreSlice.updateMasterCalendarVihDetail.call(this, ...args);
+  }
+
+  async updateMasterCalendarOtherTrackSpan(...args) {
+    return calendarAnnualStoreSlice.updateMasterCalendarOtherTrackSpan.call(this, ...args);
+  }
+
+  async batchConfirmPlannedInRange(...args) {
+    return calendarAnnualStoreSlice.batchConfirmPlannedInRange.call(this, ...args);
+  }
+
+  async toggleMasterCalendarViggo(...args) {
+    return calendarAnnualStoreSlice.toggleMasterCalendarViggo.call(this, ...args);
+  }
+
+  async batchMasterCalendarViggo(...args) {
+    return calendarAnnualStoreSlice.batchMasterCalendarViggo.call(this, ...args);
+  }
+
+  async addMasterCalendarProposal(...args) {
+    return calendarAnnualStoreSlice.addMasterCalendarProposal.call(this, ...args);
+  }
+
+  async deleteMasterCalendarProposal(...args) {
+    return calendarAnnualStoreSlice.deleteMasterCalendarProposal.call(this, ...args);
+  }
+
+  async placeMasterCalendarProposalOnDates(...args) {
+    return calendarAnnualStoreSlice.placeMasterCalendarProposalOnDates.call(this, ...args);
+  }
+
+  async pushCalendarItemToWeekScheduleBlock(...args) {
+    return calendarAnnualStoreSlice.pushCalendarItemToWeekScheduleBlock.call(this, ...args);
+  }
+
+  async pushCalendarRangeToSpecialWeek(...args) {
+    return calendarAnnualStoreSlice.pushCalendarRangeToSpecialWeek.call(this, ...args);
+  }
+
+  async pushCalendarDayToWeekMode(...args) {
+    return calendarAnnualStoreSlice.pushCalendarDayToWeekMode.call(this, ...args);
+  }
+
+  async pushCalendarItemToChecklist(...args) {
+    return calendarAnnualStoreSlice.pushCalendarItemToChecklist.call(this, ...args);
+  }
+
+  async importMasterCalendarCsv(...args) {
+    return calendarAnnualStoreSlice.importMasterCalendarCsv.call(this, ...args);
+  }
+
+  getAnnualPlansMap(...args) {
+    return calendarAnnualStoreSlice.getAnnualPlansMap.call(this, ...args);
+  }
+
+  getAnnualPlanYearsSorted(...args) {
+    return calendarAnnualStoreSlice.getAnnualPlanYearsSorted.call(this, ...args);
+  }
+
+  async createAnnualPlanYear(...args) {
+    return calendarAnnualStoreSlice.createAnnualPlanYear.call(this, ...args);
+  }
+
+  async updateAnnualPlanMeta(...args) {
+    return calendarAnnualStoreSlice.updateAnnualPlanMeta.call(this, ...args);
+  }
+
+  _getAnnualCoursesContainer(...args) {
+    return calendarAnnualStoreSlice._getAnnualCoursesContainer.call(this, ...args);
+  }
+
+  async addAnnualPlanCourse(...args) {
+    return calendarAnnualStoreSlice.addAnnualPlanCourse.call(this, ...args);
+  }
+
+  async updateAnnualPlanCourse(...args) {
+    return calendarAnnualStoreSlice.updateAnnualPlanCourse.call(this, ...args);
+  }
+
+  async deleteAnnualPlanCourse(...args) {
+    return calendarAnnualStoreSlice.deleteAnnualPlanCourse.call(this, ...args);
+  }
+
+  async createAnnualPlanProposal(...args) {
+    return calendarAnnualStoreSlice.createAnnualPlanProposal.call(this, ...args);
+  }
+
+  async updateAnnualPlanProposalMeta(...args) {
+    return calendarAnnualStoreSlice.updateAnnualPlanProposalMeta.call(this, ...args);
+  }
+
+  async deleteAnnualPlanProposal(...args) {
+    return calendarAnnualStoreSlice.deleteAnnualPlanProposal.call(this, ...args);
+  }
+
+  async activateAnnualPlanProposal(...args) {
+    return calendarAnnualStoreSlice.activateAnnualPlanProposal.call(this, ...args);
+  }
+
+  async syncAnnualPlanToMasterCalendar(...args) {
+    return calendarAnnualStoreSlice.syncAnnualPlanToMasterCalendar.call(this, ...args);
+  }
+
+  async syncOrCreateSemesterFromAnnualCourse(...args) {
+    return calendarAnnualStoreSlice.syncOrCreateSemesterFromAnnualCourse.call(this, ...args);
+  }
+
+  recordCustomSemesterTrash(...args) {
+    return trashAndSharesStoreSlice.recordCustomSemesterTrash.call(this, ...args);
+  }
+
+  getAllTrashItems(...args) {
+    return trashAndSharesStoreSlice.getAllTrashItems.call(this, ...args);
+  }
+
+  async restoreTrashItem(...args) {
+    return trashAndSharesStoreSlice.restoreTrashItem.call(this, ...args);
+  }
+
+  async listDeletedSemesterBackups(...args) {
+    return trashAndSharesStoreSlice.listDeletedSemesterBackups.call(this, ...args);
+  }
+
+  async restoreDeletedSemesterBackup(...args) {
+    return trashAndSharesStoreSlice.restoreDeletedSemesterBackup.call(this, ...args);
+  }
+
+  async _publishOrUnpublishPublicShareDoc(...args) {
+    return trashAndSharesStoreSlice._publishOrUnpublishPublicShareDoc.call(this, ...args);
+  }
+
+  _syncPublicShareForSpecialWeekObj(...args) {
+    return trashAndSharesStoreSlice._syncPublicShareForSpecialWeekObj.call(this, ...args);
+  }
+
+  _syncPublicShareForOfferingObj(...args) {
+    return trashAndSharesStoreSlice._syncPublicShareForOfferingObj.call(this, ...args);
+  }
+
+  async saveSpecialWeekStudentShareConfig(...args) {
+    return trashAndSharesStoreSlice.saveSpecialWeekStudentShareConfig.call(this, ...args);
+  }
+
+  async saveSpecialWeekStaffShareConfig(...args) {
+    return trashAndSharesStoreSlice.saveSpecialWeekStaffShareConfig.call(this, ...args);
+  }
+
+  async saveCourseStudentShareConfig(...args) {
+    return trashAndSharesStoreSlice.saveCourseStudentShareConfig.call(this, ...args);
+  }
+
+  async subscribeToPublicShareDoc(...args) {
+    return trashAndSharesStoreSlice.subscribeToPublicShareDoc.call(this, ...args);
+  }
+
+  _firestoreSafeShortYearKey(...args) {
+    return shortCoursesStoreSlice._firestoreSafeShortYearKey.call(this, ...args);
+  }
+
+  getShortCourseYearsMap(...args) {
+    return shortCoursesStoreSlice.getShortCourseYearsMap.call(this, ...args);
+  }
+
+  getShortCourseYearIdsSorted(...args) {
+    return shortCoursesStoreSlice.getShortCourseYearIdsSorted.call(this, ...args);
+  }
+
+  getShortCourseYear(...args) {
+    return shortCoursesStoreSlice.getShortCourseYear.call(this, ...args);
+  }
+
+  _autoSyncShortYearWithAnnualPlan(...args) {
+    return shortCoursesStoreSlice._autoSyncShortYearWithAnnualPlan.call(this, ...args);
+  }
+
+  async ensureShortCourseYearLoaded(...args) {
+    return shortCoursesStoreSlice.ensureShortCourseYearLoaded.call(this, ...args);
+  }
+
+  async setCurrentShortYear(...args) {
+    return shortCoursesStoreSlice.setCurrentShortYear.call(this, ...args);
+  }
+
+  _persistShortCourseYear(...args) {
+    return shortCoursesStoreSlice._persistShortCourseYear.call(this, ...args);
+  }
+
+  async _loadShortCourseYearFromFirestore(...args) {
+    return shortCoursesStoreSlice._loadShortCourseYearFromFirestore.call(this, ...args);
+  }
+
+  _attachShortCourseYearFirestoreListeners(...args) {
+    return shortCoursesStoreSlice._attachShortCourseYearFirestoreListeners.call(this, ...args);
+  }
+
+  async _syncShortCourseYearToFirestore(...args) {
+    return shortCoursesStoreSlice._syncShortCourseYearToFirestore.call(this, ...args);
+  }
+
+  _syncPublicTeacherSharesForShortYear(...args) {
+    return shortCoursesStoreSlice._syncPublicTeacherSharesForShortYear.call(this, ...args);
+  }
+
+  async addShortCourseExternalTeacher(...args) {
+    return shortCoursesStoreSlice.addShortCourseExternalTeacher.call(this, ...args);
+  }
+
+  async updateShortCourseExternalTeacher(...args) {
+    return shortCoursesStoreSlice.updateShortCourseExternalTeacher.call(this, ...args);
+  }
+
+  async deleteShortCourseExternalTeacher(...args) {
+    return shortCoursesStoreSlice.deleteShortCourseExternalTeacher.call(this, ...args);
+  }
+
+  async saveShortCourseTeacherWeekShare(...args) {
+    return shortCoursesStoreSlice.saveShortCourseTeacherWeekShare.call(this, ...args);
+  }
+
+  _syncPublicSharesForShortCourseObj(...args) {
+    return shortCoursesStoreSlice._syncPublicSharesForShortCourseObj.call(this, ...args);
+  }
+
+  async syncShortCoursesWithAnnualPlan(...args) {
+    return shortCoursesStoreSlice.syncShortCoursesWithAnnualPlan.call(this, ...args);
+  }
+
+  async saveShortCourseYearFrameworkDocs(...args) {
+    return shortCoursesStoreSlice.saveShortCourseYearFrameworkDocs.call(this, ...args);
+  }
+
+  async addShortCourseDepartment(...args) {
+    return shortCoursesStoreSlice.addShortCourseDepartment.call(this, ...args);
+  }
+
+  async renameShortCourseDepartment(...args) {
+    return shortCoursesStoreSlice.renameShortCourseDepartment.call(this, ...args);
+  }
+
+  async deleteShortCourseDepartment(...args) {
+    return shortCoursesStoreSlice.deleteShortCourseDepartment.call(this, ...args);
+  }
+
+  async addShortCoursePlannedWeek(...args) {
+    return shortCoursesStoreSlice.addShortCoursePlannedWeek.call(this, ...args);
+  }
+
+  async deleteShortCoursePlannedWeek(...args) {
+    return shortCoursesStoreSlice.deleteShortCoursePlannedWeek.call(this, ...args);
+  }
+
+  async saveShortCourseWeekNamedFrame(...args) {
+    return shortCoursesStoreSlice.saveShortCourseWeekNamedFrame.call(this, ...args);
+  }
+
+  async deleteShortCourseWeekNamedFrame(...args) {
+    return shortCoursesStoreSlice.deleteShortCourseWeekNamedFrame.call(this, ...args);
+  }
+
+  async toggleShortCourseSharedFrame(...args) {
+    return shortCoursesStoreSlice.toggleShortCourseSharedFrame.call(this, ...args);
+  }
+
+  async saveShortCourseSharedWeekFrame(...args) {
+    return shortCoursesStoreSlice.saveShortCourseSharedWeekFrame.call(this, ...args);
+  }
+
+  async addShortCourse(...args) {
+    return shortCoursesStoreSlice.addShortCourse.call(this, ...args);
+  }
+
+  async updateShortCourse(...args) {
+    return shortCoursesStoreSlice.updateShortCourse.call(this, ...args);
+  }
+
+  async deleteShortCourse(...args) {
+    return shortCoursesStoreSlice.deleteShortCourse.call(this, ...args);
+  }
+
+  async addShortCourseSubTrack(...args) {
+    return shortCoursesStoreSlice.addShortCourseSubTrack.call(this, ...args);
+  }
+
+  async updateShortCourseSubTrack(...args) {
+    return shortCoursesStoreSlice.updateShortCourseSubTrack.call(this, ...args);
+  }
+
+  async deleteShortCourseSubTrack(...args) {
+    return shortCoursesStoreSlice.deleteShortCourseSubTrack.call(this, ...args);
+  }
+
+  async excludeCommonBlockOnShortCourseTrack(...args) {
+    return shortCoursesStoreSlice.excludeCommonBlockOnShortCourseTrack.call(this, ...args);
+  }
+
+  async restoreCommonBlockOnShortCourseTrack(...args) {
+    return shortCoursesStoreSlice.restoreCommonBlockOnShortCourseTrack.call(this, ...args);
+  }
+
+  async customizeCommonBlockOnShortCourseTrack(...args) {
+    return shortCoursesStoreSlice.customizeCommonBlockOnShortCourseTrack.call(this, ...args);
+  }
+
+  async excludeSharedWeekBlockOnShortCourse(...args) {
+    return shortCoursesStoreSlice.excludeSharedWeekBlockOnShortCourse.call(this, ...args);
+  }
+
+  async restoreSharedWeekBlockOnShortCourse(...args) {
+    return shortCoursesStoreSlice.restoreSharedWeekBlockOnShortCourse.call(this, ...args);
+  }
+
+  async saveShortCourseShareProfile(...args) {
+    return shortCoursesStoreSlice.saveShortCourseShareProfile.call(this, ...args);
+  }
+
+  async importMultiTrackToSpecialWeek(...args) {
+    return shortCoursesStoreSlice.importMultiTrackToSpecialWeek.call(this, ...args);
+  }
+
+  async importMultiTrackToShortCourse(...args) {
+    return shortCoursesStoreSlice.importMultiTrackToShortCourse.call(this, ...args);
   }
 
   async resetDemoData() {

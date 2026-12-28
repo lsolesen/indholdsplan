@@ -1,3 +1,4 @@
+import { preserveViewportDuring } from './viewport-anchor.js';
 /**
  * Rolig 1-linjes fanebjælke til `🌐 Fællesskema` + Spor med nedarvning på Rejseuger & Temauger (src/ui/).
  * - Lynhurtig opløsning uden tunge `JSON.parse(JSON.stringify(...))`-kloninger på hvert klik.
@@ -339,7 +340,24 @@ export function bindSpecialWeekSubTracksEvents(
       flushAllPendingSaves();
       const targetKey = /** @type {HTMLElement} */ (tabBtn).dataset.swSubtrack || '__common__';
       selectedSubTrackBySwId.set(sw.id, targetKey);
-      if (onRerender) onRerender();
+      if (onRerender) {
+        preserveViewportDuring(
+          hostEl,
+          () => {
+            onRerender();
+          },
+          {
+            resolveFocusEl: () => {
+              const candidates = hostEl.querySelectorAll(`[data-sw-subtrack]`);
+              for (const el of candidates) {
+                const b = /** @type {HTMLElement} */ (el);
+                if (b.dataset.swSubtrack === targetKey) return b;
+              }
+              return null;
+            }
+          }
+        );
+      }
     });
   });
 
@@ -349,7 +367,11 @@ export function bindSpecialWeekSubTracksEvents(
   bar.querySelector('.btn-toggle-swtrk-settings')?.addEventListener('click', () => {
     if (openTrackSettingsIds.has(activeTr.id)) openTrackSettingsIds.delete(activeTr.id);
     else openTrackSettingsIds.add(activeTr.id);
-    if (onRerender) onRerender();
+    if (onRerender) {
+      preserveViewportDuring(hostEl, () => {
+        onRerender();
+      });
+    }
   });
 
   const iconInp = /** @type {HTMLInputElement | null} */ (bar.querySelector('.swtrk-icon-inp'));

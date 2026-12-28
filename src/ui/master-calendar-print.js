@@ -1,3 +1,4 @@
+import { getCalendarTrackItems } from '../domain/calendar-day-items.js';
 /**
  * 1-sides A4-liggende udskrift af Semester- & Halvårskalenderen (`src/ui/master-calendar-print.js`).
  *
@@ -76,42 +77,41 @@ function buildMatrixPrintDataset(cal, holMap, semestersMap, uiState, startDate, 
       const dow = new Date(Date.UTC(year, month - 1, d)).getUTCDay();
       const hol = holMap.get(iso) || '';
       const dObj = cal.days?.[iso] || {};
-      const rawItem = !dObj[track]?._cleared ? dObj[track] : null;
-      const hasRaw = Boolean(rawItem && String(rawItem.title || '').trim());
-      const planConn = track === 'vih' ? resolveIsoPlanConnection(bridgeIdx, iso, rawItem) : null;
-
-      const effItem = hasRaw
-        ? rawItem
-        : planConn?.hasPlanLink
-          ? {
-              title: `${planConn.badgeIcon} ${planConn.label}`.trim(),
-              category: planConn.categoryId || 'rejse_tema',
-              status: 'confirmed',
-              audience: 'all'
-            }
-          : null;
-
+      const rawItems = getCalendarTrackItems(dObj, track);
+      const planConn = track === 'vih' ? resolveIsoPlanConnection(bridgeIdx, iso, rawItems[0] || null) : null;
+      const candidates =
+        rawItems.length > 0
+          ? rawItems
+          : planConn?.hasPlanLink
+            ? [
+                {
+                  title: `${planConn.badgeIcon} ${planConn.label}`.trim(),
+                  category: planConn.categoryId || 'rejse_tema',
+                  status: 'confirmed',
+                  audience: 'all'
+                }
+              ]
+            : [];
+      const shownItems = candidates.filter((it) =>
+        matchesMatrixMultiFilter({
+          dObj,
+          hol,
+          track,
+          effectiveItem: it,
+          normStatus: normalizeCalendarStatus(it.status, it.title),
+          planConn,
+          filterState: uiState.filters,
+          searchQuery: uiState.searchQuery
+        })
+      );
+      const effItem = shownItems[0] || null;
       const normSt = effItem ? normalizeCalendarStatus(effItem.status, effItem.title) : 'confirmed';
-      const show = matchesMatrixMultiFilter({
-        dObj,
-        hol,
-        track,
-        effectiveItem: effItem,
-        normStatus: normSt,
-        planConn,
-        filterState: uiState.filters,
-        searchQuery: uiState.searchQuery
-      });
-
       const cat =
-        track === 'vih' && show && effItem
+        track === 'vih' && effItem
           ? CALENDAR_CATEGORIES[effItem.category] || CALENDAR_CATEGORIES.faellesskab
           : null;
-
-      const hasVies =
-        track !== 'vies' && Boolean(!dObj.vies?._cleared && String(dObj.vies?.title || '').trim());
-      const hasKursus =
-        track !== 'kursus' && Boolean(!dObj.kursus?._cleared && String(dObj.kursus?.title || '').trim());
+      const hasVies = track !== 'vies' && getCalendarTrackItems(dObj, 'vies').length > 0;
+      const hasKursus = track !== 'kursus' && getCalendarTrackItems(dObj, 'kursus').length > 0;
 
       days.push({
         d,
@@ -119,7 +119,7 @@ function buildMatrixPrintDataset(cal, holMap, semestersMap, uiState, startDate, 
         dow,
         wk: dow === 1 ? getIsoWeekNumber(iso) : 0,
         hol,
-        title: show && effItem ? effItem.title : '',
+        title: shownItems.map((it) => it.title).join(' · '),
         status: normSt,
         bg: cat ? cat.bg : '#eff6ff',
         fg: cat ? cat.fg : '#1e3a8a',
@@ -144,18 +144,18 @@ function buildTablePrintRows(cal, holMap, startDate, endDate, onlyActive) {
     const [yr, mo, dy] = iso.split('-').map(Number);
     const dow = new Date(Date.UTC(yr, mo - 1, dy)).getUTCDay();
     const dObj = cal.days?.[iso] || {};
-    const vihObj = !dObj.vih?._cleared && dObj.vih?.title ? dObj.vih : null;
-    const vihSt = vihObj ? normalizeCalendarStatus(vihObj.status, vihObj.title) : 'confirmed';
-    const vihPrefix = vihObj
-      ? vihSt === 'proposal'
-        ? '[Forslag] '
-        : vihSt === 'planned'
-          ? '[Planlagt] '
-          : ''
-      : '';
-    const vih = vihObj ? `${vihPrefix}${vihObj.title}` : '';
-    const vies = !dObj.vies?._cleared && dObj.vies?.title ? dObj.vies.title : '';
-    const kursus = !dObj.kursus?._cleared && dObj.kursus?.title ? dObj.kursus.title : '';
+    const vih = getCalendarTrackItems(dObj, 'vih')
+      .map((it) => {
+        const st = normalizeCalendarStatus(it.status, it.title);
+        return st === 'proposal' ? `[Forslag] ${it.title}` : it.title;
+      })
+      .join(' · ');
+    const vies = getCalendarTrackItems(dObj, 'vies')
+      .map((it) => it.title)
+      .join(' · ');
+    const kursus = getCalendarTrackItems(dObj, 'kursus')
+      .map((it) => it.title)
+      .join(' · ');
     const hol = holMap.get(iso) || '';
     const coord = dObj.coordNote || '';
     if (onlyActive && !vih && !vies && !kursus && !hol && !coord) continue;

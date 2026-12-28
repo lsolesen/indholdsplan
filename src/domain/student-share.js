@@ -82,6 +82,7 @@ export function buildStudentShareUrl(baseOriginAndPath, shareId) {
 
 function sanitizeSafeLinks(rawLinks) {
   if (!Array.isArray(rawLinks)) return [];
+  /** @type {any[]} */
   const out = [];
   for (const item of rawLinks) {
     if (!item || typeof item !== 'object') continue;
@@ -332,6 +333,7 @@ export function buildPublicCourseShareDoc(semester, offering, teachersList = [],
   const { lessonAlerts } = analyzeOfferingSchedule(semester, offering, activeRaw, periodObj);
 
   let runningNum = 0;
+  /** @type {any[]} */
   const lessons = [];
   for (const les of activeRaw) {
     const alert = lessonAlerts.get(les.id);
@@ -373,6 +375,7 @@ export function buildPublicCourseShareDoc(semester, offering, teachersList = [],
     });
   }
 
+  /** @type {any[]} */
   const specialBanners = [];
   if (cfg.showCancelledAndSpecial && periodObj) {
     const pStart = Number(periodObj.startWeek || 1);

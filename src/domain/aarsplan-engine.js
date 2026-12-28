@@ -52,7 +52,7 @@ function round2(n) {
 /**
  * Evaluerer ét kursus i årsplanen efter tilskudsreglerne.
  */
-export function evaluateAnnualCourseRow(course, schoolYearPlan = null) {
+export function evaluateAnnualCourseRow(course, schoolYearPlan = /** @type {any} */ (null)) {
   const cType = ANNUAL_COURSE_TYPES[course.courseType] ? course.courseType : 'long';
   const typeMeta = ANNUAL_COURSE_TYPES[cType];
   const sDt = parseIsoUtc(course.startDate);
@@ -101,7 +101,9 @@ export function evaluateAnnualCourseRow(course, schoolYearPlan = null) {
   }
 
   const netDays = Math.max(0, grossDays - breakDays);
+  /** @type {any[]} */
   const warnings = [];
+  /** @type {any[]} */
   const tips = [];
 
   let wholeWeeks = 0;
@@ -128,6 +130,7 @@ export function evaluateAnnualCourseRow(course, schoolYearPlan = null) {
         const endPartDays = eIsoDow === 7 ? 0 : eIsoDow;
 
         wholeWeeks = midWhole;
+        /** @type {any[]} */
         const partsDesc = [];
         if (startPartDays >= 4) {
           shortenedWeeks += 1;
@@ -188,7 +191,6 @@ export function evaluateAnnualCourseRow(course, schoolYearPlan = null) {
       );
     }
     if (wasteDays > 0) {
-      const needForShort = 4 - (wasteDays % 4);
       warnings.push(
         `${wasteDays} restdøgn udløser 0,00 ekstra tilskud (kræver mindst 4 døgn for en afkortet 0,65-uge).`
       );
@@ -311,8 +313,8 @@ export function evaluateAnnualCourseRow(course, schoolYearPlan = null) {
  */
 export function evaluateSchoolYearPlan(
   schoolYearObj,
-  activeProposalId = null,
-  masterCalendar = null,
+  activeProposalId = /** @type {any} */ (null),
+  masterCalendar = /** @type {any} */ (null),
   semestersObj = {}
 ) {
   if (!schoolYearObj) return null;
@@ -345,6 +347,7 @@ export function evaluateSchoolYearPlan(
     }
 
     // Tjek sammenfald mod 🟠 VIES og 🟣 KURSUS i Årskalenderen
+    /** @type {any[]} */
     const campusOverlaps = [];
     if (ev.validDates && masterCalendar?.days) {
       const spanDates = enumerateIsoDates(c.startDate, c.endDate, 220);
@@ -439,6 +442,7 @@ export function evaluateSchoolYearPlan(
     const weekStartIsoMap = new Map();
     for (const iso of dates) {
       const dt = parseIsoUtc(iso);
+      if (!dt) continue;
       const dow = dt.getUTCDay() || 7;
       const mon = new Date(dt);
       mon.setUTCDate(dt.getUTCDate() - (dow - 1));

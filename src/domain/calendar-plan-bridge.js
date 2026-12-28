@@ -1,3 +1,4 @@
+import { getCalendarTrackItems } from './calendar-day-items.js';
 /**
  * Ren domænelogik for 2-vejs broen mellem 🗓️ Semester- & Årskalender og
  * resten af Indholdsplanen (✈️ Rejser, Temauger & Særlige dage, ⚙️ Fridage/Alt. program & 📆 Ugeskemaer).
@@ -149,7 +150,9 @@ export function resolveIsoPlanConnection(semestersMapOrIndex, isoDate, vihCalIte
   const specialWeeks = matchedSpecials.map(({ semId, sw }) => ({ semId, sw }));
 
   const lp = !vihCalItem?._cleared ? vihCalItem?.linkedPlan : null;
+  /** @type {any} */
   let verifiedBlock = null;
+  /** @type {any} */
   let blockSemId = null;
   let blockWeekNum = weekNum;
   if (lp?.kind === 'schedule_block' && lp.semId && lp.blockId) {
@@ -277,9 +280,13 @@ export function summarizeSpecialWeekCalendarSync(sw, masterCalendarDays, holiday
   let vihSyncedCount = 0;
   /** @type {Record<'proposal' | 'planned' | 'confirmed', number>} */
   const stCounts = { proposal: 0, planned: 0, confirmed: 0 };
+  /** @type {any[]} */
   const viesOverlaps = [];
+  /** @type {any[]} */
   const kursusOverlaps = [];
+  /** @type {any[]} */
   const holidays = [];
+  /** @type {any[]} */
   const coordNotes = [];
 
   const cursor = new Date(sDt.getTime());
@@ -291,19 +298,17 @@ export function summarizeSpecialWeekCalendarSync(sw, masterCalendarDays, holiday
     if (holMap.has(iso)) {
       holidays.push({ date: iso, label: holMap.get(iso) || '' });
     }
-    const vih = !dObj.vih?._cleared ? dObj.vih : null;
-    if (vih && String(vih.title || '').trim()) {
+    const vihList = getCalendarTrackItems(dObj, 'vih');
+    if (vihList.length > 0) {
       vihSyncedCount += 1;
-      const st = normalizeCalendarStatus(vih.status, vih.title);
+      const st = normalizeCalendarStatus(vihList[0].status, vihList[0].title);
       stCounts[st] += 1;
     }
-    const vies = !dObj.vies?._cleared ? dObj.vies : null;
-    if (vies && String(vies.title || '').trim()) {
-      viesOverlaps.push({ date: iso, label: vies.title.trim() });
+    for (const vies of getCalendarTrackItems(dObj, 'vies')) {
+      viesOverlaps.push({ date: iso, label: vies.title });
     }
-    const kursus = !dObj.kursus?._cleared ? dObj.kursus : null;
-    if (kursus && String(kursus.title || '').trim()) {
-      kursusOverlaps.push({ date: iso, label: kursus.title.trim() });
+    for (const kursus of getCalendarTrackItems(dObj, 'kursus')) {
+      kursusOverlaps.push({ date: iso, label: kursus.title });
     }
     if (String(dObj.coordNote || '').trim()) {
       coordNotes.push({ date: iso, label: String(dObj.coordNote).trim() });

@@ -1,0 +1,344 @@
+@layer views {
+  /* 3. Handlingsorienteret Lærer-forside (Min Hverdag) */
+  .pulse-actions-card {
+    border: 1.5px solid #fcd34d;
+    background: linear-gradient(180deg, var(--color-warn-bg) 0%, var(--color-surface-0) 65%);
+    padding: 0.9rem 1.05rem;
+  }
+
+  .pulse-week-context {
+    display: flex;
+    align-items: center;
+    gap: 0.38rem;
+    flex-wrap: wrap;
+    padding-bottom: 0.55rem;
+    margin-bottom: 0.6rem;
+    border-bottom: 1px dashed var(--color-border-subtle);
+  }
+
+  .pulse-lessons-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+
+  .pulse-les-card {
+    border: 1px solid var(--color-border-subtle);
+    border-radius: 9px;
+    padding: 0.52rem 0.7rem;
+    background: var(--color-surface-0);
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+  }
+
+  .pulse-les-card.is-empty {
+    border-style: dashed;
+    border-color: var(--color-brand-300);
+    background: #f8fbff;
+  }
+
+  .pulse-les-card.is-canc {
+    background: var(--color-surface-50);
+    opacity: 0.72;
+  }
+
+  .pulse-courses-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+
+  .pulse-course-card {
+    border: 1px solid var(--color-border-subtle);
+    border-radius: 9px;
+    padding: 0.55rem 0.72rem;
+    background: var(--color-surface-0);
+    display: flex;
+    flex-direction: column;
+    gap: 0.38rem;
+  }
+
+  .pulse-course-card.is-sw-card {
+    background: var(--color-surface-50);
+  }
+
+  .pulse-layout {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+  }
+
+  .pulse-right-col {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+  }
+
+  .pulse-actions-summary {
+    background: var(--color-warn-bg);
+    color: var(--color-warn-text);
+  }
+
+  .pulse-day-pills {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    overflow-x: auto;
+    padding-bottom: 0.35rem;
+    margin-bottom: var(--space-2);
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: thin;
+  }
+
+  .pulse-day-pill {
+    flex-shrink: 0;
+    border: 1px solid var(--color-border-strong);
+    background: var(--color-surface-50);
+    color: var(--color-text-secondary);
+    border-radius: var(--radius-pill);
+    padding: 0.3rem 0.72rem;
+    font-size: var(--text-xs);
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+    transition:
+      background 0.12s ease,
+      color 0.12s ease,
+      border-color 0.12s ease;
+  }
+
+  .pulse-day-pill:hover {
+    background: var(--color-brand-50);
+    border-color: var(--color-brand-600);
+    color: var(--color-brand-700);
+  }
+
+  .pulse-day-pill.is-today-pill:not(.active) {
+    border-color: var(--color-brand-600);
+    color: var(--color-brand-700);
+    background: var(--color-brand-50);
+  }
+
+  .pulse-day-pill.active {
+    background: var(--color-brand-600);
+    border-color: var(--color-brand-600);
+    color: var(--color-text-inverse);
+  }
+
+  .pulse-ctx-special {
+    margin: 0;
+    background: var(--color-warn-bg);
+    border-color: var(--color-border-strong);
+    color: var(--color-warn-text);
+    font-weight: 700;
+  }
+
+  .pulse-ctx-cal {
+    margin: 0;
+    font-size: var(--text-xs);
+    background: var(--color-brand-50);
+    color: var(--color-brand-700);
+  }
+
+  .pulse-day-groups {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+
+  .pulse-day-head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: 0.2rem 0.1rem 0.35rem;
+    border-bottom: 1px solid var(--color-border-subtle);
+    margin-bottom: var(--space-2);
+  }
+
+  .pulse-day-title {
+    font-size: var(--text-sm);
+    font-weight: 800;
+    color: var(--color-text-primary);
+  }
+
+  .pulse-day-group.is-today-group .pulse-day-head {
+    border-bottom-color: var(--color-brand-600);
+  }
+
+  .pulse-les-card.is-expanded {
+    border-color: var(--color-brand-600);
+    box-shadow: var(--shadow-sm);
+  }
+
+  @media (max-width: 768px) {
+    .pulse-desktop-only {
+      display: none;
+    }
+    /* Hjem: Sæt dagens / ugens program FØRST på mobil, planlægningsboks & admin-overblik bagefter */
+    .pulse-slot-main {
+      order: 1;
+    }
+    .pulse-slot-actions {
+      order: 2;
+    }
+    .pulse-slot-admin {
+      order: 3;
+    }
+    .pulse-week-nav {
+      width: 100%;
+    }
+    .pulse-week-nav select {
+      flex: 1;
+      min-width: 0;
+      font-size: var(--text-sm);
+    }
+    .pulse-les-card {
+      padding: 0.7rem 0.75rem;
+    }
+  }
+
+  .lps-pulse-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: var(--radius-pill);
+    background: var(--color-ok-text);
+    display: inline-block;
+    animation: vihPresencePulse 1.8s infinite ease-in-out;
+  }
+
+  @keyframes vihPresencePulse {
+    0%,
+    100% {
+      opacity: 1;
+      transform: scale(1);
+    }
+    50% {
+      opacity: 0.45;
+      transform: scale(0.85);
+    }
+  }
+
+  /* === MIN HVERDAG: TOP-SKIFTER, 3 FANER, TIDSVÆGTNING & RYKKERLISTE === */
+  .pulse-plan-switcher-bar {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem 1.1rem;
+    flex-wrap: wrap;
+    padding: 0.55rem 0.85rem;
+    margin-bottom: 0.75rem;
+    background: var(--color-surface-50);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+  }
+
+  .pulse-switcher-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.42rem;
+    flex-wrap: wrap;
+  }
+
+  .pulse-switcher-lbl {
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: var(--color-text-muted);
+    margin: 0;
+    white-space: nowrap;
+  }
+
+  .pulse-switcher-sel {
+    font-size: 0.82rem;
+    font-weight: 700;
+    padding: 0.3rem 0.55rem;
+    max-width: 265px;
+  }
+
+  .pulse-switcher-meta {
+    margin-left: auto;
+  }
+
+  .pulse-main-tabs {
+    margin-bottom: 0.95rem;
+  }
+
+  .pulse-tab-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 20px;
+    height: 19px;
+    padding: 0 6px;
+    margin-left: 5px;
+    border-radius: 999px;
+    font-size: 0.72rem;
+    font-weight: 800;
+  }
+
+  .pulse-tab-badge.is-bad {
+    background: var(--color-bad-bg);
+    color: var(--color-bad-text);
+  }
+
+  .pulse-tab-badge.is-warn {
+    background: var(--color-warn-bg);
+    color: var(--color-warn-text);
+  }
+
+  .pulse-tab-badge.is-ok {
+    background: var(--color-ok-bg);
+    color: var(--color-ok-text);
+  }
+
+  .pulse-tab-badge.is-info,
+  .pulse-tab-badge.is-neutral {
+    background: var(--color-border-subtle);
+    color: var(--color-text-secondary);
+  }
+
+  .pulse-urgent-callout {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+    padding: 0.7rem 0.95rem;
+    border-left: 4px solid var(--color-bad-text);
+    background: #fff5f5;
+  }
+
+  .pulse-missing-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+  }
+
+  .pulse-tier-overdue {
+    border-left: 4px solid var(--color-bad-text);
+  }
+
+  .pulse-tier-active {
+    border-left: 4px solid var(--color-warn-600);
+  }
+
+  .pulse-missing-row.is-overdue {
+    background: #fffafa;
+  }
+
+  .pulse-nudge-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+
+  .pulse-nudge-card {
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 0.75rem 0.9rem;
+    background: var(--color-surface-0);
+  }
+
+  .pulse-nudge-card.has-overdue {
+    border-left: 4px solid var(--color-bad-text);
+  }
+}

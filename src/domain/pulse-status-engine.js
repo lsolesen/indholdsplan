@@ -783,6 +783,7 @@ export function formatTeacherNudgeMessage(group, mode = 'urgent') {
  * @returns {string}
  */
 export function formatAllTeachersNudgeOverview(groups, mode = 'urgent') {
+  /** @type {any[]} */
   const blocks = [];
   for (const g of groups || []) {
     const items =

@@ -89,7 +89,7 @@ export const CALENDAR_TRACKS = {
   kursus: { id: 'kursus', label: '🟣 KURSUS', fullLabel: 'Kursuscenter', color: '#7e22ce', bg: '#faf5ff' }
 };
 
-export function autoInferVihMetaFromTitle(rawTitle, existing = null) {
+export function autoInferVihMetaFromTitle(rawTitle, existing = /** @type {any} */ (null)) {
   const title = String(rawTitle || '').trim();
   const t = title.toLowerCase();
   const inferredStatus = inferTypedCalendarStatus(title, existing);

@@ -1,0 +1,11 @@
+{
+  "extends": "./jsconfig.json",
+  "compilerOptions": {
+    "strictNullChecks": true
+  },
+  "include": [
+    "src/domain/**/*.js",
+    "src/types.js",
+    "src/globals.d.ts"
+  ]
+}

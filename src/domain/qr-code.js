@@ -194,10 +194,12 @@ function scoreMaskPenalty(grid, size) {
  * @returns {{ version: number, size: number, modules: boolean[][] }}
  */
 export function encodeQrMatrix(text) {
-  const payload = utf8Bytes(text);
+  const payload = utf8Bytes(text) || [];
   let ver = 0;
   for (let v = 1; v <= 12; v++) {
-    const totalCw = QR_V1_12_ECC_M[v][0];
+    const entry = QR_V1_12_ECC_M[v];
+    if (!entry) continue;
+    const totalCw = entry[0];
     const lenBits = v <= 9 ? 8 : 16;
     if (4 + lenBits + payload.length * 8 <= totalCw * 8) {
       ver = v;
@@ -208,8 +210,11 @@ export function encodeQrMatrix(text) {
     throw new Error('QR-indhold er for langt (maks. ~280 tegn).');
   }
 
-  const [totalCw, ecPerBlk, g1Blks, g1Cw, g2Blks, g2Cw] = QR_V1_12_ECC_M[ver];
+  const spec = QR_V1_12_ECC_M[ver];
+  if (!spec) throw new Error(`Ugyldig QR-version: ${ver}`);
+  const [totalCw, ecPerBlk, g1Blks, g1Cw, g2Blks, g2Cw] = spec;
   const lenBits = ver <= 9 ? 8 : 16;
+  /** @type {any[]} */
   const bits = [];
   const pushBits = (val, count) => {
     for (let i = count - 1; i >= 0; i--) bits.push((val >> i) & 1);
@@ -221,6 +226,7 @@ export function encodeQrMatrix(text) {
   pushBits(0, Math.min(4, totalCw * 8 - bits.length));
   while (bits.length % 8 !== 0) bits.push(0);
 
+  /** @type {any[]} */
   const codewords = [];
   for (let i = 0; i < bits.length; i += 8) {
     let val = 0;
@@ -233,7 +239,9 @@ export function encodeQrMatrix(text) {
     pIdx += 1;
   }
 
+  /** @type {any[]} */
   const dataBlocks = [];
+  /** @type {any[]} */
   const ecBlocks = [];
   let offset = 0;
   for (let i = 0; i < g1Blks; i++) {
@@ -249,6 +257,7 @@ export function encodeQrMatrix(text) {
     ecBlocks.push(computeRsRemainder(blk, ecPerBlk));
   }
 
+  /** @type {any[]} */
   const interleaved = [];
   const maxDataLen = Math.max(...dataBlocks.map((b) => b.length));
   for (let i = 0; i < maxDataLen; i++) {
@@ -260,6 +269,7 @@ export function encodeQrMatrix(text) {
     for (const eb of ecBlocks) interleaved.push(eb[i]);
   }
 
+  /** @type {any[]} */
   const streamBits = [];
   for (const cw of interleaved) {
     for (let i = 7; i >= 0; i--) streamBits.push((cw >> i) & 1);
@@ -395,6 +405,7 @@ export function renderQrCodeSvg(
 ) {
   const { size, modules } = encodeQrMatrix(text);
   const total = size + margin * 2;
+  /** @type {any[]} */
   const subpaths = [];
 
   for (let r = 0; r < size; r++) {
