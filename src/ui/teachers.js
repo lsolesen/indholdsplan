@@ -1,19 +1,10 @@
-import { FAGGRUPPER } from '../domain/faggrupper.js';
-import { calculateTeacherHoursBreakdown } from '../domain/ubak-engine.js';
-import { bindRichEditors, createRichEditorHtml, sanitizeHtmlBasic } from './rich-editor.js';
 import { escapeHtml, fdStr, showToast } from './utils.js';
-
-const GROUP_TO_VIEW = {
-  idraet_b1: 'idraet',
-  idraet_b2: 'idraet',
-  kompetence: 'kompetence',
-  inspiration: 'inspiration',
-  dgl: 'dgl',
-  faelles: 'faelles'
-};
+import { preserveViewportDuring } from './viewport-anchor.js';
 
 let teacherSearchQuery = '';
 let showArchivedTeachers = false;
+/** @type {string | null} */
+let editingTeacherId = null;
 
 /**
  * Sorterer undervisere alfabetisk efter navn (dansk A–Å).
@@ -31,22 +22,15 @@ function compareTeachersByName(a, b) {
 
 /**
  * @param {any} t
- * @param {{ hours: number, courses: Array<any> }} pt
  * @param {string} rawQuery
  * @returns {boolean}
  */
-function teacherMatchesSearch(t, pt, rawQuery) {
+function teacherMatchesSearch(t, rawQuery) {
   const q = String(rawQuery || '')
     .trim()
     .toLowerCase();
   if (!q) return true;
-  const hay = [
-    t.name || '',
-    t.initials || '',
-    t.id || '',
-    ...(Array.isArray(t.aliases) ? t.aliases : []),
-    ...(pt.courses || []).map((c) => `${c.title || ''} ${c.periodId || ''}`)
-  ]
+  const hay = [t.name || '', t.initials || '', t.id || '', ...(Array.isArray(t.aliases) ? t.aliases : [])]
     .join(' ')
     .toLowerCase();
   return hay.includes(q);
@@ -54,15 +38,14 @@ function teacherMatchesSearch(t, pt, rawQuery) {
 
 /**
  * @param {Array<any>} rows
- * @param {any} tb
  * @param {boolean} isAdmin
  * @returns {string}
  */
-function renderMainTeacherRowsHtml(rows, tb, isAdmin) {
+function renderMainTeacherRowsHtml(rows, isAdmin) {
   if (rows.length === 0) {
     return `
       <tr>
-        <td colspan="${isAdmin ? 6 : 5}" class="muted" style="text-align:center;padding:1.1rem;">
+        <td colspan="${isAdmin ? 6 : 4}" class="muted" style="text-align:center;padding:1.1rem;">
           Ingen undervisere matcher søgningen.
         </td>
       </tr>
@@ -71,32 +54,24 @@ function renderMainTeacherRowsHtml(rows, tb, isAdmin) {
 
   return rows
     .map((t) => {
-      const pt = tb.perTeacherMap.get(t.id) || { hours: 0, courses: [] };
       const hasRealEmail = String(t.id || '').includes('@') && !String(t.id || '').startsWith('hist:');
       return `
-        <tr style="${t.archived ? 'opacity:0.78;background:#f8fafc;' : ''}">
+        <tr class="${t.archived ? 'teacher-row-archived' : ''}">
           <td>
-            <div style="display:flex;align-items:center;gap:.38rem;flex-wrap:wrap;">
+            <div style="display:flex;align-items:center;gap:.4rem;flex-wrap:wrap;">
               <strong>${escapeHtml(t.name)}</strong>
               ${!isAdmin && t.role === 'admin' ? '<span class="badge badge-info">Redaktør</span>' : ''}
               ${t.archived ? '<span class="badge badge-neutral">Tidligere</span>' : ''}
-              ${isAdmin ? `<button type="button" class="btn-link-inline btn-edit-teacher-profile" data-tid="${escapeHtml(t.id)}" data-name="${escapeHtml(t.name)}" data-inits="${escapeHtml(t.initials)}" title="Ret navn eller initialer" style="font-size:.73rem;">✏️ Navn</button>` : ''}
-            </div>
-            <div class="small muted" style="display:flex;align-items:center;gap:.38rem;flex-wrap:wrap;margin-top:2px;">
-              <span>${hasRealEmail ? escapeHtml(t.id) : '<em style="color:var(--color-warn-text);">Ingen e-mail sat endnu</em>'}</span>
-              ${
-                isAdmin
-                  ? `<button type="button" class="btn-link-inline btn-edit-teacher-email" data-email="${escapeHtml(t.id)}" data-name="${escapeHtml(t.name)}" title="Sæt eller ret e-mailadresse (opdaterer automatisk alle tilknyttede fag, lektioner, temauger og korte kurser)" style="font-size:.74rem;">${hasRealEmail ? '✉️ Ret e-mail' : '✉️ Sæt e-mail'}</button>`
-                  : ''
-              }
-              ${
-                isAdmin
-                  ? `<button type="button" class="btn-link-inline btn-toggle-teacher-archived" data-tid="${escapeHtml(t.id)}" data-arch="${t.archived ? '1' : '0'}" style="font-size:.73rem;color:var(--color-text-muted);">· ${t.archived ? 'Genaktivér' : 'Arkivér'}</button>`
-                  : ''
-              }
             </div>
           </td>
-          <td><strong>${escapeHtml(t.initials)}</strong></td>
+          <td><span class="chip" style="margin:0;font-weight:700;">${escapeHtml(t.initials || '—')}</span></td>
+          <td>
+            ${
+              hasRealEmail
+                ? `<span class="small">${escapeHtml(t.id)}</span>`
+                : '<em class="small" style="color:var(--color-warn-text);">Ingen e-mail sat endnu</em>'
+            }
+          </td>
           <td>
             ${
               isAdmin
@@ -124,22 +99,17 @@ function renderMainTeacherRowsHtml(rows, tb, isAdmin) {
                 <option value="calendar_kursus" ${t.role === 'calendar_kursus' ? 'selected' : ''}>Kun Kalender (Kursus)</option>
               </select>
             </td>
+            <td style="text-align:right;white-space:nowrap;">
+              <button type="button" class="btn btn-sm btn-outline btn-open-teacher-modal" data-tid="${escapeHtml(t.id)}" title="Redigér navn, initialer og e-mail">
+                ✏️ Redigér
+              </button>
+              <button type="button" class="btn btn-sm btn-outline btn-toggle-teacher-archived" data-tid="${escapeHtml(t.id)}" data-arch="${t.archived ? '1' : '0'}" title="${t.archived ? 'Genaktivér underviser' : 'Markér som tidligere underviser'}">
+                ${t.archived ? '↺ Genaktivér' : 'Arkivér'}
+              </button>
+            </td>
           `
               : ''
           }
-          <td><strong>${Math.round(pt.hours * 10) / 10} t.</strong></td>
-          <td>
-            ${
-              pt.courses.length
-                ? pt.courses
-                    .map(
-                      (c) =>
-                        `<button type="button" class="chip chip-btn btn-jump-teacher-course" data-grp="${escapeHtml(c.group)}" data-oid="${escapeHtml(c.id)}">${escapeHtml(c.title)} (${escapeHtml(c.periodId)})</button>`
-                    )
-                    .join(' ')
-                : '<span class="muted">—</span>'
-            }
-          </td>
         </tr>
       `;
     })
@@ -147,15 +117,7 @@ function renderMainTeacherRowsHtml(rows, tb, isAdmin) {
 }
 
 export function renderTeachers(container, store) {
-  const sem = store.getSemester();
   const isAdmin = store.isAdmin();
-  const docs = sem.schoolDocs || {};
-  const activeOfferings = (sem.offerings || []).filter((o) => !o.archived);
-  const missingTeachers = activeOfferings.filter((o) => !o.teachers || o.teachers.length === 0);
-  const tb = calculateTeacherHoursBreakdown(sem, store.state.teachers);
-
-  const lawOk = tb.hourlyTeacherPct <= 25;
-  const vihGoalOk = tb.fastTeacherPct >= 95;
 
   const allNonCalendar = (store.state.teachers || [])
     .filter((t) => t && !t.mergedInto && !String(t.role || '').startsWith('calendar_'))
@@ -163,12 +125,13 @@ export function renderTeachers(container, store) {
 
   const activeNonCalCount = allNonCalendar.filter((t) => !t.archived).length;
   const archivedNonCalCount = allNonCalendar.filter((t) => Boolean(t.archived)).length;
+  const fastCount = allNonCalendar.filter((t) => !t.archived && t.employment !== 'timelaerer').length;
+  const hourlyCount = allNonCalendar.filter((t) => !t.archived && t.employment === 'timelaerer').length;
 
   const getFilteredMainTeachers = () =>
     allNonCalendar.filter((t) => {
       if (!showArchivedTeachers && t.archived) return false;
-      const pt = tb.perTeacherMap.get(t.id) || { hours: 0, courses: [] };
-      return teacherMatchesSearch(t, pt, teacherSearchQuery);
+      return teacherMatchesSearch(t, teacherSearchQuery);
     });
 
   const calendarTeachers = (store.state.teachers || [])
@@ -176,134 +139,43 @@ export function renderTeachers(container, store) {
     .sort(compareTeachersByName);
 
   const initialRows = getFilteredMainTeachers();
+  const editingTeacher = editingTeacherId
+    ? (store.state.teachers || []).find(
+        (t) => String(t.id).toLowerCase() === String(editingTeacherId).toLowerCase()
+      ) || null
+    : null;
+  if (editingTeacherId && !editingTeacher) {
+    editingTeacherId = null;
+  }
+  const editHasRealEmail =
+    editingTeacher &&
+    String(editingTeacher.id || '').includes('@') &&
+    !String(editingTeacher.id || '').startsWith('hist:');
 
   container.innerHTML = `
     <div class="page-head">
       <div>
-        <h1>👥 Lærerne &amp; Timelærer-dokumentation — ${escapeHtml(sem.title)}</h1>
+        <h1>👥 Lærere — Skolens underviserbesætning</h1>
         <p class="subtitle">
-          Lovpligtig dokumentation for at højst 25 % af undervisningstimerne varetages af timelærere — og at mindst 95 % på Vejle Idrætshøjskole læses af fastansatte højskolelærere.
+          Fælles underviserkartotek på tværs af både lange og korte kurser (${fastCount} fastansatte · ${hourlyCount} timelærere). Fagtilknytning og timetal ses under det enkelte kursus.
         </p>
+      </div>
+      <div class="head-actions">
+        <button type="button" class="btn btn-sm btn-outline" id="btn-goto-course-teachers">
+          📚 Se lærere &amp; fag på aktivt langt kursus →
+        </button>
       </div>
     </div>
 
     <div class="course-page">
-      <div class="kpi-grid-3">
-        <div class="card kpi-card ${vihGoalOk ? 'status-ok' : ''}">
-          <div class="kpi-label">Fastansatte højskolelærere</div>
-          <div class="kpi-value">${tb.fastTeacherPct}%</div>
-          <div class="kpi-sub">${tb.fastTeacherHours} t. af ${tb.totalCourseHours} t. · ${tb.activeFastCount} aktive fastansatte</div>
-          <div style="margin-top:.35rem;">
-            <span class="badge ${vihGoalOk ? 'badge-ok' : 'badge-warn'}">${vihGoalOk ? '✓ Opfylder VIHs ≥ 95 % målsætning' : 'Under 95 % målsætning'}</span>
-          </div>
-        </div>
-
-        <div class="card kpi-card ${lawOk ? 'status-ok' : 'status-bad'}">
-          <div class="kpi-label">Timelærere / Eksterne gæster</div>
-          <div class="kpi-value">${tb.hourlyTeacherPct}%</div>
-          <div class="kpi-sub">${tb.hourlyTeacherHours} t. på tværs af ${tb.hourlyCoursesBreakdown.length} fag · Lovloft: maks. 25 %</div>
-          <div style="margin-top:.35rem;">
-            <span class="badge ${lawOk ? 'badge-ok' : 'badge-bad'}">${lawOk ? `✓ Overholdt (${Math.round((25 - tb.hourlyTeacherPct) * 10) / 10} %-point under loftet)` : '⚠ Overstiger 25 % lovloft!'}</span>
-          </div>
-        </div>
-
-        <div class="card kpi-card ${missingTeachers.length === 0 ? 'status-ok' : ''}">
-          <div class="kpi-label">Lærerpåsætning på fag</div>
-          <div class="kpi-value">${activeOfferings.length - missingTeachers.length}/${activeOfferings.length}</div>
-          <div class="kpi-sub">${missingTeachers.length === 0 ? 'Alle aktive fag har tildelt underviser' : `${missingTeachers.length} fag mangler lærerpåsætning`}</div>
-          <div style="margin-top:.35rem;">
-            <span class="badge ${missingTeachers.length === 0 ? 'badge-ok' : 'badge-warn'}">${missingTeachers.length === 0 ? '✓ Fuldt dokumenteret' : '⚠ Tjek manglende fag'}</span>
-          </div>
-        </div>
-      </div>
-
-      <div class="card" style="padding:.85rem 1.1rem;">
-        <div style="display:flex;justify-content:space-between;align-items:center;font-size:.82rem;margin-bottom:.4rem;flex-wrap:wrap;gap:.4rem;">
-          <span><strong>Timefordeling på ${escapeHtml(sem.title)}:</strong> Fastansatte (${tb.fastTeacherPct}%) vs. Timelærere (${tb.hourlyTeacherPct}%)</span>
-          <span class="muted">Lovgrænse for timelærere: maks. 25 % (mindst 75 % fastansatte)</span>
-        </div>
-        <div class="staff-ratio-bar">
-          <div class="srb-fast" style="width:${Math.max(0, Math.min(100, tb.fastTeacherPct))}%;" title="Fastansatte: ${tb.fastTeacherPct}% (${tb.fastTeacherHours} t.)"></div>
-          <div class="srb-hourly" style="width:${Math.max(0, Math.min(100, tb.hourlyTeacherPct))}%;" title="Timelærere: ${tb.hourlyTeacherPct}% (${tb.hourlyTeacherHours} t.)"></div>
-          <div class="srb-limit-line" style="left:75%;" title="Lovkrav: Mindst 75% fastansatte / Maks. 25% timelærere"></div>
-        </div>
-      </div>
-
-      <section class="card">
-        ${
-          isAdmin
-            ? createRichEditorHtml(
-                'rte-doc-teachers',
-                'Redegørelse om lærerne & brug af timelærere',
-                'Indgår direkte i den samlede officielle PDF-indholdsplan',
-                docs.teachersStatement
-              )
-            : `<h2>Redegørelse om lærerne &amp; brug af timelærere</h2><div class="print-rich">${sanitizeHtmlBasic(docs.teachersStatement)}</div>`
-        }
-      </section>
-
-      <section class="card table-wrap">
-        <div class="section-head">
-          <div>
-            <h2 style="margin:0;">Specifikation af timelærer-timer i ${escapeHtml(sem.id)} (${tb.hourlyCoursesBreakdown.length} fag)</h2>
-            <p class="muted small" style="margin:.2rem 0 0;">Viser samtlige fag på kurset, hvor en timelærer eller ekstern underviser indgår i lærerpåsætningen.</p>
-          </div>
-        </div>
-        ${
-          tb.hourlyCoursesBreakdown.length === 0
-            ? `
-          <div class="empty-box" style="padding:1rem;">✓ Der er 0 timelærere påsat fag i ${escapeHtml(sem.id)} — undervisningen varetages af fastansatte højskolelærere.</div>
-        `
-            : `
-          <table>
-            <thead>
-              <tr>
-                <th>Fag</th>
-                <th>Faggruppe &amp; Periode</th>
-                <th>Timelærer(e) på faget</th>
-                <th>Fagets samlede timer</th>
-                <th>Heraf timelærer-timer</th>
-                <th>Andel af kursets timer</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${tb.hourlyCoursesBreakdown
-                .map((row) => {
-                  const grp = FAGGRUPPER[row.offering.group]?.label || row.offering.group;
-                  const shareOfCourse =
-                    tb.totalCourseHours > 0
-                      ? Math.round((row.hourlyHours / tb.totalCourseHours) * 1000) / 10
-                      : 0;
-                  return `
-                  <tr>
-                    <td>
-                      <button type="button" class="btn-link-inline btn-jump-teacher-course" data-grp="${escapeHtml(row.offering.group)}" data-oid="${escapeHtml(row.offering.id)}">
-                        ${escapeHtml(row.offering.title)} →
-                      </button>
-                    </td>
-                    <td>${escapeHtml(grp)} · ${escapeHtml(row.offering.periodId)}</td>
-                    <td>${row.hourlyTeachers.map((t) => `<span class="chip">${escapeHtml(t.name)} (${escapeHtml(t.initials)})</span>`).join(' ')}</td>
-                    <td>${row.totalHours} t.</td>
-                    <td><strong>${row.hourlyHours} t.</strong></td>
-                    <td>${shareOfCourse}%</td>
-                  </tr>
-                `;
-                })
-                .join('')}
-            </tbody>
-          </table>
-        `
-        }
-      </section>
-
       ${
         isAdmin
           ? `
         <section class="card">
-          <h2>Tilføj ny underviser (Kun Redaktør / Admin)</h2>
+          <h2 style="margin-top:0;">Tilføj ny underviser (Kun Redaktør / Admin)</h2>
           <form id="add-teacher-form" class="inline-form">
             <input type="text" name="name" placeholder="Fulde navn" required />
-            <input type="text" name="initials" placeholder="Initialer (fx LO)" required style="width:110px;" />
+            <input type="text" name="initials" placeholder="Initialer (fx LO)" required style="width:120px;" />
             <input type="email" name="email" placeholder="navn@vih.dk" required />
             <select name="employment">
               <option value="fast">Fastansat højskolelærer</option>
@@ -326,10 +198,10 @@ export function renderTeachers(container, store) {
         <div class="section-head" style="align-items:flex-end;gap:.75rem;flex-wrap:wrap;">
           <div>
             <h2 style="margin:0;">
-              Samlet underviseroversigt (<span id="teachers-shown-count">${initialRows.length}</span> af ${activeNonCalCount} aktive)
+              Samlet underviserbesætning (<span id="teachers-shown-count">${initialRows.length}</span> af ${activeNonCalCount} aktive)
             </h2>
             <p class="muted small" style="margin:.2rem 0 0;">
-              Sorteret alfabetisk efter navn · Rettes en e-mail her, opdateres alle fag, lektioner, temauger og korte kurser automatisk.
+              Sorteret alfabetisk efter navn · Rettes navn, initialer eller e-mail her, slår det automatisk igennem på alle lange og korte kurser.
             </p>
           </div>
           <div style="display:flex;align-items:center;gap:.55rem;flex-wrap:wrap;">
@@ -337,7 +209,7 @@ export function renderTeachers(container, store) {
               type="search"
               id="teachers-search-inp"
               value="${escapeHtml(teacherSearchQuery)}"
-              placeholder="🔍 Søg navn, initialer, e-mail eller fag..."
+              placeholder="🔍 Søg navn, initialer eller e-mail..."
               aria-label="Filtrér undervisere"
               style="min-width:250px;font-size:.83rem;padding:.36rem .65rem;"
             />
@@ -356,16 +228,15 @@ export function renderTeachers(container, store) {
         <table>
           <thead>
             <tr>
-              <th>Navn &amp; E-mail (A–Å)</th>
+              <th>Navn (A–Å)</th>
               <th>Init.</th>
-              <th>Ansættelse</th>
-              ${isAdmin ? '<th>App-rolle</th>' : ''}
-              <th>Timer i ${escapeHtml(sem.id)}</th>
-              <th>Tilknyttede fag i ${escapeHtml(sem.id)}</th>
+              <th>E-mail</th>
+              <th>Standard-ansættelse</th>
+              ${isAdmin ? '<th>App-rolle</th><th style="text-align:right;">Handling</th>' : ''}
             </tr>
           </thead>
           <tbody id="teachers-main-tbody">
-            ${renderMainTeacherRowsHtml(initialRows, tb, isAdmin)}
+            ${renderMainTeacherRowsHtml(initialRows, isAdmin)}
           </tbody>
         </table>
       </section>
@@ -383,14 +254,23 @@ export function renderTeachers(container, store) {
             </div>
           </div>
           <table>
-            <thead><tr><th>Navn (A–Å)</th><th>Email</th><th>Kalender-rolle</th></tr></thead>
+            <thead>
+              <tr>
+                <th>Navn (A–Å)</th>
+                <th>Init.</th>
+                <th>E-mail</th>
+                <th>Kalender-rolle</th>
+                <th style="text-align:right;">Handling</th>
+              </tr>
+            </thead>
             <tbody>
               ${calendarTeachers
                 .map(
                   (t) => `
                 <tr>
-                  <td><strong>${escapeHtml(t.name)}</strong> (${escapeHtml(t.initials)})</td>
-                  <td class="muted">${escapeHtml(t.id)}</td>
+                  <td><strong>${escapeHtml(t.name)}</strong></td>
+                  <td><span class="chip" style="margin:0;font-weight:700;">${escapeHtml(t.initials || '—')}</span></td>
+                  <td class="muted small">${escapeHtml(t.id)}</td>
                   <td>
                     <select class="role-select" data-email="${escapeHtml(t.id)}">
                       <option value="calendar_vies" ${t.role === 'calendar_vies' ? 'selected' : ''}>🟠 Kun Årskalender (VIES)</option>
@@ -398,6 +278,11 @@ export function renderTeachers(container, store) {
                       <option value="teacher">📚 Fuld Lærer-adgang (VIH)</option>
                       <option value="admin">⚙️ Redaktør / Admin (VIH)</option>
                     </select>
+                  </td>
+                  <td style="text-align:right;">
+                    <button type="button" class="btn btn-sm btn-outline btn-open-teacher-modal" data-tid="${escapeHtml(t.id)}" title="Redigér navn, initialer og e-mail">
+                      ✏️ Redigér
+                    </button>
                   </td>
                 </tr>
               `
@@ -410,81 +295,120 @@ export function renderTeachers(container, store) {
           : ''
       }
     </div>
+
+    <div id="teacher-edit-modal" class="modal ${editingTeacher ? '' : 'hidden'}" role="dialog" aria-modal="true" aria-labelledby="tem-heading">
+      <div class="modal-card teacher-edit-modal-card">
+        <div class="modal-head">
+          <div class="modal-head-text">
+            <h2 style="margin:0;" id="tem-heading">✏️ Redigér underviser</h2>
+            <p class="muted small" style="margin:.2rem 0 0;">Ret navn, initialer, e-mail, standard-ansættelse og adgangsrolle.</p>
+          </div>
+          <button type="button" class="modal-close-corner" id="tem-close" title="Luk">✕</button>
+        </div>
+
+        <form id="teacher-edit-form" class="stack-form" novalidate>
+          <input type="hidden" name="origId" value="${escapeHtml(editingTeacher?.id || '')}" />
+
+          <div class="form-grid-2" style="gap:.65rem;">
+            <label>Fulde navn
+              <input type="text" name="name" id="tem-name-inp" value="${escapeHtml(editingTeacher?.name || '')}" required placeholder="Fx Mette Bjerre" />
+            </label>
+            <label>Initialer
+              <input type="text" name="initials" id="tem-inits-inp" value="${escapeHtml(editingTeacher?.initials || '')}" required placeholder="Fx MB" style="text-transform:uppercase;" />
+            </label>
+          </div>
+
+          <label>E-mailadresse
+            <input type="email" name="email" id="tem-email-inp" value="${editHasRealEmail ? escapeHtml(editingTeacher.id) : ''}" placeholder="navn@vih.dk" />
+            <span class="muted small">Rettes e-mailen, opdateres alle fag, lektioner, temauger og korte kurser automatisk.</span>
+          </label>
+
+          <div class="form-grid-2" style="gap:.65rem;">
+            <label>Standard-ansættelse
+              <select name="employment" id="tem-emp-sel">
+                <option value="fast" ${editingTeacher?.employment !== 'timelaerer' ? 'selected' : ''}>Fastansat højskolelærer</option>
+                <option value="timelaerer" ${editingTeacher?.employment === 'timelaerer' ? 'selected' : ''}>Timelærer / Ekstern</option>
+              </select>
+            </label>
+            <label>App-rolle
+              <select name="role" id="tem-role-sel">
+                <option value="teacher" ${!editingTeacher?.role || editingTeacher?.role === 'teacher' ? 'selected' : ''}>Lærer (VIH)</option>
+                <option value="admin" ${editingTeacher?.role === 'admin' ? 'selected' : ''}>Redaktør / Admin (VIH)</option>
+                <option value="calendar_vies" ${editingTeacher?.role === 'calendar_vies' ? 'selected' : ''}>Kun Årskalender (🟠 VIES)</option>
+                <option value="calendar_kursus" ${editingTeacher?.role === 'calendar_kursus' ? 'selected' : ''}>Kun Årskalender (🟣 Kursus)</option>
+              </select>
+            </label>
+          </div>
+
+          <div id="tem-err-box" class="sw-create-err hidden" role="alert"></div>
+
+          <div id="tem-merge-box" class="tem-merge-box hidden" role="alert">
+            <div id="tem-merge-msg"></div>
+            <div style="margin-top:.5rem;display:flex;justify-content:flex-end;gap:.45rem;">
+              <button type="button" class="btn btn-sm btn-primary" id="tem-confirm-merge-btn">
+                Flet profiler sammen
+              </button>
+            </div>
+          </div>
+
+          <div class="tem-modal-actions">
+            <button type="button" class="btn btn-outline" id="tem-cancel">Annullér</button>
+            <button type="submit" class="btn btn-primary">Gem ændringer</button>
+          </div>
+        </form>
+      </div>
+    </div>
   `;
 
-  const bindDynamicMainTableActions = (scopeEl) => {
-    scopeEl.querySelectorAll('.btn-jump-teacher-course').forEach((el) => {
-      el.addEventListener('click', () => {
-        const btn = /** @type {HTMLElement} */ (el);
-        const targetView = GROUP_TO_VIEW[btn.dataset.grp || ''] || 'idraet';
-        window.dispatchEvent(
-          new CustomEvent('vih:navigate', { detail: { view: targetView, sub: btn.dataset.oid } })
-        );
-      });
-    });
+  container.querySelector('#btn-goto-course-teachers')?.addEventListener('click', () => {
+    window.dispatchEvent(new CustomEvent('vih:navigate', { detail: { view: 'courseteachers' } }));
+  });
 
+  const openEditModalFor = (tid) => {
+    if (!isAdmin || !tid) return;
+    editingTeacherId = tid;
+    preserveViewportDuring(container, () => {
+      renderTeachers(container, store);
+    });
+    const nameInp = /** @type {HTMLInputElement | null} */ (container.querySelector('#tem-name-inp'));
+    nameInp?.focus({ preventScroll: true });
+  };
+
+  const closeEditModal = () => {
+    if (!editingTeacherId) return;
+    editingTeacherId = null;
+    preserveViewportDuring(container, () => {
+      renderTeachers(container, store);
+    });
+  };
+
+  const bindDynamicTableActions = (scopeEl) => {
     if (!isAdmin) return;
 
     scopeEl.querySelectorAll('.emp-select').forEach((el) => {
       el.addEventListener('change', async (e) => {
         const sel = /** @type {HTMLSelectElement} */ (e.target);
-        await store.updateTeacherEmployment(sel.dataset.email || '', sel.value);
-        showToast('Ansættelsestype opdateret — timelærer-% er genberegnet');
+        await preserveViewportDuring(container, async () => {
+          await store.updateTeacherEmployment(sel.dataset.email || '', sel.value);
+        });
+        showToast('✓ Standard-ansættelse opdateret');
       });
     });
 
     scopeEl.querySelectorAll('.role-select').forEach((el) => {
       el.addEventListener('change', async (e) => {
         const sel = /** @type {HTMLSelectElement} */ (e.target);
-        await store.updateTeacherRole(sel.dataset.email || '', sel.value);
-        showToast('Brugerrolle opdateret');
+        await preserveViewportDuring(container, async () => {
+          await store.updateTeacherRole(sel.dataset.email || '', sel.value);
+        });
+        showToast('✓ Brugerrolle opdateret');
       });
     });
 
-    scopeEl.querySelectorAll('.btn-edit-teacher-email').forEach((el) => {
-      el.addEventListener('click', async () => {
+    scopeEl.querySelectorAll('.btn-open-teacher-modal').forEach((el) => {
+      el.addEventListener('click', () => {
         const btn = /** @type {HTMLElement} */ (el);
-        const oldId = btn.dataset.email || '';
-        const tName = btn.dataset.name || oldId;
-        const prefill = oldId.includes('@') && !oldId.startsWith('hist:') ? oldId : '';
-        const next = prompt(
-          `Angiv e-mailadresse for ${tName}:\n\nAlle tilknytninger på fag, lektioner, temauger og korte kurser opdateres automatisk til denne e-mail.`,
-          prefill
-        );
-        if (!next || next.trim().toLowerCase() === oldId.toLowerCase()) return;
-        const cleanNext = next.trim().toLowerCase();
-        try {
-          const ok = await store.updateTeacherEmail(oldId, cleanNext, { allowMerge: false });
-          if (ok) showToast(`✓ Opdaterede e-mail til ${cleanNext} på tværs af alle planer`);
-        } catch (err) {
-          const anyErr = /** @type {any} */ (err);
-          if (anyErr?.code === 'EMAIL_EXISTS') {
-            const wantMerge = confirm(
-              `E-mailen "${cleanNext}" tilhører allerede "${anyErr.existingName}".\n\nVil du flette "${tName}" sammen med "${anyErr.existingName}" under ${cleanNext} og flytte alle tilknyttede fag og lektioner med over?`
-            );
-            if (wantMerge) {
-              await store.updateTeacherEmail(oldId, cleanNext, { allowMerge: true });
-              showToast(`✓ Flettede profiler og flyttede alle tilknytninger til ${cleanNext}`);
-            }
-            return;
-          }
-          showToast('⚠️ ' + (anyErr?.message || 'Kunne ikke opdatere e-mail'));
-        }
-      });
-    });
-
-    scopeEl.querySelectorAll('.btn-edit-teacher-profile').forEach((el) => {
-      el.addEventListener('click', async () => {
-        const btn = /** @type {HTMLElement} */ (el);
-        const tid = btn.dataset.tid || '';
-        const curName = btn.dataset.name || '';
-        const curInits = btn.dataset.inits || '';
-        const nextName = prompt('Ret underviserens fulde navn:', curName);
-        if (nextName === null) return;
-        const nextInits = prompt('Ret initialer (fx LO):', curInits);
-        if (nextInits === null) return;
-        await store.updateTeacherProfile(tid, { name: nextName, initials: nextInits });
-        showToast('✓ Opdaterede navn og initialer');
+        openEditModalFor(btn.dataset.tid || '');
       });
     });
 
@@ -493,13 +417,15 @@ export function renderTeachers(container, store) {
         const btn = /** @type {HTMLElement} */ (el);
         const tid = btn.dataset.tid || '';
         const nextArch = btn.dataset.arch !== '1';
-        await store.setTeacherArchived(tid, nextArch);
+        await preserveViewportDuring(container, async () => {
+          await store.setTeacherArchived(tid, nextArch);
+        });
         showToast(nextArch ? 'Underviser markeret som Tidligere' : '✓ Underviser genaktiveret');
       });
     });
   };
 
-  bindDynamicMainTableActions(container);
+  bindDynamicTableActions(container);
 
   const searchInp = /** @type {HTMLInputElement | null} */ (container.querySelector('#teachers-search-inp'));
   const tbodyEl = container.querySelector('#teachers-main-tbody');
@@ -508,9 +434,9 @@ export function renderTeachers(container, store) {
   const refreshFilteredRowsDom = () => {
     if (!tbodyEl) return;
     const rows = getFilteredMainTeachers();
-    tbodyEl.innerHTML = renderMainTeacherRowsHtml(rows, tb, isAdmin);
+    tbodyEl.innerHTML = renderMainTeacherRowsHtml(rows, isAdmin);
     if (countEl) countEl.textContent = String(rows.length);
-    bindDynamicMainTableActions(tbodyEl);
+    bindDynamicTableActions(tbodyEl);
   };
 
   searchInp?.addEventListener('input', () => {
@@ -528,8 +454,66 @@ export function renderTeachers(container, store) {
 
   if (!isAdmin) return;
 
-  bindRichEditors(container, (rteId, htmlVal) => {
-    if (rteId === 'rte-doc-teachers') store.saveSchoolDocs({ teachersStatement: htmlVal });
+  const editModal = container.querySelector('#teacher-edit-modal');
+  const editForm = /** @type {HTMLFormElement | null} */ (container.querySelector('#teacher-edit-form'));
+  const errBox = container.querySelector('#tem-err-box');
+  const mergeBox = container.querySelector('#tem-merge-box');
+  const mergeMsg = container.querySelector('#tem-merge-msg');
+  const confirmMergeBtn = container.querySelector('#tem-confirm-merge-btn');
+
+  container.querySelector('#tem-close')?.addEventListener('click', closeEditModal);
+  container.querySelector('#tem-cancel')?.addEventListener('click', closeEditModal);
+  editModal?.addEventListener('click', (ev) => {
+    if (ev.target === editModal) closeEditModal();
+  });
+
+  const submitTeacherEdit = async (allowMerge = false) => {
+    if (!editForm) return;
+    const fd = new FormData(editForm);
+    const origId = fdStr(fd, 'origId').trim();
+    const payload = {
+      name: fdStr(fd, 'name').trim(),
+      initials: fdStr(fd, 'initials').trim().toUpperCase(),
+      email: fdStr(fd, 'email').trim().toLowerCase(),
+      employment: fdStr(fd, 'employment'),
+      role: fdStr(fd, 'role')
+    };
+
+    errBox?.classList.add('hidden');
+    mergeBox?.classList.add('hidden');
+
+    try {
+      editingTeacherId = null;
+      const res = await preserveViewportDuring(container, () =>
+        store.saveTeacherMasterProfile(origId, payload, { allowMerge })
+      );
+      showToast(
+        res?.merged
+          ? `✓ Flettede profiler og flyttede alle tilknytninger til ${res.id}`
+          : '✓ Opdaterede underviserens stamdata'
+      );
+    } catch (err) {
+      editingTeacherId = origId;
+      const anyErr = /** @type {any} */ (err);
+      if (anyErr?.code === 'EMAIL_EXISTS' && mergeBox && mergeMsg) {
+        mergeMsg.textContent = `E-mailen "${payload.email}" tilhører allerede "${anyErr.existingName}". Vil du flette profilerne sammen og flytte alle tilknyttede fag, lektioner og forløb over på ${payload.email}?`;
+        mergeBox.classList.remove('hidden');
+        return;
+      }
+      if (errBox) {
+        errBox.textContent = anyErr?.message || 'Kunne ikke gemme ændringer.';
+        errBox.classList.remove('hidden');
+      }
+    }
+  };
+
+  editForm?.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    await submitTeacherEdit(false);
+  });
+
+  confirmMergeBtn?.addEventListener('click', async () => {
+    await submitTeacherEdit(true);
   });
 
   container.querySelector('#add-teacher-form')?.addEventListener('submit', async (e) => {
@@ -537,14 +521,17 @@ export function renderTeachers(container, store) {
     const form = /** @type {HTMLFormElement} */ (e.target);
     const fd = new FormData(form);
     try {
-      await store.addTeacher({
-        id: fdStr(fd, 'email').trim().toLowerCase(),
-        name: fdStr(fd, 'name').trim(),
-        initials: fdStr(fd, 'initials').trim().toUpperCase(),
-        employment: fd.get('employment'),
-        role: fd.get('role') || 'teacher'
+      await preserveViewportDuring(container, async () => {
+        await store.addTeacher({
+          id: fdStr(fd, 'email').trim().toLowerCase(),
+          name: fdStr(fd, 'name').trim(),
+          initials: fdStr(fd, 'initials').trim().toUpperCase(),
+          employment: fd.get('employment'),
+          role: fd.get('role') || 'teacher'
+        });
       });
-      showToast('✓ Underviser tilføjet');
+      form.reset();
+      showToast('✓ Underviser tilføjet til lærerbesætningen');
     } catch (err) {
       const anyErr = /** @type {any} */ (err);
       showToast('⚠️ ' + (anyErr?.message || 'Kunne ikke tilføje underviser'));

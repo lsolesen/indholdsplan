@@ -62,3 +62,19 @@ export function stampScheduleBlocksAndRecordRemovals(
     return b;
   });
 }
+
+export const STORAGE_KEY = 'vih_indholdsplan_state';
+export const LEGACY_KEYS = [
+  'vih_indholdsplan_state_v12',
+  'vih_indholdsplan_state_v11',
+  'vih_indholdsplan_state_v10',
+  'vih_indholdsplan_state_v9',
+  'vih_indholdsplan_state_v8',
+  'vih_indholdsplan_state_v7',
+  'vih_indholdsplan_state_v6',
+  'vih_indholdsplan_state_v5',
+  'vih_indholdsplan_state_v4',
+  'vih_indholdsplan_state_v3',
+  'vih_indholdsplan_state_v2',
+  'vih_indholdsplan_state_v1'
+];

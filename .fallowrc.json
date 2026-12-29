@@ -2,7 +2,12 @@
   "$schema": "https://raw.githubusercontent.com/fallow-rs/fallow/main/schema.json",
   "entry": [
     "src/main.js",
-    "tests/**/*.test.js"
+    "tests/**/*.test.js",
+    "src/styles/components-base-and-modals.css",
+    "src/styles/components-lessons-and-sidepanel.css",
+    "src/styles/components-weeks-and-daycards.css",
+    "src/styles/components-pickers-and-mobile.css",
+    "src/styles/components-shell-modern.css"
   ],
   "ignorePatterns": [
     "dist/**",

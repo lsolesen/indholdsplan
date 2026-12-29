@@ -1,11 +1,4 @@
-/**
- * Komplet Start- & Katalogdata til Vejle Idrætshøjskole — Forårskursus 2027 (F2027)
- */
-
-import { FAGGRUPPER } from '../domain/faggrupper.js';
-export { FAGGRUPPER };
-
-const SEED_DATA = {
+{
   "settings": {
     "schoolName": "Vejle Idrætshøjskole",
     "shortCode": "VIH",
@@ -911,7 +904,7 @@ const SEED_DATA = {
         {
           "id": "morgensamling",
           "name": "Morgensamling",
-          "weeklyHours": 1.0,
+          "weeklyHours": 1,
           "ubakPct": 100
         },
         {
@@ -941,7 +934,7 @@ const SEED_DATA = {
         {
           "id": "hoejskoleaften",
           "name": "Højskoleaften",
-          "weeklyHours": 2.0,
+          "weeklyHours": 2,
           "ubakPct": 90
         }
       ],
@@ -1099,8 +1092,8 @@ const SEED_DATA = {
           "title": "PERFORMANCEUGE",
           "kind": "temauge",
           "teachingDays": 5,
-          "teachingHours": 25.0,
-          "ubakHours": 14.0,
+          "teachingHours": 25,
+          "ubakHours": 14,
           "overnightNights": 0,
           "flyttedag": false,
           "notes": "Temauge — 56% UBAK"
@@ -1121,7 +1114,7 @@ const SEED_DATA = {
           "title": "NORMAL + RESTITUTION FREDAG",
           "kind": "normal",
           "teachingDays": 4,
-          "teachingHours": 18.0,
+          "teachingHours": 18,
           "ubakHours": 9.5,
           "overnightNights": 0,
           "flyttedag": true,
@@ -1138,7 +1131,7 @@ const SEED_DATA = {
           "title": "NORMAL + U-DAYS + AFREJSE LA SANTA",
           "kind": "normal",
           "teachingDays": 5,
-          "teachingHours": 22.0,
+          "teachingHours": 22,
           "ubakHours": 11.5,
           "overnightNights": 1,
           "flyttedag": true,
@@ -1149,8 +1142,8 @@ const SEED_DATA = {
           "title": "REJSEUGE (La Santa / Skitur / Hjemme)",
           "kind": "rejseuge",
           "teachingDays": 6,
-          "teachingHours": 30.0,
-          "ubakHours": 16.0,
+          "teachingHours": 30,
+          "ubakHours": 16,
           "overnightNights": 6,
           "flyttedag": false,
           "notes": "6-7 overnatninger ude — 53% UBAK"
@@ -1182,7 +1175,7 @@ const SEED_DATA = {
           "title": "UDFORDRINGSDØGN + PÅSKE",
           "kind": "temauge",
           "teachingDays": 5,
-          "teachingHours": 21.0,
+          "teachingHours": 21,
           "ubakHours": 11.5,
           "overnightNights": 0,
           "flyttedag": false,
@@ -1248,7 +1241,7 @@ const SEED_DATA = {
           "title": "NORMAL + 5. KL + KR. HIMMELFART & GENSYNSW.",
           "kind": "normal",
           "teachingDays": 4,
-          "teachingHours": 20.0,
+          "teachingHours": 20,
           "ubakHours": 11.2,
           "overnightNights": 0,
           "flyttedag": true,
@@ -1293,8 +1286,8 @@ const SEED_DATA = {
           "title": "ADVENTUREREJSE (Østrig)",
           "kind": "rejseuge",
           "teachingDays": 5,
-          "teachingHours": 25.0,
-          "ubakHours": 14.0,
+          "teachingHours": 25,
+          "ubakHours": 14,
           "overnightNights": 5,
           "flyttedag": false,
           "notes": "5 overnatninger — 56% UBAK"
@@ -1315,8 +1308,8 @@ const SEED_DATA = {
           "title": "FOLKEMØDET",
           "kind": "temauge",
           "teachingDays": 5,
-          "teachingHours": 22.0,
-          "ubakHours": 15.0,
+          "teachingHours": 22,
+          "ubakHours": 15,
           "overnightNights": 3,
           "flyttedag": true,
           "notes": "Folkemødet på Bornholm ons-lør"
@@ -1326,8 +1319,8 @@ const SEED_DATA = {
           "title": "OUTROUGE",
           "kind": "temauge",
           "teachingDays": 5,
-          "teachingHours": 22.0,
-          "ubakHours": 14.0,
+          "teachingHours": 22,
+          "ubakHours": 14,
           "overnightNights": 0,
           "flyttedag": false,
           "notes": "Afslutning 27/6"
@@ -4676,7 +4669,7 @@ const SEED_DATA = {
           "section": 2,
           "label": "Lærerne (inkl. maks. 25% timelærere)",
           "checked": true,
-          "targetView": "teachers"
+          "targetView": "courseteachers"
         }
       ],
       "specialWeeks": [
@@ -5618,8 +5611,4 @@ const SEED_DATA = {
       ]
     }
   }
-};
-
-export function createInitialSeed() {
-  return JSON.parse(JSON.stringify(SEED_DATA));
 }

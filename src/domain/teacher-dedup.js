@@ -440,6 +440,32 @@ export function canonicalizeSemesterTeacherRefs(semester, aliasMap) {
     remapField(trItem, 'deletedBy');
   }
 
+  if (semester.teacherEmploymentOverrides && typeof semester.teacherEmploymentOverrides === 'object') {
+    /** @type {Record<string, string>} */
+    const curMap = semester.teacherEmploymentOverrides;
+    /** @type {Record<string, string>} */
+    const nextMap = {};
+    let mapChanged = false;
+    for (const [rawKey, empVal] of Object.entries(curMap)) {
+      if (empVal !== 'fast' && empVal !== 'timelaerer') {
+        mapChanged = true;
+        continue;
+      }
+      const res = remapToken(rawKey, aliasMap);
+      const targetKey = String(res.changed && res.next ? res.next : rawKey).trim();
+      if (!targetKey) {
+        mapChanged = true;
+        continue;
+      }
+      if (res.changed) mapChanged = true;
+      nextMap[targetKey] = empVal;
+    }
+    if (mapChanged) {
+      semester.teacherEmploymentOverrides = nextMap;
+      fixes += 1;
+    }
+  }
+
   return fixes;
 }
 

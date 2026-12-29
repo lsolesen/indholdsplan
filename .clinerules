@@ -1,0 +1,18 @@
+# Cline Arbejdsgang & Token-økonomi (.clinerules)
+
+Læs filkortet i `AGENTS.md` først for at gå direkte til de rette moduler i stedet for at søge bredt.
+
+## 1. Værktøjs- & Token-disciplin
+- **Søg før du læser:** Brug `search_files` med funktionsnavne, DOM-ID'er eller CSS-klasser før du åbner filer.
+- **Rør aldrig data-, arkiv- og cache-filer:** Læs eller søg ALDRIG i `public/seeds/`, `public/archive/`, `public/songbooks/`, `src/data/seed-*.js`, `.fallow/`, `dist/` eller `package-lock.json`, medmindre brugeren eksplicit beder om det.
+- **Kirurgiske rettelser:** Brug altid `replace_in_file` frem for `write_to_file` på eksisterende filer.
+- **Hold filstørrelsen nede:** Små UI-/styling-rettelser løses i den eksisterende fil. Ved nye features eller større udvidelser følges 600-linjers reglen i `AGENTS.md` (udtræk et under-modul frem for at puste en eksisterende fil op).
+
+## 2. Kommandoer & Verificering
+- **Undervejs:** Kør kun den relevante Vitest-fil fra filkortet i `AGENTS.md`, fx:
+  - `npx vitest run tests/schedule-and-blocks.test.js`
+  - `npx vitest run tests/ui-views-smoke.test.js -t "<testnavn>"`
+- **Ved afslutning:** Kør `npm run lint:fix && npm run verify` én gang til sidst (tjekker `typecheck`, Biome, Fallow og alle Vitest-suiter).
+
+## 3. Svarstil
+- Svar kort og præcist på dansk uden lange kodegennemgange, brugeren selv kan se i diff'en.

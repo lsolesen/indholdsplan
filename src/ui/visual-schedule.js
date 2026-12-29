@@ -1,29 +1,24 @@
-import { parseSongsList } from '../data/songbook-service.js';
+/**
+ * Orchestrator for Visuel Skemaeditor (src/ui/visual-schedule.js) — header/palet, gitter, drag-and-drop og events ligger i src/ui/visual-schedule-*.js.
+ */
 import {
   computeVisualScheduleStats,
   evaluateDayViggoStatus,
-  formatChecklistWeekSpanShort,
-  formatShortDayMonth,
   getWeekDatesMap,
-  normalizeScheduleForColumns,
-  resolveScheduleBlockLink
+  normalizeScheduleForColumns
 } from '../domain/calendar-engine.js';
-import { createUniqueScheduleBlockId, healScheduleBlocksArray } from '../domain/schedule-block-id.js';
-import { computeDayBlocksSideBySideLayout, formatBlockHorizontalStyle } from '../domain/schedule-layout.js';
+import { healScheduleBlocksArray } from '../domain/schedule-block-id.js';
 import {
   DAYS_5,
   DAYS_7,
-  DISRUPTION_PALETTE,
   NORMAL_PALETTE,
   SPECIAL_WEEK_PALETTE,
   TIMELINE_CONFIG
 } from '../domain/schedule-palette.js';
-import { minutesToTime, snap5, timeToMinutes } from '../domain/schedule-time.js';
+import { timeToMinutes } from '../domain/schedule-time.js';
 import { stripInheritedBlocksForTrackSave } from '../domain/special-week-tracks.js';
-import { normalizeLinksArray } from './links-helper.js';
-import { bindPaletteEditorLogic } from './palette-editor.js';
 import { bindRichEditors, createCompactNoteEditorHtml } from './rich-editor.js';
-import { bindScheduleImportModalLogic, renderScheduleImportModalHtml } from './schedule-import-modal.js';
+import { renderScheduleImportModalHtml } from './schedule-import-modal.js';
 import { renderScheduleListViewHtml } from './schedule-list-view.js';
 import {
   measurePresentationAvailableBodyHeight,
@@ -31,14 +26,17 @@ import {
   renderHousePulseModal,
   renderPresentationOverlayHtml
 } from './schedule-overlays.js';
-import { openBrandedWeekPrint } from './schedule-print.js';
-import { escapeHtml, showToast, showUndoToast } from './utils.js';
+import { renderVisualScheduleBlockModalHtml } from './visual-schedule-block-modal.js';
+import { bindVisualScheduleDragAndResizeEvents } from './visual-schedule-dnd.js';
+import { bindVisualScheduleToolbarAndModalEvents } from './visual-schedule-events.js';
+import { renderVisualScheduleGridHtml } from './visual-schedule-grid.js';
 import {
-  bindVisualScheduleBlockModalEvents,
-  renderVisualScheduleBlockModalHtml
-} from './visual-schedule-block-modal.js';
+  buildActiveDisruptionList,
+  buildChecklistChips,
+  renderVisualSchedulePaletteHtml,
+  renderVisualScheduleTopHeaderHtml
+} from './visual-schedule-header-palette.js';
 
-let activeDragPayload = null;
 /** @type {(() => void) | null} */
 let cleanupPresentationViewportSync = null;
 
@@ -47,17 +45,6 @@ function clearPresentationViewportSync() {
     cleanupPresentationViewportSync();
     cleanupPresentationViewportSync = null;
   }
-}
-
-/**
- * @param {Element | null | undefined} ghostEl
- */
-function resetDropGhostEl(ghostEl) {
-  if (!(ghostEl instanceof HTMLElement)) return;
-  ghostEl.classList.add('hidden');
-  ghostEl.classList.remove('is-compact-30');
-  ghostEl.innerHTML = '';
-  ghostEl.removeAttribute('style');
 }
 
 function supportsBrowserNativeFullscreen() {
@@ -86,97 +73,6 @@ function exitBrowserNativeFullscreen() {
     const p = document.exitFullscreen?.();
     if (p && typeof p.catch === 'function') p.catch(() => {});
   } catch {}
-}
-let lastDragEndTs = 0;
-/** @type {Record<string, boolean>} */
-const paletteSectionOpenState = {
-  checklist: true,
-  disruptions: true,
-  special: true,
-  normal_extra: false,
-  normal_base: true
-};
-
-if (typeof window !== 'undefined' && !window.__vihGlobalVschedDragGuard) {
-  window.__vihGlobalVschedDragGuard = true;
-  const forceResetBodyDrag = () => {
-    activeDragPayload = null;
-    document.body?.classList.remove('is-dragging-vsched');
-    document
-      .querySelectorAll('.vsched-block.is-being-moved')
-      .forEach((el) => el.classList.remove('is-being-moved'));
-    document.querySelectorAll('.vsched-drop-col.drag-over').forEach((c) => c.classList.remove('drag-over'));
-    document.querySelectorAll('.drop-ghost').forEach((g) => resetDropGhostEl(g));
-  };
-  window.addEventListener(
-    'dragend',
-    () => {
-      lastDragEndTs = Date.now();
-      forceResetBodyDrag();
-    },
-    true
-  );
-  window.addEventListener(
-    'drop',
-    () => {
-      lastDragEndTs = Date.now();
-      setTimeout(forceResetBodyDrag, 0);
-    },
-    true
-  );
-  window.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && document.body?.classList.contains('is-dragging-vsched')) {
-      forceResetBodyDrag();
-    }
-  });
-  window.addEventListener(
-    'mousedown',
-    () => {
-      // Sikkerhedsnet: hvis et tidligere træk blev afbrudt udenfor vinduet, må skemabrikker aldrig være låst ved næste klik!
-      if (document.body?.classList.contains('is-dragging-vsched')) {
-        forceResetBodyDrag();
-      }
-    },
-    true
-  );
-}
-
-const GROUP_TO_VIEW = {
-  idraet_b1: 'idraet',
-  idraet_b2: 'idraet',
-  kompetence: 'kompetence',
-  inspiration: 'inspiration',
-  dgl: 'dgl',
-  faelles: 'faelles'
-};
-
-function buildEditorBlockHoverHint(b, link, hasOverwrites) {
-  if (b._isInheritedCommon) {
-    return `🌐 Fællesskema: ${b.title} (${b.start}–${b.end}) — Klik for at tilpasse eller undtage på dette spor`;
-  }
-  if (b._fromSubTrackId) {
-    return `${b._fromSubTrackIcon || '🎯'} ${b._fromSubTrackName}: ${b._origTitle || b.title} (${b.start}–${b.end}) — Klik for at åbne sporet`;
-  }
-  if (b._fromSpecialDayId) {
-    return `${b._fromSpecialDayTitle}: ${b.title} (${b.start}–${b.end}) — Klik for at redigere forløbets detailplan`;
-  }
-  const base = `${b.staffOnly ? '🔒 [Kun lærere] ' : ''}${b.title} (${b.start}–${b.end})${(b.teacherNote || '').trim() ? ` — 🔒 Lærernote: ${b.teacherNote.trim()}` : ''}`;
-  if (hasOverwrites) {
-    const names = [...new Set(b._overwrites.map((o) => o.title))].join(', ');
-    return `${base} — Aflyser: ${names}`;
-  }
-  if (link?.kind === 'single') {
-    const les = link.lesson;
-    if (les?.cancelled) return `${base} — Aflyst`;
-    return `${base} — ${les?.title || 'Klik for at planlægge dagens indhold'}`;
-  }
-  if (link?.kind === 'parallel') {
-    const plannedCnt = link.items.filter(
-      (it) => it.lesson && (it.lesson.title || '').trim() && !it.lesson.cancelled
-    ).length;
-    return `${base} — Klik for at se dagens ${link.items.length} hold (${plannedCnt}/${link.items.length} har emne)`;
-  }
-  return base;
 }
 
 /** @type {Map<string, { bySig: Record<string, { left: number, top: number }> }>} */
@@ -214,23 +110,6 @@ function updatePersistedVschedPrefs(patch) {
   try {
     sessionStorage.setItem(VSCHED_PREFS_STORAGE_KEY, JSON.stringify(persistedVschedViewPrefs));
   } catch {}
-}
-/** @type {HTMLCanvasElement | null} */
-let emptyDragCanvas = null;
-
-function getTransparentDragCanvas() {
-  if (typeof document === 'undefined') return null;
-  if (emptyDragCanvas && document.body.contains(emptyDragCanvas)) return emptyDragCanvas;
-  const c = document.createElement('canvas');
-  c.width = 1;
-  c.height = 1;
-  c.id = 'vsched-empty-drag-canvas';
-  c.setAttribute('aria-hidden', 'true');
-  c.style.cssText =
-    'position:fixed;left:-9999px;top:-9999px;width:1px;height:1px;opacity:0;pointer-events:none;';
-  document.body.appendChild(c);
-  emptyDragCanvas = c;
-  return c;
 }
 
 /**
@@ -358,6 +237,7 @@ export function mountVisualScheduleEditor(
     extraActionsHtml = '',
     contextBadge = '',
     contextTone = 'live',
+    compactHeader = false,
     moreMenuItems = [],
     emptyStarterActions = [],
     allowClearSchedule = false,
@@ -377,7 +257,6 @@ export function mountVisualScheduleEditor(
   const days =
     Array.isArray(customDays) && customDays.length > 0 ? customDays : dayCount === 7 ? DAYS_7 : DAYS_5;
   const healedIncoming = healScheduleBlocksArray((schedule || []).map((b) => ({ ...b })));
-  let items = normalizeScheduleForColumns(healedIncoming.list, customDays);
   const schedScrollKey = [
     mode || 'default',
     semester?.id || semesterTitle || '',
@@ -390,9 +269,33 @@ export function mountVisualScheduleEditor(
   const pendingEntry = pendingEditIdByScheduleKey.get(schedScrollKey) || null;
   pendingEditIdByScheduleKey.delete(schedScrollKey);
   const resumedEditId = pendingEntry && pendingEntry.expiresAt >= Date.now() ? pendingEntry.id : null;
-  let editingId = initialEditBlockId || resumedEditId || null;
-  /** @type {string | null} */
-  let unsavedDraftBlockId = null;
+
+  const checklistChips = buildChecklistChips(weekChecklistItems);
+  const initialDisruptions = buildActiveDisruptionList(disruptionPalette);
+  const state = {
+    items: normalizeScheduleForColumns(healedIncoming.list, customDays),
+    editingId: initialEditBlockId || resumedEditId || null,
+    /** @type {string | null} */
+    unsavedDraftBlockId: null,
+    /** @type {'list' | 'grid'} */
+    viewLayout: persistedVschedViewPrefs.viewLayout,
+    showListPauses: persistedVschedViewPrefs.showListPauses,
+    /** @type {'staff' | 'student'} */
+    previewAudience: persistedVschedViewPrefs.previewAudience,
+    showHousePulseModal: false,
+    showSpecialSongsToggle: false,
+    /** @type {string | null} */
+    dayCheckInfoKey: null,
+    showPresentationModal: false,
+    showPaletteEditorModal: false,
+    showScheduleImportModal: false,
+    presentationZoom: 'fit',
+    measuredPresentBodyH: 0,
+    startH: TIMELINE_CONFIG.startHour,
+    endH: TIMELINE_CONFIG.endHour,
+    taggedDisruptions: initialDisruptions,
+    allPaletteItems: [...NORMAL_PALETTE, ...initialDisruptions, ...SPECIAL_WEEK_PALETTE, ...checklistChips]
+  };
 
   const focusModalTitleInput = () => {
     const titleInp = /** @type {HTMLInputElement | null} */ (
@@ -425,9 +328,9 @@ export function mountVisualScheduleEditor(
     typeof rawOnChange === 'function'
       ? (nextCleanSched) => {
           captureScheduleScrollState(schedScrollKey, container);
-          if (editingId) {
+          if (state.editingId) {
             pendingEditIdByScheduleKey.set(schedScrollKey, {
-              id: editingId,
+              id: state.editingId,
               expiresAt: Date.now() + 1500
             });
           } else {
@@ -463,28 +366,15 @@ export function mountVisualScheduleEditor(
           return res;
         }
       : null;
-  /** @type {'list' | 'grid'} */ let viewLayout = persistedVschedViewPrefs.viewLayout; // 'grid' (standard som nu) | 'list' (dag-for-dag listevisning)
-  let showListPauses = persistedVschedViewPrefs.showListPauses;
-  /** @type {'staff' | 'student'} */
-  /** @type {'staff' | 'student'} */ let previewAudience = persistedVschedViewPrefs.previewAudience;
-  let showHousePulseModal = false;
-  let showSpecialSongsToggle = false;
-  let dayCheckInfoKey = null;
-  let showPresentationModal = false;
-  let showPaletteEditorModal = false;
-  let showScheduleImportModal = false;
-  let presentationZoom = 'fit'; // 'fit' | 'large' | 'xlarge'
-  let measuredPresentBodyH = 0;
+
   const closePresentationOverlay = () => {
-    showPresentationModal = false;
-    measuredPresentBodyH = 0;
+    state.showPresentationModal = false;
+    state.measuredPresentBodyH = 0;
     clearPresentationViewportSync();
     exitBrowserNativeFullscreen();
   };
-  const pxPerHour = TIMELINE_CONFIG.pixelPerHour;
-  let startH = TIMELINE_CONFIG.startHour;
-  let endH = TIMELINE_CONFIG.endHour;
 
+  const pxPerHour = TIMELINE_CONFIG.pixelPerHour;
   const datesMap =
     Array.isArray(customDays) && customDays.length > 0
       ? Object.fromEntries(customDays.map((c) => [c.key, c.isoDate]))
@@ -493,104 +383,11 @@ export function mountVisualScheduleEditor(
         : null;
   const holidayMap = new Map(((semester && semester.holidays) || []).map((h) => [h.date, h.name]));
   const teacherMap = new Map((teachersList || []).map((t) => [t.id, t]));
-
-  const checklistChips = (weekChecklistItems || []).map((c, i) => {
-    const spanTxt = formatChecklistWeekSpanShort(c);
-    return {
-      id: `chk_chip_${i}`,
-      checklistId: c.id,
-      isDisruption: true,
-      spanBadge: spanTxt,
-      title: `📌 ${c.title}`,
-      cleanTitle: c.title,
-      color: '#ec4899',
-      textColor: '#ffffff',
-      duration: 60,
-      type: 'samvaer',
-      ubakPct: 0
-    };
-  });
-
-  const getActiveDisruptionList = () => {
-    const src =
-      Array.isArray(disruptionPalette) && disruptionPalette.length > 0
-        ? disruptionPalette
-        : Array.isArray(window.__vihSettings?.customDisruptionPalette) &&
-            window.__vihSettings.customDisruptionPalette.length > 0
-          ? window.__vihSettings.customDisruptionPalette
-          : DISRUPTION_PALETTE;
-    return src.map((d) => ({
-      defaultStart: '10:00',
-      quickOnOffDay: false,
-      ...d,
-      isDisruption: !d.staffOnly
-    }));
-  };
-  let taggedDisruptions = getActiveDisruptionList();
-  let allPaletteItems = [...NORMAL_PALETTE, ...taggedDisruptions, ...SPECIAL_WEEK_PALETTE, ...checklistChips];
-
-  function chipHtml(p) {
-    return `
-      <div class="palette-chip" draggable="true" data-pid="${escapeHtml(p.id)}" style="background:${p.color};color:${p.textColor};" title="${escapeHtml(p.title)}${p.spanBadge ? ' (' + p.spanBadge + ')' : ''}">
-        <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(p.title)}</span>
-        <span class="palette-dur">${p.spanBadge ? escapeHtml(p.spanBadge) : `${p.duration}m`}</span>
-      </div>
-    `;
-  }
-
-  function renderPaletteSectionHtml(secKey, secTitle, chipsArr, extraActionHtml = '') {
-    if (!chipsArr.length) return '';
-    const isOpen = paletteSectionOpenState[secKey] !== false;
-    return `
-      <details class="pal-sec" data-pal-sec="${escapeHtml(secKey)}" ${isOpen ? 'open' : ''}>
-        <summary class="pal-sec-summary">
-          <span class="vsched-palette-title" style="margin:0;">${escapeHtml(secTitle)} (${chipsArr.length})</span>
-          <span class="pal-sec-right">
-            ${extraActionHtml}
-            <span class="summary-chevron is-sm" aria-hidden="true"><svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="5 7.5 10 12.5 15 7.5"></polyline></svg></span>
-          </span>
-        </summary>
-        <div class="pal-sec-body">
-          ${chipsArr.map(chipHtml).join('')}
-        </div>
-      </details>
-    `;
-  }
-
-  function renderPaletteHtml() {
-    if (mode === 'special') {
-      return `
-        <div class="vsched-palette">
-          ${renderPaletteSectionHtml('checklist', 'Ugens tjekliste', checklistChips)}
-          ${renderPaletteSectionHtml('special', 'Rejse- & Temabrikker', SPECIAL_WEEK_PALETTE)}
-          ${renderPaletteSectionHtml('normal_extra', 'Normale fagblokke', NORMAL_PALETTE)}
-        </div>
-      `;
-    }
-    if (mode === 'week_override') {
-      const editBtn = onSaveDisruptionPalette
-        ? '<button type="button" class="pal-edit-link-btn btn-open-pal-editor" title="Tilpas dine hurtig-indslag og brikker">✎ Tilpas</button>'
-        : '';
-      return `
-        <div class="vsched-palette">
-          ${renderPaletteSectionHtml('checklist', 'Ugens tjekliste', checklistChips)}
-          ${renderPaletteSectionHtml('disruptions', 'Forstyrrelser & Indslag', taggedDisruptions, editBtn)}
-          ${renderPaletteSectionHtml('normal_extra', 'Normale fagblokke', NORMAL_PALETTE)}
-        </div>
-      `;
-    }
-    return `
-      <div class="vsched-palette">
-        ${renderPaletteSectionHtml('normal_base', 'Fagblokke (Normaluge)', NORMAL_PALETTE)}
-      </div>
-    `;
-  }
-
-  const inheritedSeedBlocks = items.filter((x) => x._isInheritedCommon);
+  const inheritedSeedBlocks = state.items.filter((x) => x._isInheritedCommon);
 
   function commit(newItems) {
     const cleanOwn = stripInheritedBlocksForTrackSave(newItems);
-    items = [...inheritedSeedBlocks, ...cleanOwn];
+    state.items = [...inheritedSeedBlocks, ...cleanOwn];
     render();
     if (onChange) onChange(cleanOwn);
   }
@@ -648,11 +445,16 @@ export function mountVisualScheduleEditor(
         ? weekObj ||
           (semester && weekNum ? (semester.weeks || []).find((w) => w.week === Number(weekNum)) : null)
         : null;
-    taggedDisruptions = getActiveDisruptionList();
-    allPaletteItems = [...NORMAL_PALETTE, ...taggedDisruptions, ...SPECIAL_WEEK_PALETTE, ...checklistChips];
+    state.taggedDisruptions = buildActiveDisruptionList(disruptionPalette);
+    state.allPaletteItems = [
+      ...NORMAL_PALETTE,
+      ...state.taggedDisruptions,
+      ...SPECIAL_WEEK_PALETTE,
+      ...checklistChips
+    ];
 
     const stats = computeVisualScheduleStats(
-      items,
+      state.items,
       ['man', 'tir', 'ons', 'tor', 'fre', 'lor', 'son'],
       effBase,
       customDays,
@@ -663,10 +465,8 @@ export function mountVisualScheduleEditor(
     const hasAnyStaffItems = annotatedItems.some(
       (b) => !b._isOverwritten && (b.staffOnly || Boolean((b.teacherNote || '').trim()))
     );
-    // Behold brugerens valgte previewAudience på tværs af ugeskift
     const dayStatusMap = stats.dayStatusMap || {};
 
-    // Beregn Viggo-status pr. dag (vises KUN på dage der afviger fra standard-grundskemaet!)
     const viggoByDay = {};
     const viggoEntriesForWeek = [];
     let viggoSyncedCount = 0;
@@ -700,168 +500,61 @@ export function mountVisualScheduleEditor(
       }
     }
 
-    // Udvid automatisk tidslinjen hvis en rejse/temauge har nat- eller sen-aften moduler (fx kl. 04:00 afrejse til La Santa)
-    startH = TIMELINE_CONFIG.startHour;
-    endH = TIMELINE_CONFIG.endHour;
+    state.startH = TIMELINE_CONFIG.startHour;
+    state.endH = TIMELINE_CONFIG.endHour;
     for (const b of annotatedItems) {
       if (b._isOverwritten) continue;
       const sm = timeToMinutes(b.start);
       const em = timeToMinutes(b.end);
-      if (sm < startH * 60) startH = Math.max(0, Math.floor(sm / 60));
-      if (em > endH * 60) endH = Math.min(24, Math.ceil(em / 60));
+      if (sm < state.startH * 60) state.startH = Math.max(0, Math.floor(sm / 60));
+      if (em > state.endH * 60) state.endH = Math.min(24, Math.ceil(em / 60));
     }
-    const totalHeight = (endH - startH) * pxPerHour;
+    const totalHeight = (state.endH - state.startH) * pxPerHour;
     const hoursArr = [];
-    for (let h = startH; h <= endH; h++) hoursArr.push(h);
+    for (let h = state.startH; h <= state.endH; h++) hoursArr.push(h);
 
-    const ownEditableBlocks = stripInheritedBlocksForTrackSave(items);
-    const canClearNow = Boolean(!readOnly && allowClearSchedule && ownEditableBlocks.length > 0);
-    const effContextBadge =
-      contextBadge ||
-      (mode === 'base'
-        ? '🗓️ Grundskema'
-        : mode === 'week_override'
-          ? '✓ Gældende ugeskema'
-          : '✓ Gældende skema');
+    const ownEditableBlocks = stripInheritedBlocksForTrackSave(state.items);
 
-    const activeMenuItems = [
-      ...(Array.isArray(moreMenuItems) ? moreMenuItems.filter(Boolean) : []),
-      ...(!readOnly
-        ? [
-            {
-              id: '__open_text_import__',
-              dividerBefore: (Array.isArray(moreMenuItems) ? moreMenuItems.filter(Boolean).length : 0) > 0,
-              label: '📋 Importér / Eksportér tekst (AI)...',
-              sub: 'Indsæt skema fra billede/AI eller redigér som tekst'
-            }
-          ]
-        : []),
-      ...(canClearNow
-        ? [
-            {
-              id: '__clear_schedule__',
-              label: '🧹 Tøm skemaet helt',
-              sub: `Fjerner alle ${ownEditableBlocks.length} egne moduler i dette skema`,
-              danger: true
-            }
-          ]
-        : [])
-    ];
+    topSlot.innerHTML = renderVisualScheduleTopHeaderHtml({
+      items: state.items,
+      readOnly,
+      allowClearSchedule,
+      contextBadge,
+      contextTone,
+      compactHeader,
+      moreMenuItems,
+      viewLayout: state.viewLayout,
+      stats,
+      viggoEntriesForWeek,
+      viggoSyncedCount,
+      onBatchViggoWeek,
+      extraActionsHtml,
+      semester,
+      weekNum,
+      mode,
+      hasAnyStaffItems,
+      previewAudience: state.previewAudience,
+      title,
+      emptyStarterActions
+    });
+    updatePersistedVschedPrefs({
+      previewAudience: /** @type {'staff' | 'student'} */ (state.previewAudience)
+    });
+    updatePersistedVschedPrefs({ viewLayout: /** @type {'list' | 'grid'} */ (state.viewLayout) });
 
-    topSlot.innerHTML = `
-      <div class="vsched-header-box">
-        <div class="vsched-header-top">
-          <div class="vsched-context-id">
-            <span class="vsched-ctx-badge is-${escapeHtml(contextTone)}">${escapeHtml(effContextBadge)}</span>
-            <strong class="vsched-ctx-title">${escapeHtml(title)}</strong>
-          </div>
-
-          <div class="vsched-utility-corner">
-            ${extraActionsHtml}
-            ${
-              semester && weekNum && mode === 'week_override'
-                ? `
-              <button type="button" class="btn btn-outline btn-sm" id="btn-house-pulse" title="Se dagens og ugens aktiviteter på tværs af huset">🏠 I huset</button>
-            `
-                : ''
-            }
-            ${
-              hasAnyStaffItems
-                ? `
-              <div class="seg-group vsched-aud-toggle" role="group" aria-label="Skift mellem lærer- og elevudgave">
-                <button type="button" class="seg-btn btn-vsched-aud ${previewAudience === 'staff' ? 'active' : ''}" data-vaud="staff" title="Vis fuld lærerudgave inkl. 🔒 lærerbrikker og interne noter">🔒 Lærer</button>
-                <button type="button" class="seg-btn btn-vsched-aud ${previewAudience === 'student' ? 'active' : ''}" data-vaud="student" title="Forhåndsvis og print ren elevudgave uden 🔒 lærerbrikker og interne noter">👀 Elev</button>
-              </div>
-            `
-                : ''
-            }
-            <div class="seg-group vsched-view-toggle" role="group" aria-label="Skift mellem skema- og listevisning">
-              <button type="button" class="seg-btn btn-vsched-layout ${viewLayout === 'grid' ? 'active' : ''}" data-vlayout="grid" title="Vis som klassisk tidsskema">▦ Skema</button>
-              <button type="button" class="seg-btn btn-vsched-layout ${viewLayout === 'list' ? 'active' : ''}" data-vlayout="list" title="Vis som overskuelig dag-for-dag liste">☰ Liste</button>
-            </div>
-            <button type="button" class="btn btn-outline btn-sm" id="btn-vsched-print" title="Udskriv skema (A4)">🖨 Print</button>
-            <button type="button" class="btn btn-outline btn-sm vsched-fullscreen-corner-btn" id="btn-vsched-present" title="Fuldskærm / Lærermøde-visning" aria-label="Åbn i fuldskærm">⛶</button>
-            ${
-              activeMenuItems.length > 0
-                ? `
-              <div class="more-menu-wrap" id="vsched-more-menu-wrap">
-                <button type="button" class="btn btn-outline btn-sm" id="btn-vsched-more-trigger" title="Skabeloner, skemaeksempler, spor og rydning" aria-label="Flere skemavalg">⋯</button>
-                <div class="more-menu-dropdown is-right hidden" id="vsched-more-dropdown">
-                  ${activeMenuItems
-                    .map(
-                      (mi, idx) => `
-                    ${mi.dividerBefore ? '<div class="more-menu-sep"></div>' : ''}
-                    <button type="button" class="more-menu-item btn-vsched-more-item ${mi.danger ? 'is-danger-item' : ''}" data-midx="${idx}">
-                      <span>${escapeHtml(mi.label)}</span>
-                      ${mi.sub ? `<small>${escapeHtml(mi.sub)}</small>` : ''}
-                    </button>
-                  `
-                    )
-                    .join('')}
-                </div>
-              </div>
-            `
-                : ''
-            }
-          </div>
-        </div>
-
-        <div class="vsched-stats-strip">
-          <div class="vsched-stats">
-            <span class="vstat ${stats.hours >= 21 ? 'ok' : 'warn'}"><strong>${stats.hours}</strong> UV-timer</span>
-            <span class="vstat"><strong>${stats.samvaerHours}</strong> t. pæd. samvær</span>
-            <span class="vstat ${stats.ubakPct >= 50 ? 'ok' : ''}"><strong>${stats.ubakPct}%</strong> UBAK (${stats.ubakHours} t.)</span>
-            <span class="vstat ${stats.daysCount >= 5 ? 'ok' : 'warn'}" title="Mindst 2 afsnit på forskellige sider af et hovedmåltid"><strong>${stats.daysCount}</strong> hele dage</span>
-            ${
-              viggoEntriesForWeek.length > 0 && onBatchViggoWeek
-                ? `
-              <button type="button" class="vstat vstat-viggo-btn ${viggoSyncedCount === viggoEntriesForWeek.length ? 'is-all-synced' : ''}" id="btn-viggo-week-batch" title="Klik for at markere alle ${viggoEntriesForWeek.length} tilpassede dage som lagt i Viggo (eller nulstille)">
-                <span class="viggo-mini-dot ${viggoSyncedCount === viggoEntriesForWeek.length ? 'is-synced' : 'is-pending'}"></span>
-                Viggo: <strong>${viggoSyncedCount}/${viggoEntriesForWeek.length}</strong>${viggoSyncedCount === viggoEntriesForWeek.length ? ' ✓' : ''}
-              </button>
-            `
-                : ''
-            }
-          </div>
-        </div>
-
-        ${
-          !readOnly &&
-          ownEditableBlocks.length === 0 &&
-          Array.isArray(emptyStarterActions) &&
-          emptyStarterActions.length > 0
-            ? `
-          <div class="vsched-empty-starter">
-            <span class="small"><strong>Kom hurtigt i gang med dette skema:</strong> Træk brikker ind fra venstre, klik i en kolonne — eller start med:</span>
-            <div class="vsched-es-btns">
-              ${emptyStarterActions
-                .map(
-                  (sa, idx) => `
-                <button type="button" class="btn btn-sm ${sa.primary ? 'btn-primary' : 'btn-outline'} btn-vsched-starter-act" data-sidx="${idx}" title="${escapeHtml(sa.hint || '')}">
-                  ${escapeHtml(sa.label)}
-                </button>
-              `
-                )
-                .join('')}
-              <button type="button" class="btn btn-sm btn-outline" id="btn-vsched-open-import-empty" title="Indsæt skema som tekst eller kopiér AI-prompt til at aflæse et billede/PDF af skemaet">
-                📋 Indsæt fra tekst / AI
-              </button>
-            </div>
-          </div>
-        `
-            : ''
-        }
-      </div>
-    `;
-    updatePersistedVschedPrefs({ previewAudience: /** @type {'staff' | 'student'} */ (previewAudience) });
-    updatePersistedVschedPrefs({ viewLayout: /** @type {'list' | 'grid'} */ (viewLayout) });
-
-    const hidePalette = viewLayout === 'list' || readOnly;
-    palSlot.innerHTML = hidePalette ? '' : renderPaletteHtml();
+    const hidePalette = state.viewLayout === 'list' || readOnly;
+    palSlot.innerHTML = hidePalette
+      ? ''
+      : renderVisualSchedulePaletteHtml({
+          mode,
+          checklistChips,
+          taggedDisruptions: state.taggedDisruptions,
+          onSaveDisruptionPalette
+        });
     palSlot.classList.toggle('hidden', hidePalette);
     mainEl?.classList.toggle('is-no-palette', hidePalette);
 
-    if (viewLayout === 'list') {
+    if (state.viewLayout === 'list') {
       gridSlot.innerHTML = renderScheduleListViewHtml({
         days,
         annotatedItems,
@@ -875,264 +568,51 @@ export function mountVisualScheduleEditor(
         semester,
         weekNum,
         mode,
-        showPauses: showListPauses,
-        audience: previewAudience,
+        showPauses: state.showListPauses,
+        audience: state.previewAudience,
         readOnly,
         isPresentation: false,
         showCog: Boolean(mode === 'week_override' && onToggleOffDay)
       });
     } else {
-      gridSlot.innerHTML = `
-          <div class="vsched-grid-scroll">
-            <div class="vsched-grid-head" style="grid-template-columns: 42px repeat(${days.length}, minmax(${days.length > 5 ? 120 : 130}px, 1fr));">
-              <div class="vsched-corner">Tid</div>
-              ${days
-                .map((d, dIdx) => {
-                  const dc = stats.dayChecks[d.key] || {
-                    morning: false,
-                    afternoon: false,
-                    evening: false,
-                    count: 0,
-                    fullDay: false
-                  };
-                  const iso = datesMap ? datesMap[d.key] : '';
-                  const holName = iso ? holidayMap.get(iso) : '';
-                  const dSt = dayStatusMap[d.key];
-                  const isOff = dSt?.kind === 'off_day';
-                  const isAlt = dSt?.kind === 'alt_program';
-                  const isHolClosed = dSt?.kind === 'holiday';
-                  const isSpecDay = dSt?.kind === 'special_day';
-
-                  const isStartCol =
-                    travelMeta?.startTime &&
-                    ((travelMeta.startDate && iso === travelMeta.startDate) ||
-                      (!travelMeta.startDate && dIdx === 0));
-                  const isEndCol =
-                    travelMeta?.endTime &&
-                    ((travelMeta.endDate && iso === travelMeta.endDate) ||
-                      (!travelMeta.endDate && dIdx === days.length - 1));
-
-                  // Vis KUN advarsel (!) hvis dagen er en aktiv undervisningsdag der mangler skemabrikker før/efter måltider (ingen grøn ✓ når alt er i orden!)
-                  const showMealWarn = !dc.fullDay && !isHolClosed && !isOff;
-                  const warnTitle = `Advarsel: Kun ${dc.count}/2 krævede måltidssider (før/efter måltid) har skemabrikker på ${d.label} — klik for forklaring`;
-
-                  const showCog = mode === 'week_override' && onToggleOffDay && !isSpecDay;
-                  const cogActive = Boolean(isOff || isAlt || (holName && !isHolClosed));
-                  const vInfo = viggoByDay[d.key];
-                  const showViggo = Boolean(vInfo && vInfo.showDot);
-
-                  return `<div class="vsched-col-head ${isHolClosed || isOff ? 'is-holiday-col' : ''} ${isSpecDay || isAlt ? 'is-specday-col' : ''}">
-                  <div class="vcol-clean-header ${showCog ? 'has-cog' : ''}">
-                    ${
-                      showMealWarn || showViggo
-                        ? `
-                      <span class="vcol-badges-inline">
-                        ${showMealWarn ? `<button type="button" class="day-check-dot is-warn" data-day="${d.key}" title="${escapeHtml(warnTitle)}">!</button>` : ''}
-                        ${
-                          showViggo
-                            ? (
-                                () => {
-                                  const vCls =
-                                    vInfo.status === 'synced'
-                                      ? 'is-synced'
-                                      : vInfo.status === 'changed'
-                                        ? 'is-changed'
-                                        : 'is-pending';
-                                  const vTip =
-                                    vInfo.status === 'synced'
-                                      ? `✓ Lagt i Viggo${vInfo.record?.by ? ' (' + vInfo.record.by + ')' : ''} — klik for at fjerne markering`
-                                      : vInfo.status === 'changed'
-                                        ? '⚠️ Skemaet på dagen er ændret efter det blev lagt i Viggo — klik for at bekræfte opdateret i Viggo'
-                                        : 'Mangler i Viggo (særlig tilrettelse på dagen) — klik når dagen er lagt i Viggo';
-                                  return `<button type="button" class="viggo-day-dot ${vCls}" data-vkey="${escapeHtml(vInfo.viggoKey)}" data-vsig="${escapeHtml(vInfo.sig)}" title="${escapeHtml(vTip)}">V</button>`;
-                                }
-                              )()
-                            : ''
-                        }
-                      </span>
-                    `
-                        : ''
-                    }
-                    <span class="vcol-day-label">${escapeHtml(d.label)}</span>
-                    ${iso ? `<span class="vcol-date">${escapeHtml(formatShortDayMonth(iso))}</span>` : ''}
-                    ${
-                      showCog
-                        ? `
-                      <button type="button" class="vcol-cog-btn vcol-cog-float ${cogActive ? 'is-active' : ''}" data-day="${d.key}" title="Indstil dagstype (Normaldag, Alternativt program, Fridag eller Helligdags-override)">⚙️</button>
-                    `
-                        : ''
-                    }
-                  </div>
-                  ${isStartCol ? `<div class="vcol-travel-tag is-start" title="Start / Afrejse kl. ${escapeHtml(travelMeta.startTime)}">🛫 Start ${escapeHtml(travelMeta.startTime)}</div>` : ''}
-                  ${isEndCol ? `<div class="vcol-travel-tag is-end" title="Slut / Hjemkomst kl. ${escapeHtml(travelMeta.endTime)}">🛬 Slut ${escapeHtml(travelMeta.endTime)}</div>` : ''}
-                  ${
-                    isHolClosed
-                      ? `
-                    <div class="vcol-holiday-tag" title="${escapeHtml(holName)} (Undervisningsfri — klik ⚙️ i hjørnet for evt. override)">
-                      <span>🎉 ${escapeHtml(holName)}</span>
-                    </div>
-                  `
-                      : holName
-                        ? `
-                    <div class="vcol-holiday-tag" style="background:#dcfce7;color:#166534;" title="Helligdag med aktivt skema (klik ⚙️ i hjørnet for at lukke dagen igen)">
-                      <span>🎉 ${escapeHtml(holName)} (UV aktiv)</span>
-                    </div>
-                  `
-                        : ''
-                  }
-                  ${isAlt ? `<div class="vcol-altprog-tag" title="Normalfag udgår — eleverne har alternativt program">🔄 ${escapeHtml(dSt.label)}</div>` : ''}
-                  ${isOff ? `<div class="vcol-offday-tag" title="Undervisningsfri / Restitutionsdag">🏖️ ${escapeHtml(dSt.label)}</div>` : ''}
-                  ${isSpecDay ? `<button type="button" class="vcol-specday-tag btn-jump-specday" data-swid="${escapeHtml(dSt.specialWeekId)}" title="Klik for at redigere ${escapeHtml(dSt.label)}">${escapeHtml(dSt.icon)} ${escapeHtml(dSt.shortLabel)} ↗</button>` : ''}
-                </div>`;
-                })
-                .join('')}
-            </div>
-
-            <div class="vsched-grid-body" style="grid-template-columns: 42px repeat(${days.length}, minmax(${days.length > 5 ? 120 : 130}px, 1fr)); height:${totalHeight}px;">
-              <div class="vsched-hours-col">
-                ${hoursArr
-                  .slice(0, -1)
-                  .map(
-                    (h) =>
-                      `<div class="vsched-hour-label" style="height:${pxPerHour}px;">${String(h).padStart(2, '0')}:00</div>`
-                  )
-                  .join('')}
-              </div>
-
-              ${days
-                .map((d) => {
-                  const dayBlocks = annotatedItems.filter(
-                    (b) =>
-                      b.day === d.key &&
-                      !b._isOverwritten &&
-                      !b._underDisruptionMeal &&
-                      (previewAudience !== 'student' || !b.staffOnly)
-                  );
-                  const dayLayoutMap = computeDayBlocksSideBySideLayout(dayBlocks);
-                  const nonPauseBlocks = dayBlocks.filter((b) => b.type !== 'pause');
-                  const dSt = dayStatusMap[d.key];
-                  const isClosedDay = dSt?.kind === 'holiday' || dSt?.kind === 'off_day';
-                  const isAltDay = dSt?.kind === 'alt_program';
-                  return `
-                  <div class="vsched-drop-col ${isClosedDay ? 'is-holiday-drop' : ''}" data-day="${d.key}" style="height:${totalHeight}px;">
-                    ${hoursArr
-                      .slice(0, -1)
-                      .map(() => `<div class="vsched-grid-line" style="height:${pxPerHour}px;"></div>`)
-                      .join('')}
-                    ${(() => {
-                      if (isClosedDay && dayBlocks.length === 0) {
-                        return `
-                          <div class="vsched-closed-day-card">
-                            <div class="vcdc-icon">${dSt.kind === 'holiday' ? '🎉' : '🏖️'}</div>
-                            <div class="vcdc-title">${escapeHtml(dSt.label)}</div>
-                            <div class="vcdc-sub">Undervisningsfri</div>
-                            ${dSt.kind === 'off_day' && onToggleOffDay ? `<button type="button" class="btn btn-sm btn-outline vcol-off-toggle" data-day="${d.key}" style="margin-top:.45rem;font-size:.71rem;pointer-events:auto;">↺ Genåbn normaldag</button>` : ''}
-                          </div>
-                        `;
-                      }
-                      if (isAltDay && nonPauseBlocks.length === 0) {
-                        return `
-                          <div class="vsched-closed-day-card is-alt-card">
-                            <div class="vcdc-icon">🔄</div>
-                            <div class="vcdc-title">${escapeHtml(dSt.label)}</div>
-                            <div class="vcdc-sub">Alternativt program (træk brikker ind fra venstre)</div>
-                          </div>
-                        `;
-                      }
-                      return '';
-                    })()}
-                    <div class="drop-ghost hidden"></div>
-                    ${dayBlocks
-                      .map((b, bIdx) => {
-                        const top = ((timeToMinutes(b.start) - startH * 60) / 60) * pxPerHour;
-                        const height = Math.max(
-                          24,
-                          ((timeToMinutes(b.end) - timeToMinutes(b.start)) / 60) * pxPerHour - 2
-                        );
-                        const isPause = b.type === 'pause';
-
-                        const hasOverwrites = b._isDisruption && b._overwrites && b._overwrites.length > 0;
-                        const blkKeyBase = String(b.id || `idx_${bIdx}`);
-                        const blkLayout =
-                          dayLayoutMap.get(`${blkKeyBase}__idx_${bIdx}`) || dayLayoutMap.get(blkKeyBase);
-                        const layoutStyle = formatBlockHorizontalStyle(blkLayout, 1, 2);
-
-                        // Kobling til indholdsplanen ligger gemt bag skemabrikken, indtil man klikker på den!
-                        const link =
-                          semester && weekNum && !isPause && !b._isDisruption
-                            ? resolveScheduleBlockLink(semester, weekNum, b)
-                            : null;
-                        const isProjSd = Boolean(b._fromSpecialDayId);
-                        const songCount = !link && mode === 'special' ? parseSongsList(b.songs).length : 0;
-                        const overwriteNames = hasOverwrites
-                          ? [...new Set(b._overwrites.map((o) => o.title))].join(', ')
-                          : '';
-                        const overwritesHtml = overwriteNames
-                          ? `<div class="vb-overwrites-tag" title="Aflyser i normalskemaet: ${escapeHtml(overwriteNames)}">↷ Aflyser: ${escapeHtml(overwriteNames)}</div>`
-                          : '';
-                        const hoverHint = buildEditorBlockHoverHint(b, link, hasOverwrites);
-                        const isInhCommon = Boolean(b._isInheritedCommon);
-                        const isLockedBlk = Boolean(isProjSd || isInhCommon || readOnly);
-                        const isCompact30 = height < 36;
-                        return `
-                        <div class="vsched-block ${isPause ? 'is-pause' : ''} ${b.staffOnly ? 'is-staff-only' : ''} ${isCompact30 ? 'is-compact-30' : ''} ${isProjSd ? 'is-projected-specday' : ''} ${isInhCommon ? 'is-inherited-common' : ''} ${blkLayout?.isSideBySide ? 'is-side-by-side' : ''}" ${isLockedBlk ? '' : 'draggable="true"'} data-bid="${escapeHtml(b.id)}" ${isProjSd ? `data-sdid="${escapeHtml(b._fromSpecialDayId)}"` : ''}
-                             title="${escapeHtml(hoverHint)}"
-                             style="top:${top}px;height:${height}px;${layoutStyle}background:${escapeHtml(b.color || '#2563eb')};color:${escapeHtml(b.textColor || '#fff')};">
-                          ${
-                            isCompact30
-                              ? `
-                            <div class="vb-compact-line">
-                              <span class="vb-compact-time">${escapeHtml(b.start)}–${escapeHtml(b.end)}</span>
-                              <span class="vb-compact-title">${isInhCommon ? '🌐 ' : isProjSd ? `${escapeHtml(b._fromSpecialDayIcon)} ` : ''}${b.staffOnly && !String(b.title || '').startsWith('🔒') ? '🔒 ' : ''}${escapeHtml(b.title)}</span>
-                              ${b.type === 'undervisning' ? `<span class="vb-ubak">${b.ubakPct ?? 0}%</span>` : ''}
-                            </div>
-                          `
-                              : `
-                            <div class="vb-head">
-                              <span>${escapeHtml(b.start)}–${escapeHtml(b.end)}</span>
-                              <span style="display:inline-flex;align-items:center;gap:3px;">
-                                ${isInhCommon || b._isCommonInCombined ? '<span class="vb-ubak" title="Fra Fællesskemaet">🌐 Fælles</span>' : ''}
-                                ${previewAudience !== 'student' && !b.staffOnly && (b.teacherNote || '').trim() ? `<span title="Intern lærernote: ${escapeHtml(b.teacherNote.trim())}" style="font-size:.66rem;">🔒</span>` : ''}
-                                ${!link && !isPause && normalizeLinksArray(b.links).length > 0 ? `<span title="${normalizeLinksArray(b.links).length} link(s) på modulet">🔗${normalizeLinksArray(b.links).length > 1 ? normalizeLinksArray(b.links).length : ''}</span>` : ''}
-                                ${b.type === 'undervisning' ? `<span class="vb-ubak">${b.ubakPct ?? 0}%</span>` : ''}
-                              </span>
-                            </div>
-                            <div class="vb-title">${isProjSd ? `${escapeHtml(b._fromSpecialDayIcon)} ` : ''}${b.staffOnly && !String(b.title || '').startsWith('🔒') ? '🔒 ' : ''}${escapeHtml(b.title)}</div>
-                            ${overwritesHtml}
-                            ${isProjSd && height > 44 ? `<div class="vb-note" style="opacity:.9;">Fra ${escapeHtml(b._fromSpecialDayTitle.replace(/\s*\([^)]*\)\s*$/g, ''))} ↗</div>` : ''}
-                            ${!isProjSd && !overwritesHtml && b.note && height > 42 ? `<div class="vb-note">${escapeHtml(b.note)}</div>` : ''}
-                            ${songCount > 0 && height > 42 ? `<div class="vb-note">🎵 ${songCount} sang(e)</div>` : ''}
-                          `
-                          }
-                          ${!isLockedBlk ? `<div class="vb-resize" data-bid="${escapeHtml(b.id)}" title="Træk for at ændre sluttid"></div>` : ''}
-                        </div>
-                      `;
-                      })
-                      .join('')}
-                  </div>
-                `;
-                })
-                .join('')}
-            </div>
-          </div>
-      `;
+      gridSlot.innerHTML = renderVisualScheduleGridHtml({
+        days,
+        stats,
+        datesMap,
+        holidayMap,
+        dayStatusMap,
+        travelMeta,
+        mode,
+        onToggleOffDay,
+        viggoByDay,
+        totalHeight,
+        hoursArr,
+        pxPerHour,
+        annotatedItems,
+        previewAudience: state.previewAudience,
+        startH: state.startH,
+        semester,
+        weekNum,
+        readOnly
+      });
     }
 
     modalsSlot.innerHTML = `
-      <div class="modal ${editingId ? '' : 'hidden'}" id="vsched-modal">
+      <div class="modal ${state.editingId ? '' : 'hidden'}" id="vsched-modal">
         ${
-          editingId
+          state.editingId
             ? renderVisualScheduleBlockModalHtml(
-                annotatedItems.find((x) => x.id === editingId),
+                annotatedItems.find((x) => x.id === state.editingId),
                 days,
                 {
                   semester,
                   weekNum,
                   mode,
                   datesMap,
+                  annotatedItems,
                   teacherMap,
                   teachersList,
-                  showSpecialSongsToggle,
+                  showSpecialSongsToggle: state.showSpecialSongsToggle,
                   inheritedTrackLabel,
                   onEditInCommonSchedule,
                   onCustomizeCommonBlockOnTrack,
@@ -1143,17 +623,17 @@ export function mountVisualScheduleEditor(
         }
       </div>
 
-      <div class="modal ${showHousePulseModal ? '' : 'hidden'}" id="house-pulse-modal">
-        ${showHousePulseModal ? renderHousePulseModal({ annotatedItems, daysList: days, dStatusMap: dayStatusMap, title, datesMap, holidayMap, semester, weekNum, teacherMap }) : ''}
+      <div class="modal ${state.showHousePulseModal ? '' : 'hidden'}" id="house-pulse-modal">
+        ${state.showHousePulseModal ? renderHousePulseModal({ annotatedItems, daysList: days, dStatusMap: dayStatusMap, title, datesMap, holidayMap, semester, weekNum, teacherMap }) : ''}
       </div>
 
-      <div class="modal ${dayCheckInfoKey ? '' : 'hidden'}" id="day-check-info-modal">
-        ${dayCheckInfoKey ? renderDayCheckInfoModal({ dKey: dayCheckInfoKey, daysList: days, dayChecksMap: stats.dayChecks, dStatusMap: dayStatusMap, datesMap }) : ''}
+      <div class="modal ${state.dayCheckInfoKey ? '' : 'hidden'}" id="day-check-info-modal">
+        ${state.dayCheckInfoKey ? renderDayCheckInfoModal({ dKey: state.dayCheckInfoKey, daysList: days, dayChecksMap: stats.dayChecks, dStatusMap: dayStatusMap, datesMap }) : ''}
       </div>
 
-      <div class="modal ${showPaletteEditorModal ? '' : 'hidden'}" id="palette-editor-modal">
+      <div class="modal ${state.showPaletteEditorModal ? '' : 'hidden'}" id="palette-editor-modal">
         ${
-          showPaletteEditorModal
+          state.showPaletteEditorModal
             ? `
           <div class="modal-card" style="max-width:780px;">
             <div class="modal-head">
@@ -1182,9 +662,9 @@ export function mountVisualScheduleEditor(
         }
       </div>
 
-      <div class="modal ${showScheduleImportModal ? '' : 'hidden'}" id="schedule-import-modal">
+      <div class="modal ${state.showScheduleImportModal ? '' : 'hidden'}" id="schedule-import-modal">
         ${
-          showScheduleImportModal
+          state.showScheduleImportModal
             ? renderScheduleImportModalHtml({
                 title,
                 subtitle,
@@ -1199,14 +679,14 @@ export function mountVisualScheduleEditor(
       </div>
 
             <div id="vpresent-modal-host">${
-              showPresentationModal
+              state.showPresentationModal
                 ? renderPresentationOverlayHtml({
                     annotatedItems,
                     daysList: days,
                     stats,
                     dStatusMap: dayStatusMap,
                     viggoByDay,
-                    presentationZoom,
+                    presentationZoom: state.presentationZoom,
                     title,
                     subtitle,
                     datesMap,
@@ -1216,9 +696,9 @@ export function mountVisualScheduleEditor(
                     teacherMap,
                     mode,
                     hasWeekNav: typeof onNavigateWeek === 'function',
-                    presentationLayout: viewLayout,
-                    showListPauses,
-                    availableBodyHeightPx: measuredPresentBodyH,
+                    presentationLayout: state.viewLayout,
+                    showListPauses: state.showListPauses,
+                    availableBodyHeightPx: state.measuredPresentBodyH,
                     isNativeFullscreen: isBrowserNativeFullscreen(),
                     canUseNativeFullscreen: supportsBrowserNativeFullscreen()
                   })
@@ -1226,21 +706,21 @@ export function mountVisualScheduleEditor(
             }</div>
     `;
 
-    if (showPresentationModal && viewLayout === 'grid' && presentationZoom === 'fit') {
+    if (state.showPresentationModal && state.viewLayout === 'grid' && state.presentationZoom === 'fit') {
       const presHost = modalsSlot.querySelector('#vpresent-modal-host');
       const overlayEl = /** @type {HTMLElement | null} */ (
         presHost?.querySelector('#vsched-present-overlay') || null
       );
       const realAvailH = measurePresentationAvailableBodyHeight(overlayEl);
-      if (realAvailH > 0 && Math.abs(realAvailH - measuredPresentBodyH) >= 3 && presHost) {
-        measuredPresentBodyH = realAvailH;
+      if (realAvailH > 0 && Math.abs(realAvailH - state.measuredPresentBodyH) >= 3 && presHost) {
+        state.measuredPresentBodyH = realAvailH;
         presHost.innerHTML = renderPresentationOverlayHtml({
           annotatedItems,
           daysList: days,
           stats,
           dStatusMap: dayStatusMap,
           viggoByDay,
-          presentationZoom,
+          presentationZoom: state.presentationZoom,
           title,
           subtitle,
           datesMap,
@@ -1250,9 +730,9 @@ export function mountVisualScheduleEditor(
           teacherMap,
           mode,
           hasWeekNav: typeof onNavigateWeek === 'function',
-          presentationLayout: viewLayout,
-          showListPauses,
-          availableBodyHeightPx: measuredPresentBodyH,
+          presentationLayout: state.viewLayout,
+          showListPauses: state.showListPauses,
+          availableBodyHeightPx: state.measuredPresentBodyH,
           isNativeFullscreen: isBrowserNativeFullscreen(),
           canUseNativeFullscreen: supportsBrowserNativeFullscreen()
         });
@@ -1260,17 +740,17 @@ export function mountVisualScheduleEditor(
     }
 
     clearPresentationViewportSync();
-    if (showPresentationModal && typeof window !== 'undefined') {
+    if (state.showPresentationModal && typeof window !== 'undefined') {
       let vpRaf = null;
       const onVpChange = () => {
-        if (!showPresentationModal || !container.querySelector('#vsched-present-overlay')) {
+        if (!state.showPresentationModal || !container.querySelector('#vsched-present-overlay')) {
           clearPresentationViewportSync();
           return;
         }
         if (vpRaf) cancelAnimationFrame(vpRaf);
         vpRaf = requestAnimationFrame(() => {
           vpRaf = null;
-          measuredPresentBodyH = 0;
+          state.measuredPresentBodyH = 0;
           render();
         });
       };
@@ -1283,866 +763,75 @@ export function mountVisualScheduleEditor(
       };
     }
 
-    bindEvents(annotatedItems);
+    bindVisualScheduleToolbarAndModalEvents({
+      container,
+      state,
+      days,
+      datesMap,
+      customDays,
+      dayCount,
+      travelMeta,
+      title,
+      subtitle,
+      semesterTitle,
+      semester,
+      weekNum,
+      baseSchedule,
+      scheduleNotesHtml,
+      teachersList,
+      mode,
+      readOnly,
+      allowClearSchedule,
+      moreMenuItems,
+      emptyStarterActions,
+      subTracksForExport,
+      annotatedItems,
+      onRecordScheduleTrash,
+      onCreateProposalFromImport,
+      onImportMultiTrack,
+      onNavigateWeek,
+      onOpenSpecialDay,
+      onSelectCombinedBlock,
+      onToggleViggoDay,
+      onBatchViggoWeek,
+      onSaveDisruptionPalette,
+      onResetDisruptionPalette,
+      onEditInCommonSchedule,
+      onCustomizeCommonBlockOnTrack,
+      onExcludeCommonBlockOnTrack,
+      onMoveBlockToIsoDate,
+      onSaveLinkedLesson,
+      onBlockMoved,
+      updatePersistedVschedPrefs,
+      requestBrowserNativeFullscreen,
+      exitBrowserNativeFullscreen,
+      isBrowserNativeFullscreen,
+      closePresentationOverlay,
+      clearPendingEditKey: () => pendingEditIdByScheduleKey.delete(schedScrollKey),
+      focusModalTitleInput,
+      commit,
+      render
+    });
+
+    bindVisualScheduleDragAndResizeEvents({
+      container,
+      state,
+      pxPerHour,
+      mode,
+      readOnly,
+      annotatedItems,
+      onToggleOffDay,
+      onToggleHolidayTeaching,
+      onOpenSpecialDay,
+      onSelectCombinedBlock,
+      onChecklistItemPlaced,
+      onBlockMoved,
+      commit,
+      render,
+      focusModalTitleInput
+    });
+
     if (typeof onAfterRender === 'function') onAfterRender(container);
-  }
-
-  function clearDragState() {
-    activeDragPayload = null;
-    document.body.classList.remove('is-dragging-vsched');
-    container.querySelectorAll('.vsched-block.is-being-moved').forEach((el) => {
-      el.classList.remove('is-being-moved');
-    });
-    container.querySelectorAll('.drop-ghost').forEach((g) => {
-      resetDropGhostEl(g);
-    });
-    container.querySelectorAll('.vsched-drop-col').forEach((c) => c.classList.remove('drag-over'));
-  }
-
-  function bindEvents(annotatedItems) {
-    const effBase = mode === 'week_override' ? baseSchedule : null;
-
-    const doPrint = () => {
-      const liveNoteEl = container.closest('.card')?.querySelector('.rte-compact-editable');
-      const effNotesHtml = liveNoteEl ? liveNoteEl.innerHTML : scheduleNotesHtml;
-      openBrandedWeekPrint({
-        title,
-        subtitle,
-        semesterTitle,
-        schedule: items,
-        dayCount,
-        customDays,
-        travelMeta,
-        scheduleNotesHtml: effNotesHtml,
-        semester,
-        weekNum,
-        baseSchedule: effBase,
-        layout: viewLayout,
-        showListPauses,
-        audience: previewAudience
-      });
-    };
-    container.querySelectorAll('.btn-vsched-aud').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        previewAudience = /** @type {HTMLElement} */ (btn).dataset.vaud === 'student' ? 'student' : 'staff';
-        render();
-      });
-    });
-    container.querySelector('#btn-vsched-print')?.addEventListener('click', doPrint);
-    container.querySelector('#vp-print')?.addEventListener('click', doPrint);
-
-    // Palet-sektioner: husk åben/lukket tilstand når brugeren folder sektioner sammen
-    container.querySelectorAll('details.pal-sec[data-pal-sec]').forEach((det) => {
-      det.addEventListener('toggle', () => {
-        const dEl = /** @type {HTMLDetailsElement} */ (det);
-        const key = dEl.dataset.palSec;
-        if (key) paletteSectionOpenState[key] = dEl.open;
-      });
-    });
-
-    // `⋯` Skemamenu i øverste højre hjørne + Tøm skemaet + Hurtig-opstart på tomt skema
-    const moreTrigger = container.querySelector('#btn-vsched-more-trigger');
-    const moreDropdown = container.querySelector('#vsched-more-dropdown');
-    moreTrigger?.addEventListener('click', (e) => {
-      e.stopPropagation();
-      moreDropdown?.classList.toggle('hidden');
-    });
-
-    const ownNow = stripInheritedBlocksForTrackSave(items);
-    const runtimeMenuItems = [
-      ...(Array.isArray(moreMenuItems) ? moreMenuItems.filter(Boolean) : []),
-      ...(!readOnly ? [{ id: '__open_text_import__' }] : []),
-      ...(!readOnly && allowClearSchedule && ownNow.length > 0 ? [{ id: '__clear_schedule__' }] : [])
-    ];
-
-    container.querySelectorAll('.btn-vsched-more-item').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        moreDropdown?.classList.add('hidden');
-        const idx = Number(/** @type {HTMLElement} */ (btn).dataset.midx);
-        const chosen = runtimeMenuItems[idx];
-        if (!chosen) return;
-        if (chosen.id === '__open_text_import__') {
-          showScheduleImportModal = true;
-          render();
-          return;
-        }
-        if (chosen.id === '__clear_schedule__') {
-          if (
-            !confirm(`Vil du tømme skemaet og fjerne alle ${ownNow.length} moduler her?
-
-(Du kan straks fortryde eller gendanne fra Papirkurven).`)
-          )
-            return;
-          const prevBackup = ownNow.map((x) => ({ ...x }));
-          if (typeof onRecordScheduleTrash === 'function') {
-            onRecordScheduleTrash(prevBackup, `Tømt skema: ${title}`);
-          }
-          commit([]);
-          showUndoToast(`🧹 Tømte skemaet (${prevBackup.length} moduler)`, () => commit(prevBackup));
-          return;
-        }
-        if (typeof chosen.onClick === 'function') {
-          await chosen.onClick();
-        }
-      });
-    });
-
-    container.querySelector('#btn-vsched-open-import-empty')?.addEventListener('click', () => {
-      showScheduleImportModal = true;
-      render();
-    });
-
-    if (showScheduleImportModal) {
-      const simModalEl = container.querySelector('#schedule-import-modal');
-      if (simModalEl) {
-        bindScheduleImportModalLogic(simModalEl, {
-          title,
-          subtitle,
-          daysList: days,
-          datesMap,
-          customDays,
-          teachersList,
-          paletteItems: allPaletteItems,
-          mode,
-          currentSchedule: ownNow,
-          currentSubTracks: subTracksForExport,
-          supportsMultiTrack: typeof onImportMultiTrack === 'function',
-          onClose: () => {
-            showScheduleImportModal = false;
-            render();
-          },
-          onCommitSingleSchedule: async (importedBlocks, importMode) => {
-            showScheduleImportModal = false;
-            if (importMode === 'merge') {
-              commit([...ownNow, ...importedBlocks]);
-              showToast(`➕ Flettede ${importedBlocks.length} moduler ind i skemaet!`);
-            } else {
-              const prevBackup = ownNow.map((x) => ({ ...x }));
-              if (prevBackup.length > 0 && typeof onRecordScheduleTrash === 'function') {
-                onRecordScheduleTrash(prevBackup, `Før tekst-import: ${title}`);
-              }
-              commit(importedBlocks);
-              if (prevBackup.length > 0) {
-                showUndoToast(
-                  `📋 Importerede ${importedBlocks.length} moduler (erstattede ${prevBackup.length})`,
-                  () => commit(prevBackup)
-                );
-              } else {
-                showToast(`📋 Importerede ${importedBlocks.length} moduler til skemaet!`);
-              }
-            }
-          },
-          onCommitAsProposal:
-            typeof onCreateProposalFromImport === 'function'
-              ? async (importedBlocks, propLabel) => {
-                  showScheduleImportModal = false;
-                  await onCreateProposalFromImport(importedBlocks, propLabel);
-                }
-              : null,
-          onCommitMultiTrack:
-            typeof onImportMultiTrack === 'function'
-              ? async (payload) => {
-                  showScheduleImportModal = false;
-                  await onImportMultiTrack(payload);
-                }
-              : null
-        });
-      }
-    }
-
-    container.querySelectorAll('.btn-vsched-starter-act').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        const idx = Number(/** @type {HTMLElement} */ (btn).dataset.sidx);
-        const act = Array.isArray(emptyStarterActions) ? emptyStarterActions[idx] : null;
-        if (act && typeof act.onClick === 'function') {
-          await act.onClick();
-        }
-      });
-    });
-
-    // 📺 Lærermøde / Fuldskærm-visning
-    container.querySelector('#btn-vsched-present')?.addEventListener('click', () => {
-      showPresentationModal = true;
-      measuredPresentBodyH = 0;
-      requestBrowserNativeFullscreen();
-      render();
-    });
-    container.querySelector('#vp-native-fs')?.addEventListener('click', () => {
-      measuredPresentBodyH = 0;
-      if (isBrowserNativeFullscreen()) {
-        exitBrowserNativeFullscreen();
-      } else {
-        requestBrowserNativeFullscreen();
-      }
-      render();
-    });
-    container.querySelector('#vp-close')?.addEventListener('click', () => {
-      closePresentationOverlay();
-      render();
-    });
-    container.querySelector('#vp-open-hp')?.addEventListener('click', () => {
-      showHousePulseModal = true;
-      render();
-    });
-    container.querySelectorAll('.btn-vsched-layout').forEach((lb) => {
-      lb.addEventListener('click', () => {
-        viewLayout = /** @type {HTMLElement} */ (lb).dataset.vlayout === 'list' ? 'list' : 'grid';
-        render();
-      });
-    });
-    container.querySelectorAll('.vp-layout-btn').forEach((lb) => {
-      lb.addEventListener('click', () => {
-        viewLayout = /** @type {HTMLElement} */ (lb).dataset.vplayout === 'list' ? 'list' : 'grid';
-        render();
-      });
-    });
-    container.querySelectorAll('.btn-vslist-toggle-pauses').forEach((pb) => {
-      pb.addEventListener('click', () => {
-        showListPauses = !showListPauses;
-        updatePersistedVschedPrefs({ showListPauses });
-        render();
-      });
-    });
-    container.querySelectorAll('.btn-vslist-add-day').forEach((ab) => {
-      ab.addEventListener('click', () => {
-        if (readOnly) return;
-        const dayKey = /** @type {HTMLElement} */ (ab).dataset.day || days[0]?.key || 'man';
-        const dayExisting = items.filter((x) => x.day === dayKey && !x._isOverwritten);
-        const lastEnd =
-          dayExisting.length > 0 ? Math.max(...dayExisting.map((x) => timeToMinutes(x.end))) : 9 * 60;
-        const startMin = Math.min(22 * 60, Math.max(8 * 60, snap5(lastEnd)));
-        const newBlk = {
-          id: createUniqueScheduleBlockId('blk'),
-          day: dayKey,
-          title: mode === 'special' ? 'Ny aktivitet' : 'Nyt indslag',
-          keepOnOffDay: true,
-          start: minutesToTime(startMin),
-          end: minutesToTime(Math.min(24 * 60, startMin + 90)),
-          color: mode === 'week_override' ? '#ec4899' : '#0284c7',
-          textColor: '#ffffff',
-          type: 'undervisning',
-          ubakPct: 50,
-          note: '',
-          ...(mode === 'week_override' ? { isDisruption: false, parallelWithNormal: true } : {})
-        };
-        if (unsavedDraftBlockId) {
-          items = items.filter((x) => x.id !== unsavedDraftBlockId);
-        }
-        items = [...items, newBlk];
-        unsavedDraftBlockId = newBlk.id;
-        editingId = newBlk.id;
-        showSpecialSongsToggle = false;
-        render();
-        focusModalTitleInput();
-      });
-    });
-    container.querySelectorAll('.vslist-row').forEach((rowEl) => {
-      rowEl.addEventListener('click', (e) => {
-        if (/** @type {HTMLElement} */ (e.target).closest('button, a')) return;
-        const r = /** @type {HTMLElement} */ (rowEl);
-        if (r.dataset.sdid && onOpenSpecialDay) {
-          closePresentationOverlay();
-          onOpenSpecialDay(r.dataset.sdid);
-          return;
-        }
-        const blkObj = annotatedItems.find((x) => x.id === r.dataset.bid);
-        if (readOnly) {
-          if (blkObj && typeof onSelectCombinedBlock === 'function') {
-            closePresentationOverlay();
-            onSelectCombinedBlock(blkObj);
-          }
-          return;
-        }
-        if (unsavedDraftBlockId && unsavedDraftBlockId !== r.dataset.bid) {
-          items = items.filter((x) => x.id !== unsavedDraftBlockId);
-          unsavedDraftBlockId = null;
-        }
-        editingId = r.dataset.bid || null;
-        showSpecialSongsToggle = false;
-        render();
-      });
-    });
-    container.querySelectorAll('.vp-zoom-btn').forEach((zb) => {
-      zb.addEventListener('click', () => {
-        presentationZoom = zb.dataset.zoom || 'fit';
-        measuredPresentBodyH = 0;
-        render();
-      });
-    });
-    container.querySelector('#vp-prev-wk')?.addEventListener('click', () => {
-      if (typeof onNavigateWeek === 'function') onNavigateWeek(-1);
-    });
-    container.querySelector('#vp-next-wk')?.addEventListener('click', () => {
-      if (typeof onNavigateWeek === 'function') onNavigateWeek(1);
-    });
-    container.querySelectorAll('.vpresent-block').forEach((pBlk) => {
-      pBlk.addEventListener('click', () => {
-        if (pBlk.dataset.sdid && onOpenSpecialDay) {
-          closePresentationOverlay();
-          onOpenSpecialDay(pBlk.dataset.sdid);
-          return;
-        }
-        if (readOnly) {
-          const found = annotatedItems.find((x) => x.id === pBlk.dataset.bid);
-          if (found && typeof onSelectCombinedBlock === 'function') {
-            closePresentationOverlay();
-            onSelectCombinedBlock(found);
-          }
-          return;
-        }
-        editingId = pBlk.dataset.bid;
-        render();
-      });
-    });
-
-    // Viggo dags-prik (Grå / Blå) & Uge-batch
-    container.querySelectorAll('.viggo-day-dot').forEach((vBtn) => {
-      vBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        if (typeof onToggleViggoDay === 'function') {
-          onToggleViggoDay(vBtn.dataset.vkey, vBtn.dataset.vsig || '');
-        }
-      });
-    });
-
-    container.querySelector('#btn-viggo-week-batch')?.addEventListener('click', () => {
-      if (typeof onBatchViggoWeek !== 'function') return;
-      // Find de synlige viggo-prikker i denne uge
-      const dots = [...container.querySelectorAll('.vsched-grid-head .viggo-day-dot')];
-      const entries = dots.map((d) => ({ viggoKey: d.dataset.vkey, sig: d.dataset.vsig || '' }));
-      const allAlreadySynced = dots.every((d) => d.classList.contains('is-synced'));
-      onBatchViggoWeek(entries, !allAlreadySynced);
-    });
-
-    // 🧩 Tilpas hurtig-indslag & skemabrikker modal
-    container.querySelectorAll('.btn-open-pal-editor').forEach((btn) => {
-      btn.addEventListener('click', (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        showPaletteEditorModal = true;
-        render();
-      });
-    });
-    if (showPaletteEditorModal) {
-      const closePalModal = () => {
-        showPaletteEditorModal = false;
-        render();
-      };
-      container.querySelector('#pal-modal-close')?.addEventListener('click', closePalModal);
-      container.querySelector('#pal-modal-cancel')?.addEventListener('click', closePalModal);
-      const palModalEl = container.querySelector('#palette-editor-modal');
-      palModalEl?.addEventListener('click', (e) => {
-        if (e.target === palModalEl) closePalModal();
-      });
-      if (palModalEl) {
-        bindPaletteEditorLogic(palModalEl, {
-          initialItems: taggedDisruptions,
-          onSave: async (newList) => {
-            showPaletteEditorModal = false;
-            if (onSaveDisruptionPalette) await onSaveDisruptionPalette(newList);
-            else render();
-          },
-          onReset: async () => {
-            showPaletteEditorModal = false;
-            if (onResetDisruptionPalette) await onResetDisruptionPalette();
-            else render();
-          }
-        });
-      }
-    }
-
-    // Dagsstatus-indikator i venstre hjørne
-    container.querySelectorAll('.day-check-dot').forEach((dot) => {
-      dot.addEventListener('click', (e) => {
-        e.stopPropagation();
-        if (!dot.dataset.day) return;
-        dayCheckInfoKey = dot.dataset.day;
-        render();
-      });
-    });
-    container.querySelector('#dc-info-close')?.addEventListener('click', () => {
-      dayCheckInfoKey = null;
-      render();
-    });
-    container.querySelector('#day-check-info-modal')?.addEventListener('click', (e) => {
-      if (e.target.id === 'day-check-info-modal') {
-        dayCheckInfoKey = null;
-        render();
-      }
-    });
-
-    // 🏠 Hvad sker der i huset? + Fold/Åbn alle dage
-    container.querySelector('#btn-house-pulse')?.addEventListener('click', () => {
-      showHousePulseModal = true;
-      render();
-    });
-    container.querySelector('#hp-close')?.addEventListener('click', () => {
-      showHousePulseModal = false;
-      render();
-    });
-    container.querySelector('#house-pulse-modal')?.addEventListener('click', (e) => {
-      if (e.target.id === 'house-pulse-modal') {
-        showHousePulseModal = false;
-        render();
-      }
-    });
-    container.querySelector('#hp-fold-all')?.addEventListener('click', () => {
-      container.querySelectorAll('.hp-collapsible-day').forEach((d) => {
-        d.open = false;
-      });
-    });
-    container.querySelector('#hp-open-all')?.addEventListener('click', () => {
-      container.querySelectorAll('.hp-collapsible-day').forEach((d) => {
-        d.open = true;
-      });
-    });
-    container.querySelectorAll('.btn-hp-jump').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const targetView = GROUP_TO_VIEW[btn.dataset.group] || 'idraet';
-        showHousePulseModal = false;
-        window.dispatchEvent(
-          new CustomEvent('vih:navigate', { detail: { view: targetView, sub: btn.dataset.oid } })
-        );
-      });
-    });
-
-    let isResizingNow = false;
-
-    const computeDroppedStartMin = (colEl, clientY, payload) => {
-      const rect = colEl.getBoundingClientRect();
-      const grabOffset = payload?.grabOffsetY || 0;
-      const relY = Math.max(0, clientY - rect.top - grabOffset);
-      const dur = Number(payload?.duration || 90);
-      const rawMin = snap5(startH * 60 + (relY / pxPerHour) * 60);
-      const maxAllowedStart = Math.max(startH * 60, endH * 60 - Math.min(dur, 60));
-      return Math.max(startH * 60, Math.min(maxAllowedStart, rawMin));
-    };
-
-    const renderLiveDropGhost = (colEl, ghostEl, clientY) => {
-      if (!(colEl instanceof HTMLElement) || !(ghostEl instanceof HTMLElement) || !activeDragPayload) return;
-      container.querySelectorAll('.vsched-drop-col').forEach((other) => {
-        if (other !== colEl) {
-          other.classList.remove('drag-over');
-          resetDropGhostEl(other.querySelector('.drop-ghost'));
-        }
-      });
-      const dur = Number(activeDragPayload.duration || 90);
-      const startMin = computeDroppedStartMin(colEl, clientY, activeDragPayload);
-      const endMin = Math.min(24 * 60, startMin + dur);
-      const top = ((startMin - startH * 60) / 60) * pxPerHour;
-      const height = Math.max(22, ((endMin - startMin) / 60) * pxPerHour - 2);
-      const timeTxt = `${minutesToTime(startMin)}–${minutesToTime(endMin)}`;
-      const titleTxt = String(activeDragPayload.title || '').trim();
-      const bg = activeDragPayload.color || '#2563eb';
-      const fg = activeDragPayload.textColor || '#ffffff';
-      ghostEl.style.top = `${top}px`;
-      ghostEl.style.height = `${height}px`;
-      ghostEl.style.background = bg;
-      ghostEl.style.color = fg;
-      ghostEl.classList.toggle('is-compact-30', height < 36);
-      if (height < 36) {
-        ghostEl.innerHTML = `<div class="vb-compact-line"><span class="vb-compact-time">${escapeHtml(timeTxt)}</span>${titleTxt ? `<span class="vb-compact-title">${escapeHtml(titleTxt)}</span>` : ''}</div>`;
-      } else {
-        ghostEl.innerHTML = `<div class="vb-head"><span>${escapeHtml(timeTxt)}</span></div>${titleTxt ? `<div class="vb-title">${escapeHtml(titleTxt)}</div>` : ''}`;
-      }
-      ghostEl.classList.remove('hidden');
-    };
-
-    const beginVschedDrag = (e, payload, sourceEl = null) => {
-      activeDragPayload = payload;
-      if (e.dataTransfer) {
-        e.dataTransfer.effectAllowed = 'copyMove';
-        try {
-          e.dataTransfer.setData('text/plain', JSON.stringify(activeDragPayload));
-        } catch {}
-        if (typeof e.dataTransfer.setDragImage === 'function') {
-          if (payload.kind === 'move') {
-            const emptyCanvas = getTransparentDragCanvas();
-            if (emptyCanvas) e.dataTransfer.setDragImage(emptyCanvas, 0, 0);
-          } else if (sourceEl instanceof HTMLElement) {
-            e.dataTransfer.setDragImage(sourceEl, -10, -22);
-          }
-        }
-      }
-      const startClientY = e.clientY;
-      requestAnimationFrame(() => {
-        if (!activeDragPayload) return;
-        document.body.classList.add('is-dragging-vsched');
-        if (payload.kind === 'move' && sourceEl instanceof HTMLElement) {
-          sourceEl.classList.add('is-being-moved');
-          const startCol = sourceEl.closest('.vsched-drop-col');
-          const startGhost = startCol?.querySelector('.drop-ghost');
-          if (startCol instanceof HTMLElement && startGhost instanceof HTMLElement) {
-            startCol.classList.add('drag-over');
-            renderLiveDropGhost(startCol, startGhost, startClientY);
-          }
-        }
-      });
-    };
-
-    container.querySelectorAll('.palette-chip').forEach((chip) => {
-      chip.addEventListener('dragstart', (e) => {
-        const p = allPaletteItems.find((x) => x.id === chip.dataset.pid);
-        beginVschedDrag(
-          e,
-          {
-            kind: 'palette',
-            pid: chip.dataset.pid,
-            title: p?.title || '',
-            color: p?.color || '#2563eb',
-            textColor: p?.textColor || '#ffffff',
-            duration: p?.duration || 90,
-            grabOffsetY: 10
-          },
-          chip
-        );
-      });
-      chip.addEventListener('dragend', clearDragState);
-    });
-
-    container.querySelectorAll('.vcol-off-toggle, .vcol-cog-btn').forEach((btn) => {
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        if (onToggleOffDay) onToggleOffDay(btn.dataset.day);
-      });
-    });
-
-    container.querySelectorAll('.vcol-hol-override').forEach((btn) => {
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        if (onToggleHolidayTeaching) onToggleHolidayTeaching(btn.dataset.day);
-      });
-    });
-
-    container.querySelectorAll('.btn-jump-specday, .vsched-block.is-projected-specday').forEach((el) => {
-      el.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const sdid = el.dataset.swid || el.dataset.sdid;
-        if (sdid && onOpenSpecialDay) onOpenSpecialDay(sdid);
-      });
-    });
-
-    container
-      .querySelectorAll('.vsched-block:not(.is-overwritten-base):not(.is-projected-specday)')
-      .forEach((blk) => {
-        const isInheritedEl = blk.classList.contains('is-inherited-common');
-        if (!readOnly && !isInheritedEl) {
-          blk.addEventListener('dragstart', (e) => {
-            if (isResizingNow || e.target.closest('.vb-resize')) {
-              e.preventDefault();
-              return;
-            }
-            const old = items.find((x) => x.id === blk.dataset.bid);
-            const dur = old ? Math.max(5, timeToMinutes(old.end) - timeToMinutes(old.start)) : 90;
-            const blkRect = blk.getBoundingClientRect();
-            const grabOffsetY = Math.max(0, Math.min(blkRect.height - 6, e.clientY - blkRect.top));
-            beginVschedDrag(
-              e,
-              {
-                kind: 'move',
-                bid: blk.dataset.bid,
-                title: old?.title || '',
-                color: old?.color || '#2563eb',
-                textColor: old?.textColor || '#ffffff',
-                duration: dur,
-                grabOffsetY
-              },
-              blk
-            );
-          });
-          blk.addEventListener('dragend', clearDragState);
-        }
-        blk.addEventListener('click', (e) => {
-          if (isResizingNow || Date.now() - lastDragEndTs < 180) return;
-          if (e.target.closest('.vb-resize')) return;
-          e.stopPropagation();
-          if (readOnly) {
-            const found = annotatedItems.find((x) => x.id === blk.dataset.bid);
-            if (found && typeof onSelectCombinedBlock === 'function') {
-              onSelectCombinedBlock(found);
-            }
-            return;
-          }
-          if (unsavedDraftBlockId && unsavedDraftBlockId !== blk.dataset.bid) {
-            items = items.filter((x) => x.id !== unsavedDraftBlockId);
-            unsavedDraftBlockId = null;
-          }
-          editingId = blk.dataset.bid;
-          showSpecialSongsToggle = false;
-          render();
-        });
-      });
-
-    container.querySelectorAll('.vsched-drop-col').forEach((col) => {
-      const ghost = col.querySelector('.drop-ghost');
-      let rafId = null;
-
-      col.addEventListener('dragenter', (e) => {
-        e.preventDefault();
-        if (activeDragPayload && !document.body.classList.contains('is-dragging-vsched')) {
-          document.body.classList.add('is-dragging-vsched');
-        }
-        container.querySelectorAll('.vsched-drop-col.drag-over').forEach((other) => {
-          if (other !== col) {
-            other.classList.remove('drag-over');
-            resetDropGhostEl(other.querySelector('.drop-ghost'));
-          }
-        });
-        col.classList.add('drag-over');
-        if (ghost instanceof HTMLElement) {
-          renderLiveDropGhost(col, ghost, e.clientY);
-        }
-      });
-
-      col.addEventListener('dragover', (e) => {
-        e.preventDefault();
-        if (e.dataTransfer) {
-          e.dataTransfer.dropEffect = activeDragPayload?.kind === 'move' ? 'move' : 'copy';
-        }
-        if (!col.classList.contains('drag-over')) col.classList.add('drag-over');
-        const clientX = e.clientX;
-        const clientY = e.clientY;
-        if (rafId) return;
-        rafId = requestAnimationFrame(() => {
-          rafId = null;
-          if (!col.classList.contains('drag-over')) return;
-          if (ghost instanceof HTMLElement) {
-            renderLiveDropGhost(col, ghost, clientY);
-          }
-          let scroller = col.parentElement;
-          while (scroller && scroller !== container.parentElement) {
-            if (scroller.scrollWidth > scroller.clientWidth + 4) {
-              const sRect = scroller.getBoundingClientRect();
-              if (clientX > sRect.right - 44) scroller.scrollLeft += 16;
-              else if (clientX < sRect.left + 44) scroller.scrollLeft -= 16;
-              break;
-            }
-            scroller = scroller.parentElement;
-          }
-        });
-      });
-
-      col.addEventListener('dragleave', (e) => {
-        const rel = e.relatedTarget;
-        if (!rel || !col.contains(rel)) {
-          if (rafId) {
-            cancelAnimationFrame(rafId);
-            rafId = null;
-          }
-          col.classList.remove('drag-over');
-          resetDropGhostEl(ghost);
-        }
-      });
-
-      col.addEventListener('drop', (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        if (rafId) {
-          cancelAnimationFrame(rafId);
-          rafId = null;
-        }
-        lastDragEndTs = Date.now();
-
-        let payload = activeDragPayload;
-        if (!payload) {
-          try {
-            payload = JSON.parse(e.dataTransfer.getData('text/plain'));
-          } catch {
-            payload = null;
-          }
-        }
-        const startMin = computeDroppedStartMin(col, e.clientY, payload);
-        const day = col.dataset.day;
-        clearDragState();
-        if (!payload) return;
-
-        if (payload.kind === 'palette') {
-          const p = allPaletteItems.find((x) => x.id === payload.pid);
-          if (!p) return;
-          const endMin = Math.min(24 * 60, startMin + Number(p.duration || 90));
-          commit([
-            ...items,
-            {
-              id: createUniqueScheduleBlockId('blk'),
-              day,
-              title: p.title,
-              keepOnOffDay: true,
-              start: minutesToTime(startMin),
-              end: minutesToTime(Math.max(startMin + 5, endMin)),
-              color: p.color,
-              textColor: p.textColor,
-              type: p.type,
-              ubakPct: p.ubakPct,
-              note: '',
-              ...(p.staffOnly ? { staffOnly: true } : {}),
-              ...(p.isDisruption && !p.staffOnly
-                ? { isDisruption: true, parallelWithNormal: false }
-                : mode === 'week_override'
-                  ? { isDisruption: false, parallelWithNormal: true }
-                  : {}),
-              ...(p.checklistId ? { checklistId: p.checklistId } : {})
-            }
-          ]);
-          if (p.checklistId && typeof onChecklistItemPlaced === 'function') {
-            onChecklistItemPlaced(p.checklistId, day, minutesToTime(startMin));
-          }
-        } else if (payload.kind === 'move') {
-          const idx = items.findIndex((x) => x.id === payload.bid);
-          if (idx === -1) return;
-          const old = items[idx];
-          const dur = Math.max(5, timeToMinutes(old.end) - timeToMinutes(old.start));
-          const endMin = Math.min(24 * 60, startMin + dur);
-          const movedBlock = {
-            ...old,
-            day,
-            keepOnOffDay: true,
-            start: minutesToTime(startMin),
-            end: minutesToTime(Math.max(startMin + 5, endMin))
-          };
-          const updated = [...items];
-          updated[idx] = movedBlock;
-          if (typeof onBlockMoved === 'function') {
-            onBlockMoved(old, movedBlock);
-          }
-          commit(updated);
-        }
-      });
-
-      col.addEventListener('click', (e) => {
-        if (readOnly || isResizingNow || Date.now() - lastDragEndTs < 220) return;
-        if (e.target.closest('.vsched-block, button')) return;
-        const rect = col.getBoundingClientRect();
-        const relY = Math.max(0, e.clientY - rect.top);
-        const startMin = Math.max(
-          startH * 60,
-          Math.min(endH * 60 - 30, snap5(startH * 60 + (relY / pxPerHour) * 60))
-        );
-        const newBlk = {
-          id: createUniqueScheduleBlockId('blk'),
-          day: col.dataset.day,
-          title: mode === 'special' ? 'Ny aktivitet' : 'Nyt indslag',
-          keepOnOffDay: true,
-          start: minutesToTime(startMin),
-          end: minutesToTime(Math.min(24 * 60, startMin + 90)),
-          color: mode === 'week_override' ? '#ec4899' : '#0284c7',
-          textColor: '#ffffff',
-          type: 'undervisning',
-          ubakPct: 50,
-          note: '',
-          ...(mode === 'week_override' ? { isDisruption: false, parallelWithNormal: true } : {})
-        };
-        if (unsavedDraftBlockId) {
-          items = items.filter((x) => x.id !== unsavedDraftBlockId);
-        }
-        items = [...items, newBlk];
-        unsavedDraftBlockId = newBlk.id;
-        editingId = newBlk.id;
-        showSpecialSongsToggle = false;
-        render();
-        focusModalTitleInput();
-      });
-    });
-
-    container.querySelectorAll('.vb-resize').forEach((handle) => {
-      handle.addEventListener('dragstart', (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-      });
-      handle.addEventListener('mousedown', (e) => {
-        e.stopPropagation();
-        e.preventDefault();
-        const bid = handle.dataset.bid;
-        const blkEl = handle.closest('.vsched-block');
-        const item = items.find((x) => x.id === bid);
-        if (!item || !blkEl) return;
-
-        isResizingNow = true;
-        const startY = e.clientY;
-        const origEndMin = timeToMinutes(item.end);
-        const startMin = timeToMinutes(item.start);
-        const maxEndMin = Math.max(endH * 60, origEndMin);
-        let resizeRaf = null;
-
-        const onMove = (ev) => {
-          const clientY = ev.clientY;
-          if (resizeRaf) return;
-          resizeRaf = requestAnimationFrame(() => {
-            resizeRaf = null;
-            const deltaMin = snap5(((clientY - startY) / pxPerHour) * 60);
-            const newEnd = Math.max(startMin + 5, Math.min(maxEndMin, origEndMin + deltaMin));
-            blkEl.style.height = `${Math.max(24, ((newEnd - startMin) / 60) * pxPerHour - 2)}px`;
-            const timeLabelEl = blkEl.querySelector('.vb-head span, .vb-compact-time');
-            if (timeLabelEl) timeLabelEl.textContent = `${item.start}–${minutesToTime(newEnd)}`;
-          });
-        };
-
-        const onUp = (ev) => {
-          window.removeEventListener('mousemove', onMove);
-          window.removeEventListener('mouseup', onUp);
-          if (resizeRaf) cancelAnimationFrame(resizeRaf);
-          lastDragEndTs = Date.now();
-          setTimeout(() => {
-            isResizingNow = false;
-          }, 80);
-          const deltaMin = snap5(((ev.clientY - startY) / pxPerHour) * 60);
-          const newEnd = Math.max(startMin + 5, Math.min(maxEndMin, origEndMin + deltaMin));
-          const newBlk = { ...item, end: minutesToTime(newEnd) };
-          if (typeof onBlockMoved === 'function') {
-            onBlockMoved(item, newBlk);
-          }
-          commit(items.map((x) => (x.id === bid ? newBlk : x)));
-        };
-
-        window.addEventListener('mousemove', onMove);
-        window.addEventListener('mouseup', onUp);
-      });
-    });
-
-    if (editingId) {
-      const cancelOrCloseBlockModal = () => {
-        if (unsavedDraftBlockId && editingId === unsavedDraftBlockId) {
-          items = items.filter((x) => x.id !== unsavedDraftBlockId);
-        }
-        unsavedDraftBlockId = null;
-        editingId = null;
-        pendingEditIdByScheduleKey.delete(schedScrollKey);
-        render();
-      };
-      bindVisualScheduleBlockModalEvents({
-        container,
-        annotatedItems,
-        days,
-        datesMap,
-        semester,
-        weekNum,
-        mode,
-        GROUP_TO_VIEW,
-        getEditingId: () => editingId,
-        getItems: () => items,
-        isUnsavedDraft: () => Boolean(unsavedDraftBlockId && editingId === unsavedDraftBlockId),
-        clearEditingState: () => {
-          unsavedDraftBlockId = null;
-          editingId = null;
-          pendingEditIdByScheduleKey.delete(schedScrollKey);
-        },
-        setEditingId: (nextId) => {
-          unsavedDraftBlockId = null;
-          editingId = nextId;
-        },
-        cancelOrCloseBlockModal,
-        onEnableSpecialSongs: () => {
-          showSpecialSongsToggle = true;
-        },
-        commit,
-        onEditInCommonSchedule,
-        onCustomizeCommonBlockOnTrack,
-        onExcludeCommonBlockOnTrack,
-        onRecordScheduleTrash,
-        onMoveBlockToIsoDate,
-        onSaveLinkedLesson,
-        onBlockMoved
-      });
-    }
   }
 
   if (typeof window !== 'undefined' && !window.__vihEscBound) {

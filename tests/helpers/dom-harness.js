@@ -4,6 +4,56 @@
  * modaler og printvinduer i Node under `npm test` helt uden eksterne browser-pakker.
  */
 
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const HARNESS_DIR = path.dirname(fileURLToPath(import.meta.url));
+const PUBLIC_DIR = path.resolve(HARNESS_DIR, '../../public');
+
+function resolveLocalPublicAssetPath(input) {
+  const raw = typeof input === 'string' ? input : String(input?.url || '');
+  if (!raw) return null;
+  let cleanPath = raw.split('?')[0].split('#')[0];
+  if (/^https?:\/\//i.test(cleanPath)) {
+    try {
+      cleanPath = new URL(cleanPath).pathname;
+    } catch {
+      return null;
+    }
+  }
+  const rel = cleanPath.replace(/^(?:\.\/|\/)+/, '');
+  if (!rel) return null;
+  const candidate = path.resolve(PUBLIC_DIR, rel);
+  if (
+    candidate.startsWith(PUBLIC_DIR + path.sep) &&
+    fs.existsSync(candidate) &&
+    fs.statSync(candidate).isFile()
+  ) {
+    return candidate;
+  }
+  return null;
+}
+
+async function localPublicFetch(input) {
+  const filePath = resolveLocalPublicAssetPath(input);
+  if (!filePath) {
+    return {
+      ok: false,
+      status: 404,
+      text: async () => '',
+      json: async () => ({})
+    };
+  }
+  const rawText = fs.readFileSync(filePath, 'utf8');
+  return {
+    ok: true,
+    status: 200,
+    text: async () => rawText,
+    json: async () => JSON.parse(rawText)
+  };
+}
+
 const VOID_TAGS = new Set([
   'area',
   'base',
@@ -656,6 +706,7 @@ export function installDomTestHarness() {
     scrollY: 0,
     scrollTo() {},
     print() {},
+    fetch: localPublicFetch,
     open() {
       const chunks = [];
       const mockWin = {
@@ -720,6 +771,7 @@ export function installDomTestHarness() {
     confirm: () => true,
     prompt: (_msg, defVal = '') => defVal || 'Testværdi',
     alert: () => {},
+    fetch: localPublicFetch,
     requestAnimationFrame: (cb) => setTimeout(() => cb(Date.now()), 0),
     cancelAnimationFrame: (id) => clearTimeout(id)
   });

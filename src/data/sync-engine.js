@@ -657,6 +657,22 @@ export function mergeSemesterMetaGranular(remoteSem, localSem) {
     }
   }
 
+  if (
+    (localSem.teacherEmploymentOverridesUpdatedAt || '') >=
+    (remoteSem.teacherEmploymentOverridesUpdatedAt || '')
+  ) {
+    if (localSem.teacherEmploymentOverrides) {
+      out.teacherEmploymentOverrides = structuredCloneSafe(localSem.teacherEmploymentOverrides);
+    }
+    if (localSem.teacherEmploymentOverridesUpdatedAt || remoteSem.teacherEmploymentOverridesUpdatedAt) {
+      out.teacherEmploymentOverridesUpdatedAt =
+        localSem.teacherEmploymentOverridesUpdatedAt || remoteSem.teacherEmploymentOverridesUpdatedAt;
+    }
+  } else if (remoteSem.teacherEmploymentOverrides) {
+    out.teacherEmploymentOverrides = structuredCloneSafe(remoteSem.teacherEmploymentOverrides);
+    out.teacherEmploymentOverridesUpdatedAt = remoteSem.teacherEmploymentOverridesUpdatedAt;
+  }
+
   return out;
 }
 

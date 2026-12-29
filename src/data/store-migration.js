@@ -69,15 +69,48 @@ export function deriveSlotsFromBaseSchedule(schedule) {
   return slots;
 }
 
+/** @type {Promise<{ createInitialSeed: () => any, createInitialMasterCalendar: () => any }> | null} */
 let _cachedSeedsPromise = null;
+
+/**
+ * @param {string} fileName
+ * @returns {string}
+ */
+function resolvePublicSeedUrl(fileName) {
+  const rawBase = (typeof import.meta !== 'undefined' && import.meta.env?.BASE_URL) || './';
+  const base = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
+  return `${base}seeds/${fileName}`;
+}
+
+/**
+ * @param {string} fileName
+ * @returns {Promise<string>}
+ */
+async function fetchSeedJsonText(fileName) {
+  const url = resolvePublicSeedUrl(fileName);
+  const res = await fetch(url);
+  if (!res || !res.ok) {
+    throw new Error(`Kunne ikke hente seed-fil (${url}): HTTP ${res ? res.status : 'ukendt'}`);
+  }
+  const text = await res.text();
+  JSON.parse(text);
+  return text;
+}
+
 export async function loadSeedsLazy() {
   if (!_cachedSeedsPromise) {
-    _cachedSeedsPromise = Promise.all([import('./seed-f2027.js'), import('./seed-calendar.js')]).then(
-      ([f27Mod, calMod]) => ({
-        createInitialSeed: f27Mod.createInitialSeed,
-        createInitialMasterCalendar: calMod.createInitialMasterCalendar
-      })
-    );
+    _cachedSeedsPromise = Promise.all([
+      fetchSeedJsonText('f2027.json'),
+      fetchSeedJsonText('master-calendar.json')
+    ])
+      .then(([f27Text, calText]) => ({
+        createInitialSeed: () => JSON.parse(f27Text),
+        createInitialMasterCalendar: () => JSON.parse(calText)
+      }))
+      .catch((err) => {
+        _cachedSeedsPromise = null;
+        throw err;
+      });
   }
   return _cachedSeedsPromise;
 }
@@ -112,6 +145,11 @@ export function migrateAndNormalizeState(rawState, seeds) {
     if (!sem.groupMeta) sem.groupMeta = seedF27.groupMeta;
     if (!sem.schoolDocs) sem.schoolDocs = seedF27.schoolDocs;
     if (!Array.isArray(sem.lawChecklist)) sem.lawChecklist = seedF27.lawChecklist;
+    for (const lw of sem.lawChecklist || []) {
+      if (lw && lw.id === 'law-15' && lw.targetView === 'teachers') {
+        lw.targetView = 'courseteachers';
+      }
+    }
     if (!Array.isArray(sem.flyttedage)) sem.flyttedage = [];
     if (!Array.isArray(sem.checklist)) sem.checklist = [];
     if (!sem.viggoSyncedDates) sem.viggoSyncedDates = {};

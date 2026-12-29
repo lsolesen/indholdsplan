@@ -149,6 +149,70 @@ export function teacherTokensMatchUser(rawTokens, user, lookup = null) {
   return false;
 }
 
+/**
+ * Finder en undervisers effektive ansættelsesforhold på et specifikt langt kursus.
+ * Respekterer evt. kursusspecifik overstyring (semester.teacherEmploymentOverrides),
+ * og falder ellers tilbage til underviserens generelle ansættelse fra Lærere-kartoteket.
+ * @param {any} semester
+ * @param {any} teacherObj
+ * @param {string} [fallbackToken='']
+ * @returns {{ employment: 'fast' | 'timelaerer', defaultEmployment: 'fast' | 'timelaerer', overrideEmployment: 'fast' | 'timelaerer' | '', isOverridden: boolean }}
+ */
+export function resolveSemesterTeacherEmployment(semester, teacherObj, fallbackToken = '') {
+  /** @type {'fast' | 'timelaerer'} */
+  const defaultEmployment = teacherObj?.employment === 'timelaerer' ? 'timelaerer' : 'fast';
+  const rawOverrides =
+    semester && typeof semester.teacherEmploymentOverrides === 'object' && semester.teacherEmploymentOverrides
+      ? semester.teacherEmploymentOverrides
+      : null;
+  if (!rawOverrides) {
+    return {
+      employment: defaultEmployment,
+      defaultEmployment,
+      overrideEmployment: '',
+      isOverridden: false
+    };
+  }
+
+  /** @type {string[]} */
+  const candidateKeys = [];
+  if (teacherObj?.id) candidateKeys.push(String(teacherObj.id));
+  if (Array.isArray(teacherObj?.aliases)) {
+    for (const al of teacherObj.aliases) {
+      if (al) candidateKeys.push(String(al));
+    }
+  }
+  if (fallbackToken) candidateKeys.push(String(fallbackToken));
+
+  /** @type {'fast' | 'timelaerer' | ''} */
+  let foundOverride = '';
+  for (const cand of candidateKeys) {
+    const direct = rawOverrides[cand] || rawOverrides[cand.toLowerCase()];
+    if (direct === 'fast' || direct === 'timelaerer') {
+      foundOverride = direct;
+      break;
+    }
+  }
+  if (!foundOverride) {
+    const lowSet = new Set(candidateKeys.map((k) => k.toLowerCase().trim()).filter(Boolean));
+    for (const [k, v] of Object.entries(rawOverrides)) {
+      if ((v === 'fast' || v === 'timelaerer') && lowSet.has(k.toLowerCase().trim())) {
+        foundOverride = v;
+        break;
+      }
+    }
+  }
+
+  /** @type {'fast' | 'timelaerer'} */
+  const effective = foundOverride || defaultEmployment;
+  return {
+    employment: effective,
+    defaultEmployment,
+    overrideEmployment: foundOverride,
+    isOverridden: Boolean(foundOverride && foundOverride !== defaultEmployment)
+  };
+}
+
 export function calculateTeacherHoursBreakdown(semester, teachersList) {
   const activeOfferings = (semester?.offerings || []).filter((o) => !o.archived);
   const activeTeachers = (teachersList || []).filter(
@@ -164,16 +228,16 @@ export function calculateTeacherHoursBreakdown(semester, teachersList) {
   const perTeacherMap = new Map();
 
   for (const t of activeTeachers) {
-    perTeacherMap.set(t.id, { hours: 0, courses: [] });
+    perTeacherMap.set(t.id, { hours: 0, courses: [], specialWeeks: [] });
   }
 
   for (const o of activeOfferings) {
     const hrs = Number(o.plannedHours || 0);
     const ts = o.teachers || [];
-    if (ts.length === 0 || hrs <= 0) continue;
+    if (ts.length === 0) continue;
 
-    totalCourseHours += hrs;
-    const share = hrs / ts.length;
+    if (hrs > 0) totalCourseHours += hrs;
+    const share = hrs > 0 ? hrs / ts.length : 0;
     let courseHourlyHrs = 0;
     /** @type {any[]} */
     const courseHourlyTeachers = [];
@@ -181,17 +245,33 @@ export function calculateTeacherHoursBreakdown(semester, teachersList) {
     for (const email of ts) {
       const t = teacherLookup.resolve(email);
       const keyId = t ? String(t.id) : String(email);
-      if (!perTeacherMap.has(keyId)) perTeacherMap.set(keyId, { hours: 0, courses: [] });
+      if (!perTeacherMap.has(keyId)) {
+        perTeacherMap.set(keyId, { hours: 0, courses: [], specialWeeks: [] });
+      }
       const pt = perTeacherMap.get(keyId);
-      pt.hours = Math.round((pt.hours + share) * 100) / 100;
-      if (!pt.courses.includes(o)) pt.courses.push(o);
+      if (pt) {
+        if (hrs > 0) {
+          pt.hours = Math.round((pt.hours + share) * 100) / 100;
+        }
+        if (!pt.courses.includes(o)) pt.courses.push(o);
+      }
 
-      if (t && t.employment === 'timelaerer') {
-        hourlyTeacherHours += share;
-        courseHourlyHrs += share;
-        courseHourlyTeachers.push(t);
-      } else {
-        fastTeacherHours += share;
+      if (hrs > 0) {
+        const empInfo = resolveSemesterTeacherEmployment(semester, t, String(email));
+        if (empInfo.employment === 'timelaerer') {
+          hourlyTeacherHours += share;
+          courseHourlyHrs += share;
+          courseHourlyTeachers.push(
+            t || {
+              id: String(email),
+              name: String(email),
+              initials: String(email).slice(0, 3).toUpperCase(),
+              employment: 'timelaerer'
+            }
+          );
+        } else {
+          fastTeacherHours += share;
+        }
       }
     }
 
@@ -205,12 +285,35 @@ export function calculateTeacherHoursBreakdown(semester, teachersList) {
     }
   }
 
+  for (const sw of semester?.specialWeeks || []) {
+    if (!sw) continue;
+    /** @type {any[]} */
+    const swTokens = Array.isArray(sw.leaders) ? [...sw.leaders] : [];
+    for (const tr of sw.subTracks || []) {
+      if (tr && Array.isArray(tr.leaders)) swTokens.push(...tr.leaders);
+    }
+    for (const tok of swTokens) {
+      const t = teacherLookup.resolve(tok);
+      const keyId = t ? String(t.id) : String(tok || '').trim();
+      if (!keyId) continue;
+      if (!perTeacherMap.has(keyId)) {
+        perTeacherMap.set(keyId, { hours: 0, courses: [], specialWeeks: [] });
+      }
+      const pt = perTeacherMap.get(keyId);
+      if (pt && !pt.specialWeeks.includes(sw)) pt.specialWeeks.push(sw);
+    }
+  }
+
   const hourlyTeacherPct =
     totalCourseHours > 0 ? Math.round((hourlyTeacherHours / totalCourseHours) * 1000) / 10 : 0;
   const fastTeacherPct = totalCourseHours > 0 ? Math.round((100 - hourlyTeacherPct) * 10) / 10 : 100;
 
-  const fastStaff = activeTeachers.filter((t) => t.employment !== 'timelaerer');
-  const hourlyStaff = activeTeachers.filter((t) => t.employment === 'timelaerer');
+  const fastStaff = activeTeachers.filter(
+    (t) => resolveSemesterTeacherEmployment(semester, t, t.id).employment !== 'timelaerer'
+  );
+  const hourlyStaff = activeTeachers.filter(
+    (t) => resolveSemesterTeacherEmployment(semester, t, t.id).employment === 'timelaerer'
+  );
 
   return {
     totalCourseHours: Math.round(totalCourseHours * 10) / 10,

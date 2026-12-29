@@ -85,6 +85,15 @@ describe('Codebase Static Safety Gate: TypeScript checkJs, Syntax, DOM IDs & Sto
     }
 
     expect(syntaxErrors).toEqual([]);
+
+    const f27Seed = JSON.parse(fs.readFileSync(path.join(PROJECT_ROOT, 'public/seeds/f2027.json'), 'utf-8'));
+    const calSeed = JSON.parse(
+      fs.readFileSync(path.join(PROJECT_ROOT, 'public/seeds/master-calendar.json'), 'utf-8')
+    );
+    expect(f27Seed?.semesters?.F2027?.id).toBe('F2027');
+    expect(Array.isArray(calSeed?.holidays)).toBe(true);
+    expect(fs.existsSync(path.join(PROJECT_ROOT, 'src/data/seed-f2027.js'))).toBe(false);
+    expect(fs.existsSync(path.join(PROJECT_ROOT, 'src/data/seed-calendar.js'))).toBe(false);
   });
 
   it('matcher alle document.getElementById(...) i src/main.js mod faktiske id-attributter i index.html', () => {

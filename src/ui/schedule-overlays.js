@@ -228,7 +228,11 @@ function renderPresentationColHeadHtml(
   `;
 }
 
-function renderPresentationBlockHtml(b, bIdx, { presLayoutMap, pStartH, pPx, semester, weekNum }) {
+function renderPresentationBlockHtml(
+  b,
+  bIdx,
+  { presLayoutMap, pStartH, pPx, semester, weekNum, dayBlocks = null }
+) {
   const sM = timeToMinutes(b.start);
   const eM = timeToMinutes(b.end);
   const durM = Math.max(15, eM - sM);
@@ -244,7 +248,7 @@ function renderPresentationBlockHtml(b, bIdx, { presLayoutMap, pStartH, pPx, sem
 
   const link =
     semester && weekNum && !isPause && !b._isDisruption && !b._fromSpecialDayId
-      ? resolveScheduleBlockLink(semester, weekNum, b)
+      ? resolveScheduleBlockLink(semester, weekNum, b, dayBlocks)
       : null;
   const detailTxt = resolvePresentationDetailText(b, link);
   const prefixIcon =
@@ -452,7 +456,14 @@ export function renderPresentationOverlayHtml({
                 }
                 ${dayBlocks
                   .map((b, bIdx) =>
-                    renderPresentationBlockHtml(b, bIdx, { presLayoutMap, pStartH, pPx, semester, weekNum })
+                    renderPresentationBlockHtml(b, bIdx, {
+                      presLayoutMap,
+                      pStartH,
+                      pPx,
+                      semester,
+                      weekNum,
+                      dayBlocks
+                    })
                   )
                   .join('')}
               </div>
@@ -466,9 +477,9 @@ export function renderPresentationOverlayHtml({
   `;
 }
 
-function renderHousePulseModuleRowHtml(m, { semester, weekNum, teacherMap }) {
+function renderHousePulseModuleRowHtml(m, { semester, weekNum, teacherMap, dayMods = null }) {
   const link =
-    semester && weekNum && !m._isDisruption ? resolveScheduleBlockLink(semester, weekNum, m) : null;
+    semester && weekNum && !m._isDisruption ? resolveScheduleBlockLink(semester, weekNum, m, dayMods) : null;
   if (link?.kind === 'single') {
     const les = link.lesson;
     const agList = Array.isArray(les?.agendaItems) ? les.agendaItems : [];
@@ -584,7 +595,9 @@ export function renderHousePulseModal({
                   dayMods.length === 0
                     ? '<div class="small muted" style="padding:.35rem 0;">Ingen skemalagte moduler på dagen.</div>'
                     : dayMods
-                        .map((m) => renderHousePulseModuleRowHtml(m, { semester, weekNum, teacherMap }))
+                        .map((m) =>
+                          renderHousePulseModuleRowHtml(m, { semester, weekNum, teacherMap, dayMods })
+                        )
                         .join('')
                 }
               </div>

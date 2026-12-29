@@ -38,6 +38,7 @@ describe('UI Smoke & Integration Suite: Alle menupunkter, underfaner, modaler, p
       gtMod,
       scMod,
       scPrintMod,
+      courseTeachersMod,
       teachersMod,
       versionsMod,
       settingsMod,
@@ -58,6 +59,7 @@ describe('UI Smoke & Integration Suite: Alle menupunkter, underfaner, modaler, p
       import('../src/ui/guidance-teams.js'),
       import('../src/ui/short-courses-view.js'),
       import('../src/ui/short-course-print.js'),
+      import('../src/ui/course-teachers.js'),
       import('../src/ui/teachers.js'),
       import('../src/ui/versions.js'),
       import('../src/ui/settings-view.js'),
@@ -80,6 +82,7 @@ describe('UI Smoke & Integration Suite: Alle menupunkter, underfaner, modaler, p
       ...gtMod,
       ...scMod,
       ...scPrintMod,
+      ...courseTeachersMod,
       ...teachersMod,
       ...versionsMod,
       ...settingsMod,
@@ -363,6 +366,8 @@ describe('UI Smoke & Integration Suite: Alle menupunkter, underfaner, modaler, p
 
     ui.renderTeachers(root, store);
     expect(root.innerHTML).toContain('teachers-search-inp');
+    expect(root.innerHTML).toContain('teacher-edit-modal');
+    expect(root.innerHTML).not.toContain('Tilknyttede fag i');
     const searchEl = root.querySelector('#teachers-search-inp');
     expect(searchEl).toBeTruthy();
     searchEl.value = 'Mette';
@@ -370,6 +375,18 @@ describe('UI Smoke & Integration Suite: Alle menupunkter, underfaner, modaler, p
     expect(root.querySelector('#teachers-main-tbody')?.innerHTML).toContain('Mette');
     searchEl.value = '';
     searchEl.dispatchEvent(new Event('input'));
+
+    ui.renderCourseTeachers(root, store);
+    expect(root.innerHTML).toContain('course-teachers-tbody');
+    const sampleAssignedId = store.getSemester().offerings.find((o) => o.teachers?.length)?.teachers[0];
+    if (sampleAssignedId) {
+      const origGlobalEmp = store.state.teachers.find((t) => t.id === sampleAssignedId)?.employment;
+      await store.setSemesterTeacherEmploymentOverride(sampleAssignedId, 'timelaerer');
+      ui.renderCourseTeachers(root, store);
+      expect(root.innerHTML).toContain('is-overridden');
+      expect(store.state.teachers.find((t) => t.id === sampleAssignedId)?.employment).toBe(origGlobalEmp);
+      await store.setSemesterTeacherEmploymentOverride(sampleAssignedId, '');
+    }
 
     ui.renderVersions(root, store);
     expect(root.innerHTML).toContain('Papirkurv');

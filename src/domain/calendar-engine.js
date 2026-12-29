@@ -589,7 +589,22 @@ function blockMatchesOfferingGroup(blockTitle, offeringGroup, offeringTitle = ''
  * - `kind: 'single'`   -> 1-til-1 Fællesfag (fx Højskoleaften, Fællessang, Connected, Morgensamling, Fællesmøde, Teammøde, Fælles Rytme)
  * - `kind: 'parallel'` -> 1-til-Mange Holdblokke (fx DGL-holdene, Idræt 1-holdene, Idræt 2-holdene, Kompetencefagene, Inspirationsfagene)
  */
-export function resolveScheduleBlockLink(semester, weekNum, block) {
+/**
+ * @param {{ start: number, end: number } | null} a
+ * @param {{ start: number, end: number } | null} b
+ * @returns {number}
+ */
+function getOverlapMinutes(a, b) {
+  if (!a || !b) return 0;
+  return Math.max(0, Math.min(a.end, b.end) - Math.max(a.start, b.start));
+}
+
+export function resolveScheduleBlockLink(
+  semester,
+  weekNum,
+  block,
+  scheduleBlocks = /** @type {any[] | null} */ (null)
+) {
   if (!semester || !block || block.type === 'pause' || block._isDisruption) return null;
   const datesMap = getWeekDatesMap(semester, weekNum);
   const isoDate = datesMap[block.day];
@@ -607,16 +622,154 @@ export function resolveScheduleBlockLink(semester, weekNum, block) {
 
   if (activeOfferings.length === 0) return null;
 
-  const blkRange = { start: parseTimeToMin(block.start), end: parseTimeToMin(block.end) };
+  const blkStart = parseTimeToMin(block.start);
+  const blkEnd = parseTimeToMin(block.end);
+  const blkRange = blkStart !== null && blkEnd !== null ? { start: blkStart, end: blkEnd } : null;
+
+  /** @type {any[]} */
+  let rawWeekBlocks = [];
+  if (Array.isArray(scheduleBlocks)) {
+    rawWeekBlocks = scheduleBlocks;
+  } else {
+    const wObj = (semester.weeks || []).find((w) => Number(w.week) === Number(weekNum)) || null;
+    const tpls = semester.scheduleTemplates || [];
+    const tplMatch = wObj ? tpls.find((t) => t.id === wObj.scheduleTemplateId) || null : null;
+    rawWeekBlocks =
+      wObj && Array.isArray(wObj.overrideSchedule) && wObj.overrideSchedule.length > 0
+        ? wObj.overrideSchedule
+        : (tplMatch && tplMatch.schedule) || tpls[0]?.schedule || semester.baseSchedule || [];
+  }
+
+  const candidateDayBlocks = rawWeekBlocks.filter(
+    (b) => b && b.day === block.day && b.type !== 'pause' && !b._isDisruption && !b._isOverwritten
+  );
+  const hasCurrentInCandidates = candidateDayBlocks.some(
+    (b) =>
+      b === block ||
+      (block.id && b.id === block.id) ||
+      (b.day === block.day &&
+        b.start === block.start &&
+        b.end === block.end &&
+        String(b.title || '') === String(block.title || ''))
+  );
+  if (!hasCurrentInCandidates) candidateDayBlocks.push(block);
 
   const findMatchingLesson = (offering) => {
     const sameDayLessons = (offering.lessons || []).filter(
       (l) => !l.archived && !l.benched && l.date === isoDate
     );
     if (sameDayLessons.length === 0) return null;
-    if (sameDayLessons.length === 1) return sameDayLessons[0];
-    const exactOrOverlap = sameDayLessons.find((l) => rangesOverlap(parseRange(l.time), blkRange));
-    return exactOrOverlap || sameDayLessons[0];
+
+    const matchingDayBlocks = candidateDayBlocks.filter((cand) =>
+      blockMatchesOfferingGroup(cand.title, offering.group, offering.title, offering.scheduleBlockTitle || '')
+    );
+
+    if (matchingDayBlocks.length <= 1) {
+      if (sameDayLessons.length === 1) return sameDayLessons[0];
+      const exactMatch = blkRange
+        ? sameDayLessons.find((l) => {
+            const r = parseRange(l.time);
+            return Boolean(r && r.start === blkRange.start && r.end === blkRange.end);
+          })
+        : null;
+      if (exactMatch) return exactMatch;
+      const overlapMatch = blkRange
+        ? sameDayLessons.find((l) => rangesOverlap(parseRange(l.time), blkRange))
+        : null;
+      return overlapMatch || sameDayLessons[0];
+    }
+
+    const sortedBlocks = [...matchingDayBlocks].sort((a, b2) => {
+      const sa = parseTimeToMin(a.start) ?? 0;
+      const sb = parseTimeToMin(b2.start) ?? 0;
+      if (sa !== sb) return sa - sb;
+      const ea = parseTimeToMin(a.end) ?? 0;
+      const eb = parseTimeToMin(b2.end) ?? 0;
+      if (ea !== eb) return ea - eb;
+      return String(a.id || '').localeCompare(String(b2.id || ''));
+    });
+    const sortedLessons = [...sameDayLessons].sort((a, b2) => {
+      const ra = parseRange(a.time);
+      const rb = parseRange(b2.time);
+      const sa = ra ? ra.start : 9999;
+      const sb = rb ? rb.start : 9999;
+      if (sa !== sb) return sa - sb;
+      return String(a.id || '').localeCompare(String(b2.id || ''));
+    });
+
+    /** @type {Map<number, any>} */
+    const assignedByBlockIdx = new Map();
+    /** @type {Set<string>} */
+    const usedLessonKeys = new Set();
+    const getLessonKey = (l, idx) => String(l.id || `idx_${idx}`);
+
+    sortedBlocks.forEach((bk, bi) => {
+      const bs = parseTimeToMin(bk.start);
+      const be = parseTimeToMin(bk.end);
+      if (bs === null || be === null) return;
+      for (let li = 0; li < sortedLessons.length; li++) {
+        const l = sortedLessons[li];
+        const lKey = getLessonKey(l, li);
+        if (usedLessonKeys.has(lKey)) continue;
+        const lr = parseRange(l.time);
+        if (lr && lr.start === bs && lr.end === be) {
+          assignedByBlockIdx.set(bi, l);
+          usedLessonKeys.add(lKey);
+          break;
+        }
+      }
+    });
+
+    sortedBlocks.forEach((bk, bi) => {
+      if (assignedByBlockIdx.has(bi)) return;
+      const bs = parseTimeToMin(bk.start);
+      const be = parseTimeToMin(bk.end);
+      if (bs === null || be === null) return;
+      const br = { start: bs, end: be };
+      let bestLi = -1;
+      let bestOv = 0;
+      for (let li = 0; li < sortedLessons.length; li++) {
+        const l = sortedLessons[li];
+        const lKey = getLessonKey(l, li);
+        if (usedLessonKeys.has(lKey)) continue;
+        const ov = getOverlapMinutes(parseRange(l.time), br);
+        if (ov > bestOv) {
+          bestOv = ov;
+          bestLi = li;
+        }
+      }
+      if (bestLi !== -1) {
+        const chosen = sortedLessons[bestLi];
+        assignedByBlockIdx.set(bi, chosen);
+        usedLessonKeys.add(getLessonKey(chosen, bestLi));
+      }
+    });
+
+    sortedBlocks.forEach((_bk, bi) => {
+      if (assignedByBlockIdx.has(bi)) return;
+      for (let li = 0; li < sortedLessons.length; li++) {
+        const l = sortedLessons[li];
+        const lKey = getLessonKey(l, li);
+        if (usedLessonKeys.has(lKey)) continue;
+        if (!parseRange(l.time)) {
+          assignedByBlockIdx.set(bi, l);
+          usedLessonKeys.add(lKey);
+          break;
+        }
+      }
+    });
+
+    const targetBlockIdx = sortedBlocks.findIndex(
+      (bk) =>
+        bk === block ||
+        (block.id && bk.id === block.id) ||
+        (bk.day === block.day &&
+          bk.start === block.start &&
+          bk.end === block.end &&
+          String(bk.title || '') === String(block.title || ''))
+    );
+    if (targetBlockIdx === -1) return null;
+    return assignedByBlockIdx.get(targetBlockIdx) || null;
   };
 
   if (activeOfferings.length === 1 && activeOfferings[0].group === 'faelles') {
@@ -1050,6 +1203,8 @@ export function cloneSemesterData(sourceSemester, newId, newTitle, newStartDate,
   copy.approvalDates = 'Afventer forstander-godkendelse';
   copy.snapshots = [];
   copy.flyttedage = [];
+  copy.teacherEmploymentOverrides = {};
+  delete copy.teacherEmploymentOverridesUpdatedAt;
 
   const sParts = newStartDate.split('-').map(Number);
   const eParts = newEndDate.split('-').map(Number);

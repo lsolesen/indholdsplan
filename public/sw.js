@@ -1,4 +1,4 @@
-const CACHE_NAME = 'vih-indholdsplan-cache-v66';
+const CACHE_NAME = 'vih-indholdsplan-cache-v67';
 const PRECACHE_ASSETS = [
   './',
   './index.html',
@@ -97,6 +97,8 @@ self.addEventListener('fetch', (event) => {
   //    Svarer øjeblikkeligt fra cache og opdaterer lydløst i baggrunden ved rettelser!
   const isStaleWhileRevalidateAsset =
     url.pathname.includes('/songbooks/') ||
+    url.pathname.includes('/seeds/') ||
+    url.pathname.includes('/archive/') ||
     url.pathname.includes('/icons/') ||
     url.pathname.endsWith('manifest.webmanifest');
 

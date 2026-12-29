@@ -1,0 +1,510 @@
+import { describe, expect, it } from 'vitest';
+import {
+  analyzeOfferingSchedule,
+  computeVisualScheduleStats,
+  formatSpecialDateTimeSpan
+} from '../src/domain/calendar-engine.js';
+import { evaluateLawChecklistReport } from '../src/domain/law-checklist.js';
+import { formatScheduleBlockTypeLabel, SPECIAL_WEEK_PALETTE } from '../src/domain/schedule-palette.js';
+import { parseSmartScheduleText } from '../src/domain/schedule-text-io.js';
+import {
+  getCrossWeekTravelOverlap,
+  getSpecialWeekCoverageForDate,
+  getSpecialWeeksCoveringIsoRange
+} from '../src/domain/special-week-coverage.js';
+import {
+  inferPrimaryWeekForDateRange,
+  resolveSpecialWeekNumberOnMetaEdit
+} from '../src/domain/special-week-dates.js';
+import {
+  buildCombinedAllTracksSchedule,
+  buildEffectiveSubTrackSchedule,
+  listExcludedCommonBlocks,
+  normalizeSpecialWeekSubTracks,
+  stripInheritedBlocksForTrackSave,
+  summarizeSubTracksHoursAndUbak
+} from '../src/domain/special-week-tracks.js';
+import { buildPublicSpecialWeekShareDoc } from '../src/domain/student-share.js';
+import { calculateCompliance } from '../src/domain/ubak-engine.js';
+import { createInitialSeed } from './helpers/seed-fixtures.js';
+
+describe('9. Rejseuger med afrejse fredag i nabouge (La Santa U45/U46 & U8/U9)', () => {
+  it('vælger hovedugen ud fra flest hverdage (fre U45 -> fre U46 giver Uge 46, ikke Uge 45)', () => {
+    const laSantaE26 = inferPrimaryWeekForDateRange('2026-11-06', '2026-11-13', 46);
+    expect(laSantaE26.primaryWeek).toBe(46);
+    expect(laSantaE26.spannedWeeks).toEqual([45, 46]);
+    expect(laSantaE26.primaryWeekWeekdays).toBe(5);
+
+    const laSantaF27 = inferPrimaryWeekForDateRange('2027-02-26', '2027-03-05', 9);
+    expect(laSantaF27.primaryWeek).toBe(9);
+
+    const skiF27 = inferPrimaryWeekForDateRange('2027-02-27', '2027-03-05', 9);
+    expect(skiF27.primaryWeek).toBe(9);
+
+    const advF27 = inferPrimaryWeekForDateRange('2027-05-30', '2027-06-05', 22);
+    expect(advF27.primaryWeek).toBe(22);
+
+    // Kun afrejse-fredag indtastet endnu: bevarer eksisterende uge 46
+    const onlyFriStart = inferPrimaryWeekForDateRange('2026-11-06', '', 46);
+    expect(onlyFriStart.primaryWeek).toBe(46);
+  });
+
+  it('respekterer manuelt valgt ugenummer og overskriver det ikke ved redigering af øvrige felter', () => {
+    expect(
+      resolveSpecialWeekNumberOnMetaEdit({
+        prevStartDate: '2026-11-06',
+        prevEndDate: '2026-11-13',
+        prevWeek: 45,
+        nextStartDate: '2026-11-06',
+        nextEndDate: '2026-11-13',
+        formWeek: 46,
+        weekWasManuallyEdited: true
+      })
+    ).toBe(46);
+
+    expect(
+      resolveSpecialWeekNumberOnMetaEdit({
+        prevStartDate: '',
+        prevEndDate: '',
+        prevWeek: 46,
+        nextStartDate: '2026-11-06',
+        nextEndDate: '2026-11-13',
+        formWeek: 46,
+        weekWasManuallyEdited: false
+      })
+    ).toBe(46);
+  });
+
+  it('aflyser IKKE mandag–torsdag i uge 45 ved afrejse fredag uge 45 til La Santa (uge 46), kun overlappende afrejsetid', () => {
+    const sem = {
+      startDate: '2026-08-09',
+      endDate: '2026-12-19',
+      holidays: [],
+      weeks: [
+        { week: 45, kind: 'normal', title: 'NORMAL' },
+        { week: 46, kind: 'rejseuge', title: 'La Santa' }
+      ],
+      specialWeeks: [
+        {
+          id: 'sw-lasanta-e26',
+          week: 46,
+          category: 'rejseuge',
+          title: 'Uge 46 — La Santa',
+          startDate: '2026-11-06',
+          endDate: '2026-11-13',
+          startTime: '06:00',
+          endTime: '22:00'
+        }
+      ],
+      baseSchedule: [],
+      scheduleTemplates: []
+    };
+    const offering = { id: 'o1', title: 'Fodbold', group: 'idraet_b1', periodId: 'P2' };
+    const lessons = [
+      { id: 'l-mon', date: '2026-11-02', time: '10:20-11:50', title: 'Mandag U45' },
+      { id: 'l-wed', date: '2026-11-04', time: '14:00-15:30', title: 'Onsdag U45' },
+      { id: 'l-fri', date: '2026-11-06', time: '08:00-09:30', title: 'Fredag U45 (afrejse)' },
+      { id: 'l-u46', date: '2026-11-09', time: '10:20-11:50', title: 'Mandag U46' }
+    ];
+
+    const { lessonAlerts } = analyzeOfferingSchedule(sem, offering, lessons, { startWeek: 40, endWeek: 50 });
+    expect(lessonAlerts.has('l-mon')).toBe(false);
+    expect(lessonAlerts.has('l-wed')).toBe(false);
+    expect(lessonAlerts.get('l-fri')?.type).toBe('auto_cancelled');
+    expect(lessonAlerts.get('l-fri')?.source).toBe('rejse_afrejse');
+    expect(lessonAlerts.get('l-u46')?.source).toBe('specialuge');
+
+    // Sen afrejse kl. 14:00 må ikke aflyse en morgenlektion 08:00-09:30 samme fredag
+    const lateDep = getCrossWeekTravelOverlap(
+      [{ ...sem.specialWeeks[0], startTime: '14:00' }],
+      '2026-11-06',
+      { start: 8 * 60, end: 9 * 60 + 30 },
+      45
+    );
+    expect(lateDep).toBeNull();
+  });
+});
+
+describe('12. Dato-først logik for temauger & rejser (ingen falske aflysninger ud fra ugenummer)', () => {
+  it('markerer KUN de faktiske datoer i en delvis temauge (fx Folkemødet ons–lør aflyser IKKE man–tir i samme uge)', () => {
+    const sem = {
+      startDate: '2027-01-06',
+      endDate: '2027-06-27',
+      holidays: [],
+      weeks: [{ week: 24, kind: 'temauge', title: 'FOLKEMØDET' }],
+      specialWeeks: [
+        {
+          id: 'sw-folkemode',
+          week: 24,
+          category: 'temauge',
+          title: 'Uge 24 — Folkemødet på Bornholm',
+          startDate: '2027-06-16',
+          endDate: '2027-06-19',
+          startTime: '06:00',
+          endTime: '23:30'
+        }
+      ],
+      baseSchedule: [],
+      scheduleTemplates: []
+    };
+    const offering = { id: 'o-fm', title: 'Fodbold', group: 'idraet_b1', periodId: 'P3' };
+    const lessons = [
+      { id: 'l-mon24', date: '2027-06-14', time: '10:20-11:50', title: 'Mandag før Folkemødet' },
+      { id: 'l-tue24', date: '2027-06-15', time: '14:00-15:30', title: 'Tirsdag før Folkemødet' },
+      { id: 'l-wed24', date: '2027-06-16', time: '14:00-15:30', title: 'Onsdag på Folkemødet' }
+    ];
+
+    const { lessonAlerts } = analyzeOfferingSchedule(sem, offering, lessons, { startWeek: 18, endWeek: 25 });
+    expect(lessonAlerts.has('l-mon24')).toBe(false);
+    expect(lessonAlerts.has('l-tue24')).toBe(false);
+    expect(lessonAlerts.get('l-wed24')?.type).toBe('auto_cancelled');
+    expect(lessonAlerts.get('l-wed24')?.source).toBe('specialuge');
+
+    // Direkte domænetjek: dato-overlap over ugegrænse finder kun de faktiske overlappende forløb
+    const u24Overlap = getSpecialWeeksCoveringIsoRange(sem.specialWeeks, '2027-06-14', '2027-06-20', 24);
+    expect(u24Overlap).toHaveLength(1);
+    const u23Overlap = getSpecialWeeksCoveringIsoRange(sem.specialWeeks, '2027-06-07', '2027-06-13', 23);
+    expect(u23Overlap).toHaveLength(0);
+
+    // Fallback: En udateret temauge i uge 15 dækker stadig hele ugen indtil datoer er sat
+    const undatedCov = getSpecialWeekCoverageForDate(
+      [
+        { id: 'sw-nodate', week: 15, category: 'temauge', title: 'Udateret tema', startDate: '', endDate: '' }
+      ],
+      '2027-04-13',
+      { start: 600, end: 690 },
+      { week: 15, kind: 'temauge', title: 'Udateret tema' }
+    );
+    expect(undatedCov?.isDateBased).toBe(false);
+    expect(undatedCov?.kind).toBe('temauge');
+  });
+
+  it('evaluerer den lovpligtige FFD-tjekliste gennem den delte domænemotor (src/domain/law-checklist.js)', () => {
+    const seed = createInitialSeed();
+    const f27 = seed.semesters.F2027;
+    const comp = calculateCompliance(f27, seed.teachers);
+    const report = evaluateLawChecklistReport(f27, comp);
+
+    expect(report.totalCount).toBe(15);
+    expect(report.section1.length).toBe(2);
+    expect(report.section2.length).toBe(13);
+    expect(report.items.find((i) => i.id === 'law-12')?.ok).toBe(true);
+    expect(report.items.find((i) => i.id === 'law-15')?.ok).toBe(true);
+    expect(report.items.find((i) => i.id === 'law-12')?.pdfRef).toContain('UBAK');
+  });
+});
+
+describe('18. Fællesskema + Spor med nedarvning på Rejseuger & Temauger (La Santa-modellen, v54)', () => {
+  const commonLaSanta = [
+    {
+      id: 'cm-morgen',
+      day: 'man',
+      start: '08:30',
+      end: '09:00',
+      title: 'Morgensamling',
+      type: 'samvaer',
+      ubakPct: 100
+    },
+    {
+      id: 'cm-frokost',
+      day: 'man',
+      start: '12:30',
+      end: '13:15',
+      title: 'Frokost',
+      type: 'pause',
+      ubakPct: 0
+    },
+    {
+      id: 'cm-aften',
+      day: 'man',
+      start: '19:30',
+      end: '21:00',
+      title: 'Aftensamling & Fællessang',
+      type: 'undervisning',
+      ubakPct: 80
+    }
+  ];
+
+  const subTracks = normalizeSpecialWeekSubTracks([
+    {
+      id: 'trk-bold',
+      name: 'Boldspil',
+      icon: '🏐',
+      schedule: [
+        {
+          id: 'b-1',
+          day: 'man',
+          start: '09:30',
+          end: '12:00',
+          title: 'Beachvolley & Padel',
+          type: 'undervisning',
+          ubakPct: 30
+        },
+        {
+          id: 'b-2',
+          day: 'man',
+          start: '14:00',
+          end: '16:30',
+          title: 'Turnering',
+          type: 'undervisning',
+          ubakPct: 40
+        }
+      ]
+    },
+    {
+      id: 'trk-cykel',
+      name: 'Cykling',
+      icon: '🚴',
+      excludedCommonIds: ['cm-frokost'],
+      schedule: [
+        {
+          id: 'c-1',
+          day: 'man',
+          start: '09:15',
+          end: '15:15',
+          title: 'Lang bjergtur på Lanzarote',
+          type: 'undervisning',
+          ubakPct: 20
+        }
+      ]
+    }
+  ]);
+
+  it('nedarver Fællesskemaets moduler på hvert spor, respekterer undtagelser og renser ved lagring', () => {
+    const boldEffective = buildEffectiveSubTrackSchedule(commonLaSanta, subTracks[0]);
+    expect(boldEffective).toHaveLength(5);
+    expect(boldEffective[0].title).toBe('Morgensamling');
+    expect(boldEffective[0]._isInheritedCommon).toBe(true);
+    expect(boldEffective[1].title).toBe('Beachvolley & Padel');
+    expect(boldEffective[4].title).toBe('Aftensamling & Fællessang');
+
+    const cykelEffective = buildEffectiveSubTrackSchedule(commonLaSanta, subTracks[1]);
+    expect(cykelEffective).toHaveLength(3);
+    expect(cykelEffective.some((b) => b.title === 'Frokost')).toBe(false);
+    expect(listExcludedCommonBlocks(commonLaSanta, subTracks[1]).map((b) => b.id)).toEqual(['cm-frokost']);
+
+    const savedForCykel = stripInheritedBlocksForTrackSave(cykelEffective);
+    expect(savedForCykel).toHaveLength(1);
+    expect(savedForCykel[0].id).toBe('c-1');
+    expect(savedForCykel[0]._subTrackId).toBeUndefined();
+  });
+
+  it('kombinerer alle spor til samlet overblik og beregner gennemsnit + worst-case elev-UBAK på tværs af spor', () => {
+    const combined = buildCombinedAllTracksSchedule(commonLaSanta, subTracks);
+    expect(combined).toHaveLength(6);
+    expect(combined.some((b) => b.title.includes('🏐 Boldspil: Beachvolley & Padel'))).toBe(true);
+    expect(combined.some((b) => b.title.includes('🚴 Cykling: Lang bjergtur'))).toBe(true);
+
+    const sum = summarizeSubTracksHoursAndUbak(commonLaSanta, subTracks, (sched) =>
+      computeVisualScheduleStats(sched)
+    );
+    expect(sum.hasTracks).toBe(true);
+    expect(sum.trackSummaries).toHaveLength(2);
+    expect(sum.trackSummaries[0].stats.hours).toBe(6.5);
+    expect(sum.trackSummaries[1].stats.hours).toBe(7.5);
+    expect(sum.avgHours).toBe(7);
+    expect(sum.worstUbakPct).toBeLessThan(sum.trackSummaries[0].stats.ubakPct);
+  });
+});
+
+describe('20. Rene tidspunkter uden Morgen/Aften & Skemaeksempler med Spor-nedarvning (v57)', () => {
+  it('formaterer dato- og tidsspænd helt rent uden Morgen/Sen aften-etiketter', () => {
+    const span = formatSpecialDateTimeSpan({
+      startDate: '2027-06-16',
+      endDate: '2027-06-19',
+      startTime: '06:00',
+      endTime: '23:30'
+    });
+    expect(span).toBe('Ons 16/06 kl. 06:00 → Lør 19/06 kl. 23:30');
+    expect(span).not.toContain('Morgen');
+    expect(span).not.toContain('Sen aften');
+  });
+
+  it('lader under-spor nedarve live fra et valgt Fællesskema-eksempel (proposal)', () => {
+    const proposalCommon = [
+      {
+        id: 'p-morg',
+        day: 'ons',
+        start: '08:15',
+        end: '09:00',
+        title: 'Fælles optakt (Eksempel B)',
+        type: 'samvaer',
+        ubakPct: 100
+      }
+    ];
+    const track = {
+      id: 'trk-debat',
+      name: 'Debatspor',
+      icon: '🎤',
+      schedule: [
+        {
+          id: 'd-1',
+          day: 'ons',
+          start: '10:00',
+          end: '12:00',
+          title: 'Debat på hovedscenen',
+          type: 'undervisning',
+          ubakPct: 90
+        }
+      ],
+      excludedCommonIds: []
+    };
+    const eff = buildEffectiveSubTrackSchedule(proposalCommon, track);
+    expect(eff).toHaveLength(2);
+    expect(eff[0].title).toBe('Fælles optakt (Eksempel B)');
+    expect(eff[0]._isInheritedCommon).toBe(true);
+    expect(eff[1].title).toBe('Debat på hovedscenen');
+  });
+});
+
+describe('Rejse-/temabrikker, UBAK-nulstilling på ikke-UV & Elev-/Lærer-QR adskillelse', () => {
+  it('har 6 enkle rejse-/temabrikker, nulstiller UBAK på samvær/frivilligt/praktisk/måltid og tæller kun UV + samvær som krydser', () => {
+    expect(SPECIAL_WEEK_PALETTE.map((p) => p.title)).toEqual([
+      'Undervisning',
+      'Pæd. samvær',
+      '🤝 Fællesskab',
+      'Frivillig aktivitet',
+      'Transport / Praktisk',
+      '🔒 Lærermøde / Intern',
+      'Måltid'
+    ]);
+    for (const p of SPECIAL_WEEK_PALETTE) {
+      if (p.type !== 'undervisning') {
+        expect(p.ubakPct).toBe(0);
+      }
+    }
+    expect(formatScheduleBlockTypeLabel('pause')).toBe('Måltid');
+    expect(formatScheduleBlockTypeLabel('frivillig')).toBe('Frivilligt');
+    expect(formatScheduleBlockTypeLabel('praktisk')).toBe('Praktisk');
+    expect(formatScheduleBlockTypeLabel('samvaer')).toBe('Pæd. samvær');
+
+    const dayCols = [{ key: '2027-03-02', label: 'Tirsdag', isoDate: '2027-03-02', weekdayKey: 'tir' }];
+    const sampleBlocks = [
+      {
+        id: '1',
+        day: '2027-03-02',
+        start: '07:00',
+        end: '07:45',
+        title: 'Morgenmad',
+        type: 'pause',
+        ubakPct: 0
+      },
+      {
+        id: '2',
+        day: '2027-03-02',
+        start: '08:00',
+        end: '09:30',
+        title: 'Transport',
+        type: 'praktisk',
+        ubakPct: 0
+      },
+      {
+        id: '3',
+        day: '2027-03-02',
+        start: '10:00',
+        end: '12:00',
+        title: 'Skiundervisning',
+        type: 'undervisning',
+        ubakPct: 40
+      },
+      {
+        id: '4',
+        day: '2027-03-02',
+        start: '14:00',
+        end: '16:00',
+        title: 'Frivillig tur',
+        type: 'frivillig',
+        ubakPct: 0
+      },
+      {
+        id: '5',
+        day: '2027-03-02',
+        start: '19:00',
+        end: '20:30',
+        title: 'Sangaften',
+        type: 'samvaer',
+        ubakPct: 0
+      }
+    ];
+    const stats = computeVisualScheduleStats(sampleBlocks, undefined, null, dayCols);
+    expect(stats.hours).toBe(2);
+    expect(stats.ubakHours).toBe(0.8);
+    expect(stats.samvaerHours).toBe(1.5);
+    expect(stats.daysCount).toBe(1);
+
+    const parsed = parseSmartScheduleText(
+      'Tirsdag\n09:00-10:30 Oplæg | 60%\n14:00-15:30 Volley | frivilligt | Hyggespil\n16:00-17:00 Bus | praktisk\n19:00-20:30 Aftenhygge | samvær',
+      { daysList: [{ key: 'tir', label: 'Tirsdag' }] }
+    );
+    expect(parsed.flatBlocks.map((b) => [b.type, b.ubakPct])).toEqual([
+      ['undervisning', 60],
+      ['frivillig', 0],
+      ['praktisk', 0],
+      ['samvaer', 0]
+    ]);
+  });
+
+  it('adskiller Elev-QR og Lærer-QR på temauger, så staffOnly-brikker og teacherNote tæller 0 UV/kryds, skjules for elever og vises for lærere', () => {
+    const sw = {
+      id: 'sw-perf',
+      week: 5,
+      category: 'temauge',
+      title: 'Uge 5 — Performanceuge',
+      startDate: '2027-02-01',
+      endDate: '2027-02-02',
+      studentShare: { enabled: true, shareId: 'sh_stud_perf_test' },
+      staffShare: { enabled: true, shareId: 'sh_staff_perf_test' },
+      schedule: [
+        {
+          id: 'b1',
+          day: '2027-02-01',
+          start: '08:30',
+          end: '10:30',
+          title: 'Brainstorm i grupper',
+          type: 'undervisning',
+          ubakPct: 70,
+          note: 'Salen',
+          teacherNote: 'RT+JK køber rekvisitter'
+        },
+        {
+          id: 'b2',
+          day: '2027-02-01',
+          start: '09:00',
+          end: '09:30',
+          title: 'Lærermøde',
+          type: 'undervisning',
+          ubakPct: 100,
+          staffOnly: true,
+          teacherNote: 'Kaffe på lærerværelset'
+        }
+      ]
+    };
+    const cols = [
+      { key: '2027-02-01', label: 'Mandag', isoDate: '2027-02-01', weekdayKey: 'man' },
+      { key: '2027-02-02', label: 'Tirsdag', isoDate: '2027-02-02', weekdayKey: 'tir' }
+    ];
+    const stats = computeVisualScheduleStats(sw.schedule, undefined, null, cols);
+    // b2 er staffOnly -> må ikke tælle med i UV-timer (kun b1 = 2,0 t.)
+    expect(stats.hours).toBe(2);
+
+    const sem = { id: 'F2027', title: 'Forår 2027' };
+    const studentDoc = buildPublicSpecialWeekShareDoc(
+      sem,
+      sw,
+      [],
+      { shortCode: 'VIH' },
+      { audience: 'student' }
+    );
+    const staffDoc = buildPublicSpecialWeekShareDoc(sem, sw, [], { shortCode: 'VIH' }, { audience: 'staff' });
+
+    expect(studentDoc?.data.isStaffEdition).toBe(false);
+    expect(studentDoc?.data.commonSchedule).toHaveLength(1);
+    expect(JSON.stringify(studentDoc)).not.toContain('Lærermøde');
+    expect(JSON.stringify(studentDoc)).not.toContain('køber rekvisitter');
+
+    expect(staffDoc?.data.isStaffEdition).toBe(true);
+    expect(staffDoc?.data.commonSchedule).toHaveLength(2);
+    expect(JSON.stringify(staffDoc)).toContain('Lærermøde');
+    expect(JSON.stringify(staffDoc)).toContain('køber rekvisitter');
+  });
+});

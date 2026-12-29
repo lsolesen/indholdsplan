@@ -21,7 +21,11 @@ import { sanitizeRichHtml, sanitizeSvgMarkup } from './sanitizer.js';
 import { renderStaticScheduleListHtml } from './schedule-list-view.js';
 import { escapeHtml, showToast } from './utils.js';
 
-function renderStaticBlockHtml(b, bIdx, { startH, pxPerHour, staticLayoutMap, options, isStaffView }) {
+function renderStaticBlockHtml(
+  b,
+  bIdx,
+  { startH, pxPerHour, staticLayoutMap, options, isStaffView, dayBlocks = null }
+) {
   const durMin = Math.max(15, timeToMinutes(b.end) - timeToMinutes(b.start));
   const top = ((timeToMinutes(b.start) - startH * 60) / 60) * pxPerHour;
   const height = Math.max(17, (durMin / 60) * pxPerHour - 2);
@@ -32,7 +36,7 @@ function renderStaticBlockHtml(b, bIdx, { startH, pxPerHour, staticLayoutMap, op
 
   const link =
     options.semester && options.weekNum
-      ? resolveScheduleBlockLink(options.semester, options.weekNum, b)
+      ? resolveScheduleBlockLink(options.semester, options.weekNum, b, dayBlocks)
       : null;
   const baseSub = link?.kind === 'single' && link.lesson?.title ? link.lesson.title : b.note || '';
   const tNote = isStaffView && (b.teacherNote || '').trim() ? `🔒 ${b.teacherNote.trim()}` : '';
@@ -168,7 +172,7 @@ export function renderStaticVisualScheduleHtml(schedule, options = {}) {
               `
                   : ''
               }
-              ${dayBlocks.map((b, bIdx) => renderStaticBlockHtml(b, bIdx, { startH, pxPerHour, staticLayoutMap, options, isStaffView })).join('')}
+              ${dayBlocks.map((b, bIdx) => renderStaticBlockHtml(b, bIdx, { startH, pxPerHour, staticLayoutMap, options, isStaffView, dayBlocks })).join('')}
             </div>
           `;
           })

@@ -721,6 +721,11 @@ export const firestoreStoreSlice = {
           finalMeta.approver = existingRemote.approver;
           finalMeta.approvalDates = existingRemote.approvalDates;
           finalMeta.isClosed = existingRemote.isClosed;
+          if (existingRemote.teacherEmploymentOverrides !== undefined) {
+            finalMeta.teacherEmploymentOverrides = existingRemote.teacherEmploymentOverrides;
+            finalMeta.teacherEmploymentOverridesUpdatedAt =
+              existingRemote.teacherEmploymentOverridesUpdatedAt;
+          }
         }
 
         // Udskil offerings, specialWeeks, checklist og tunge snapshot-blobs fra selve semester-topdokumentet (~20 KB i alt!)

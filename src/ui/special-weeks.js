@@ -114,8 +114,7 @@ export function renderSpecialWeeks(container, store) {
         <p class="subtitle">Planlæg rejser, temauger og særlige forløb med rejse-/starttidspunkter, tilknyttede dokumenter/links og indholdsplan for de enkelte moduler.</p>
       </div>
       <div class="head-actions">
-        <button class="btn btn-outline" id="btn-add-special-day">+ Ny særlig dag / forløb</button>
-        <button class="btn btn-primary" id="btn-add-sw">+ Ny temauge / rejse</button>
+        <button type="button" class="btn btn-primary" id="btn-add-sw">+ Nyt forløb</button>
       </div>
     </div>
 
@@ -127,23 +126,21 @@ export function renderSpecialWeeks(container, store) {
       </div>
     `
         : `
-      <div class="card sw-overview-card">
-        <div class="sw-ov-bar">
-          <div class="sw-ov-summary">
-            <strong>Overblik (${list.length}):</strong>
+      <details class="card collapsible-card sw-overview-card" id="sw-overview-details" ${overviewCollapsed ? '' : 'open'}>
+        <summary class="collapsible-summary">
+          <div class="summary-left">
+            <span class="summary-title">Overblik (${list.length})</span>
             <span class="badge badge-ok">✓ ${plannedCount} med skema</span>
             ${missingCount > 0 ? `<span class="badge badge-warn">⚠ ${missingCount} mangler skema</span>` : ''}
           </div>
-          <div class="head-actions">
+          <div class="summary-right-tools">
             <button type="button" class="btn btn-sm btn-outline" id="btn-sw-prev" ${activeIdx <= 0 ? 'disabled' : ''}>← Forrige</button>
             <button type="button" class="btn btn-sm btn-outline" id="btn-sw-next" ${activeIdx >= list.length - 1 ? 'disabled' : ''}>Næste →</button>
-            <button type="button" class="btn btn-sm btn-outline" id="btn-sw-toggle-ov">${overviewCollapsed ? '▦ Vis alle forløb ▾' : '▤ Skjul overblik ▴'}</button>
+            <span class="summary-chevron" aria-hidden="true"><svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="5 7.5 10 12.5 15 7.5"></polyline></svg></span>
           </div>
-        </div>
+        </summary>
 
-        ${
-          !overviewCollapsed
-            ? `
+        <div class="collapsible-body sw-overview-body">
           <div class="sw-overview-grid">
             ${list
               .map((sw) => {
@@ -177,14 +174,87 @@ export function renderSpecialWeeks(container, store) {
               })
               .join('')}
           </div>
-        `
-            : ''
-        }
-      </div>
+        </div>
+      </details>
 
       <div id="sw-main-host"></div>
     `
     }
+
+    <div id="sw-create-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="sw-create-title">
+      <div class="modal-card sw-create-modal-card">
+        <div class="modal-head">
+          <div class="modal-head-text">
+            <h2 style="margin:0;" id="sw-create-title">+ Nyt forløb</h2>
+            <p class="muted small" style="margin:.2rem 0 0;">Opret temauge, rejseuge, særlig dag eller hjemmespor i ${escapeHtml(sem.title)}.</p>
+          </div>
+          <button type="button" class="modal-close-corner" id="sw-create-close" title="Luk">✕</button>
+        </div>
+
+        <form id="sw-create-form" class="sw-create-form" novalidate>
+          <div class="sw-create-cat-grid" role="radiogroup" aria-label="Forløbstype">
+            <label class="sw-cat-opt">
+              <input type="radio" name="category" value="temauge" checked />
+              <span class="sw-cat-opt-text">
+                <strong>🎭 Temauge</strong>
+                <small>Erstatter hele normalugen (typisk 5 dage)</small>
+              </span>
+            </label>
+            <label class="sw-cat-opt">
+              <input type="radio" name="category" value="rejseuge" />
+              <span class="sw-cat-opt-text">
+                <strong>✈️ Rejseuge</strong>
+                <small>Erstatter normalugen (typisk 7 dage + overnat.)</small>
+              </span>
+            </label>
+            <label class="sw-cat-opt">
+              <input type="radio" name="category" value="saerlig_dag" />
+              <span class="sw-cat-opt-text">
+                <strong>⭐ Særlig dag / forløb</strong>
+                <small>1–3 dage flettet ind i en normaluge</small>
+              </span>
+            </label>
+            <label class="sw-cat-opt">
+              <input type="radio" name="category" value="hjemmespor" />
+              <span class="sw-cat-opt-text">
+                <strong>🏡 Hjemmespor</strong>
+                <small>Parallelt forløb på skolen under en rejseuge</small>
+              </span>
+            </label>
+          </div>
+
+          <label>Titel
+            <input type="text" name="title" required placeholder="Fx Forårstema eller Performanceuge" />
+          </label>
+
+          <div class="form-grid-2">
+            <label>Startdato <span class="muted small" id="sw-create-date-req">(valgfri)</span>
+              <input type="date" name="startDate" value="" data-picker-default="${escapeHtml(sem.startDate || '')}" />
+            </label>
+            <label>Slutdato
+              <input type="date" name="endDate" value="" data-picker-anchor="startDate" data-picker-default="${escapeHtml(sem.startDate || '')}" />
+            </label>
+          </div>
+
+          <div class="form-grid-2">
+            <label>Ugenummer
+              <input type="number" name="week" min="1" max="53" value="${Number(active?.week || sem.weeks?.[0]?.week || 1)}" />
+            </label>
+            <label>Overnatninger ude
+              <input type="number" name="overnightNights" min="0" max="16" value="0" />
+            </label>
+          </div>
+
+          <div id="sw-create-hint" class="sw-create-hint"></div>
+          <div id="sw-create-err" class="sw-create-err hidden" role="alert"></div>
+
+          <div class="sw-create-actions">
+            <button type="button" class="btn btn-outline" id="sw-create-cancel">Annullér</button>
+            <button type="submit" class="btn btn-primary">Opret forløb</button>
+          </div>
+        </form>
+      </div>
+    </div>
   `;
 
   container.querySelectorAll('.sw-pill').forEach((btn) => {
@@ -195,7 +265,9 @@ export function renderSpecialWeeks(container, store) {
     });
   });
 
-  container.querySelector('#btn-sw-prev')?.addEventListener('click', () => {
+  container.querySelector('#btn-sw-prev')?.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
     if (activeIdx > 0) {
       flushAllPendingSaves();
       selectedSwId = list[activeIdx - 1].id;
@@ -203,7 +275,9 @@ export function renderSpecialWeeks(container, store) {
     }
   });
 
-  container.querySelector('#btn-sw-next')?.addEventListener('click', () => {
+  container.querySelector('#btn-sw-next')?.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
     if (activeIdx < list.length - 1) {
       flushAllPendingSaves();
       selectedSwId = list[activeIdx + 1].id;
@@ -211,60 +285,235 @@ export function renderSpecialWeeks(container, store) {
     }
   });
 
-  container.querySelector('#btn-sw-toggle-ov')?.addEventListener('click', () => {
-    overviewCollapsed = !overviewCollapsed;
-    renderSpecialWeeks(container, store);
+  const ovDetails = /** @type {HTMLDetailsElement | null} */ (
+    container.querySelector('#sw-overview-details')
+  );
+  ovDetails?.addEventListener('toggle', () => {
+    overviewCollapsed = !ovDetails.open;
   });
 
-  container.querySelector('#btn-add-special-day')?.addEventListener('click', async () => {
-    flushAllPendingSaves();
-    const title = prompt('Navn på særlig dag / undervisningsforløb (fx "Idrætsdag" eller "Gensynsweekend"):');
-    if (!title || !title.trim()) return;
-    const sDate = prompt('Startdato (ÅÅÅÅ-MM-DD):', sem.startDate) || sem.startDate;
-    const eDate = prompt('Slutdato (ÅÅÅÅ-MM-DD — samme dato hvis 1 dag):', sDate) || sDate;
-    const wk = inferPrimaryWeekForDateRange(sDate, eDate, 15).primaryWeek || 15;
-    const cols = buildDateRangeColumns(sDate, eDate);
-    const created = await store.addSpecialWeek({
-      week: wk,
-      startDate: sDate,
-      endDate: eDate,
+  const createModal = container.querySelector('#sw-create-modal');
+  const createForm = /** @type {HTMLFormElement | null} */ (container.querySelector('#sw-create-form'));
+  const createTitleInp = /** @type {HTMLInputElement | null} */ (
+    createForm?.querySelector('input[name="title"]') || null
+  );
+  const createStartInp = /** @type {HTMLInputElement | null} */ (
+    createForm?.querySelector('input[name="startDate"]') || null
+  );
+  const createEndInp = /** @type {HTMLInputElement | null} */ (
+    createForm?.querySelector('input[name="endDate"]') || null
+  );
+  const createWeekInp = /** @type {HTMLInputElement | null} */ (
+    createForm?.querySelector('input[name="week"]') || null
+  );
+  const createNightsInp = /** @type {HTMLInputElement | null} */ (
+    createForm?.querySelector('input[name="overnightNights"]') || null
+  );
+  const createDateReqEl = createForm?.querySelector('#sw-create-date-req') || null;
+  const createHintEl = createForm?.querySelector('#sw-create-hint') || null;
+  const createErrEl = createForm?.querySelector('#sw-create-err') || null;
+
+  const CAT_DEFAULTS = {
+    temauge: {
+      icon: '🎭',
       startTime: '08:30',
       endTime: '15:30',
-      category: 'saerlig_dag',
+      dayCount: 5,
+      placeholder: 'Fx Forårstema eller Performanceuge',
+      effect: 'Erstatter hele normalugen i Ugeskemaer'
+    },
+    rejseuge: {
+      icon: '✈️',
+      startTime: '06:00',
+      endTime: '21:00',
+      dayCount: 7,
+      placeholder: 'Fx Playitas, Skirejse eller Adventurerejse',
+      effect: 'Erstatter hele normalugen og kan have parallelle spor/hjemmespor'
+    },
+    saerlig_dag: {
       icon: '⭐',
-      title: title.trim(),
-      subtitle:
-        sDate === eDate ? formatDanishDate(sDate) : `${formatDanishDate(sDate)} – ${formatDanishDate(eDate)}`,
-      dayCount: cols ? cols.length : 1,
-      leaders: store.currentUser ? [store.currentUser.id] : [],
-      overnightNights: 0,
-      purpose: '',
-      internalNotes: '',
-      links: []
-    });
-    selectedSwId = created.id;
-    showToast(`Oprettede "${created.title}"`);
+      startTime: '08:30',
+      endTime: '15:30',
+      dayCount: 1,
+      placeholder: 'Fx Familiedag, 5. klasses-dag eller Gensynsweekend',
+      effect: 'Flettes ind i en normaluge på de valgte datoer'
+    },
+    hjemmespor: {
+      icon: '🏡',
+      startTime: '08:30',
+      endTime: '15:30',
+      dayCount: 5,
+      placeholder: 'Fx Hjemme på VIH',
+      effect: 'Ligger som parallelt forløb i samme uge som en rejseuge'
+    }
+  };
+
+  let createWeekEditedManually = false;
+
+  const getSelectedCreateCat = () => {
+    const checked = /** @type {HTMLInputElement | null} */ (
+      createForm?.querySelector('input[name="category"]:checked') || null
+    );
+    const val = checked?.value || 'temauge';
+    return val === 'rejseuge' || val === 'saerlig_dag' || val === 'hjemmespor' ? val : 'temauge';
+  };
+
+  const setCreateError = (msg) => {
+    if (!createErrEl) return;
+    if (msg) {
+      createErrEl.textContent = msg;
+      createErrEl.classList.remove('hidden');
+    } else {
+      createErrEl.textContent = '';
+      createErrEl.classList.add('hidden');
+    }
+  };
+
+  const syncCreateModalUi = (categoryChanged = false) => {
+    const cat = getSelectedCreateCat();
+    const cfg = CAT_DEFAULTS[cat];
+    if (createTitleInp) createTitleInp.placeholder = cfg.placeholder;
+    if (createDateReqEl) {
+      createDateReqEl.textContent = cat === 'saerlig_dag' ? '(påkrævet)' : '(valgfri)';
+    }
+
+    const wkNow = Number(createWeekInp?.value) || Number(active?.week || sem.weeks?.[0]?.week || 1);
+    const wkMon = getWeekDatesMap(sem, wkNow)?.man || sem.startDate || '';
+    if (createStartInp && wkMon) createStartInp.dataset.pickerDefault = wkMon;
+    if (createEndInp) createEndInp.dataset.pickerDefault = createStartInp?.value || wkMon;
+
+    if (categoryChanged && cat === 'saerlig_dag' && createStartInp && !createStartInp.value && wkMon) {
+      createStartInp.value = wkMon;
+      if (createEndInp && !createEndInp.value) createEndInp.value = wkMon;
+    }
+
+    const sDate = (createStartInp?.value || '').trim();
+    const eDate = (createEndInp?.value || '').trim() || sDate;
+    if (isCompleteIsoDate(sDate) && (!eDate || eDate >= sDate) && !createWeekEditedManually) {
+      const inferred = inferPrimaryWeekForDateRange(sDate, eDate, wkNow).primaryWeek;
+      if (inferred && createWeekInp) createWeekInp.value = String(inferred);
+    }
+
+    const cols =
+      isCompleteIsoDate(sDate) && isCompleteIsoDate(eDate) && eDate >= sDate
+        ? buildDateRangeColumns(sDate, eDate)
+        : null;
+    const daysTxt = cols ? `${cols.length} ${cols.length === 1 ? 'dag' : 'dage'}` : `${cfg.dayCount} dage`;
+    const displayWk = Number(createWeekInp?.value) || wkNow;
+    if (createHintEl) {
+      createHintEl.textContent = `${cfg.icon} Uge ${displayWk} · ${daysTxt} — ${cfg.effect}.`;
+    }
+  };
+
+  /** @param {KeyboardEvent} ev */
+  const onCreateModalKeyDown = (ev) => {
+    if (ev.key === 'Escape') closeCreateModal();
+  };
+
+  function closeCreateModal() {
+    createModal?.classList.add('hidden');
+    window.removeEventListener('keydown', onCreateModalKeyDown);
+  }
+
+  function openCreateModal() {
+    flushAllPendingSaves();
+    createForm?.reset();
+    createWeekEditedManually = false;
+    setCreateError('');
+    const defWk = Number(active?.week || sem.weeks?.[0]?.week || 1);
+    if (createWeekInp) createWeekInp.value = String(defWk);
+    if (createNightsInp) createNightsInp.value = '0';
+    syncCreateModalUi(false);
+    createModal?.classList.remove('hidden');
+    window.addEventListener('keydown', onCreateModalKeyDown);
+    createTitleInp?.focus();
+  }
+
+  container.querySelector('#btn-add-sw')?.addEventListener('click', openCreateModal);
+  container.querySelector('#sw-create-close')?.addEventListener('click', closeCreateModal);
+  container.querySelector('#sw-create-cancel')?.addEventListener('click', closeCreateModal);
+  createModal?.addEventListener('click', (ev) => {
+    if (ev.target === createModal) closeCreateModal();
   });
 
-  container.querySelector('#btn-add-sw')?.addEventListener('click', async () => {
-    flushAllPendingSaves();
-    const title = prompt('Navn på ny rejse eller temauge (fx "Uge 15 — Forårstema"):');
-    if (!title || !title.trim()) return;
-    const wk = Number(prompt('Hvilket ugenummer ligger den i?', '15') || 15);
-    const isRejse = /rejse|tur|santa|ski|østrig/i.test(title);
+  createForm?.querySelectorAll('input[name="category"]').forEach((radio) => {
+    radio.addEventListener('change', () => {
+      setCreateError('');
+      syncCreateModalUi(true);
+    });
+  });
+
+  createStartInp?.addEventListener('change', () => {
+    const sVal = (createStartInp.value || '').trim();
+    if (createEndInp && sVal && (!createEndInp.value || createEndInp.value < sVal)) {
+      createEndInp.value = sVal;
+    }
+    setCreateError('');
+    syncCreateModalUi(false);
+  });
+
+  createEndInp?.addEventListener('change', () => {
+    setCreateError('');
+    syncCreateModalUi(false);
+  });
+
+  createWeekInp?.addEventListener('input', () => {
+    createWeekEditedManually = true;
+    syncCreateModalUi(false);
+  });
+
+  createForm?.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const title = (createTitleInp?.value || '').trim();
+    if (!title) {
+      setCreateError('Indtast en titel på forløbet.');
+      createTitleInp?.focus();
+      return;
+    }
+
+    const cat = getSelectedCreateCat();
+    const cfg = CAT_DEFAULTS[cat];
+    const sDate = (createStartInp?.value || '').trim();
+    const eDate = (createEndInp?.value || '').trim() || sDate;
+
+    if (cat === 'saerlig_dag' && !isCompleteIsoDate(sDate)) {
+      setCreateError('Vælg en startdato for en særlig dag / forløb.');
+      createStartInp?.focus();
+      return;
+    }
+    if (isCompleteIsoDate(sDate) && isCompleteIsoDate(eDate) && eDate < sDate) {
+      setCreateError('Slutdatoen kan ikke ligge før startdatoen.');
+      createEndInp?.focus();
+      return;
+    }
+
+    const fallbackWk = Number(createWeekInp?.value) || Number(active?.week || sem.weeks?.[0]?.week || 1);
+    const wk =
+      !createWeekEditedManually && isCompleteIsoDate(sDate)
+        ? inferPrimaryWeekForDateRange(sDate, eDate, fallbackWk).primaryWeek || fallbackWk
+        : fallbackWk;
+    const cols = isCompleteIsoDate(sDate) ? buildDateRangeColumns(sDate, eDate) : null;
+    const nights = Math.max(0, Math.min(16, Number(createNightsInp?.value) || 0));
+    const subtitle = isCompleteIsoDate(sDate)
+      ? sDate === eDate
+        ? formatDanishDate(sDate)
+        : `${formatDanishDate(sDate)} – ${formatDanishDate(eDate)}`
+      : '';
+
+    closeCreateModal();
     const created = await store.addSpecialWeek({
       week: wk,
-      startDate: '',
-      endDate: '',
-      startTime: isRejse ? '06:00' : '08:30',
-      endTime: isRejse ? '21:00' : '15:30',
-      category: isRejse ? 'rejseuge' : 'temauge',
-      icon: isRejse ? '✈️' : '🎭',
-      title: title.trim(),
-      subtitle: '',
-      dayCount: isRejse ? 7 : 5,
+      startDate: isCompleteIsoDate(sDate) ? sDate : '',
+      endDate: isCompleteIsoDate(sDate) ? eDate : '',
+      startTime: cfg.startTime,
+      endTime: cfg.endTime,
+      category: cat,
+      icon: cfg.icon,
+      title,
+      subtitle,
+      dayCount: cols ? cols.length : cfg.dayCount,
       leaders: store.currentUser ? [store.currentUser.id] : [],
-      overnightNights: 0,
+      overnightNights: nights,
       purpose: '',
       internalNotes: '',
       links: []

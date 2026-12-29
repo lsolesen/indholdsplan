@@ -1995,6 +1995,39 @@
     border-color: transparent;
   }
 
+  .vsched-header-box.is-compact-merged {
+    margin-bottom: 0.5rem;
+  }
+
+  .vsched-compact-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+    padding: 0.34rem 0.55rem;
+    border-radius: var(--radius-md);
+    background: var(--color-surface-50);
+    border: 1px solid var(--color-border-subtle);
+  }
+
+  .vsched-compact-bar .vsched-stats {
+    gap: 0.4rem;
+  }
+
+  .vsched-compact-bar .vstat {
+    background: var(--color-surface-0);
+    border: 1px solid var(--color-border-subtle);
+    font-size: var(--text-xs);
+    padding: 0.18rem 0.52rem;
+  }
+
+  .vsched-compact-bar .vstat.ok {
+    background: var(--color-ok-bg);
+    color: var(--color-ok-text);
+    border-color: transparent;
+  }
+
   .vsched-empty-starter {
     display: flex;
     align-items: center;
@@ -2284,8 +2317,13 @@
   }
 
   .vm-compact-modal .vm-editable-modal-head {
+    align-items: center;
     padding-bottom: 0.5rem;
     margin-bottom: 0.55rem;
+  }
+
+  .vm-compact-modal .vm-editable-modal-head input[type="text"].vm-inline-title-inp {
+    margin-bottom: 0;
   }
 
   .vm-compact-modal .stack-form {
@@ -2304,13 +2342,19 @@
     grid-template-columns: minmax(0, 1fr) 104px auto;
   }
 
+  .vm-type-ubak-grid.has-staff-toggle:has(#vm-ubak-wrap.hidden) {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
   .vm-staffonly-pill {
     display: inline-flex;
     flex-direction: row;
     align-items: center;
     gap: 0.4rem;
-    height: 36px;
-    padding: 0 0.72rem;
+    width: auto;
+    justify-self: end;
+    height: 38px;
+    padding: 0 0.75rem;
     border-radius: 7px;
     border: 1px solid var(--color-border-strong);
     background: var(--color-surface-50);
@@ -2343,7 +2387,10 @@
       grid-template-columns: 1fr;
     }
     .vm-type-ubak-grid.has-staff-toggle {
-      grid-template-columns: 1fr 1fr;
+      grid-template-columns: minmax(0, 1fr) 96px;
+    }
+    .vm-type-ubak-grid.has-staff-toggle:has(#vm-ubak-wrap.hidden) {
+      grid-template-columns: minmax(0, 1fr) auto;
     }
   }
 

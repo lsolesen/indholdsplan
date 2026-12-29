@@ -1,0 +1,14 @@
+# Cache, låsefiler og byg
+.fallow/
+fallow-baseline.json
+package-lock.json
+dist/
+node_modules/
+
+# Kæmpe seed- og arkivfiler (sparer hundredevis af tusinde tokens)
+src/data/seed-f2027.js
+src/data/seed-calendar.js
+src/data/seed-aarsplan.js
+src/data/seed-short-courses.js
+public/archive/
+public/songbooks/

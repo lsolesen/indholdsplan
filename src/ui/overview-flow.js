@@ -50,6 +50,35 @@ let flowSubTab = 'weeks';
 let selectedWeekNum = 2;
 let selectedTplId = null;
 const selectedTrackByWeek = {}; // { [weekNum]: specialWeekId }
+const WK_MCAL_PREF_KEY = 'vih_ov_show_mcal_strip_v1';
+let showWeekMcalStrip = (() => {
+  if (typeof localStorage === 'undefined') return true;
+  try {
+    return localStorage.getItem(WK_MCAL_PREF_KEY) !== '0';
+  } catch {
+    return true;
+  }
+})();
+/** @type {number | null} */
+let wkAdvancedOpenWeek = null;
+let ovAdvOutsideBound = false;
+
+function ensureOvAdvOutsideListener() {
+  if (ovAdvOutsideBound || typeof document === 'undefined') return;
+  ovAdvOutsideBound = true;
+  document.addEventListener('click', (e) => {
+    const t = /** @type {HTMLElement | null} */ (e.target);
+    if (t && typeof t.closest === 'function' && t.closest('.wk-adv-wrap')) return;
+    wkAdvancedOpenWeek = null;
+    document.querySelectorAll('.wk-adv-popover:not(.hidden)').forEach((el) => {
+      el.classList.add('hidden');
+    });
+    document.querySelectorAll('.wk-adv-trigger.is-open').forEach((btn) => {
+      btn.classList.remove('is-open');
+      btn.setAttribute('aria-expanded', 'false');
+    });
+  });
+}
 
 function getActivePeriodsForWeek(sem, wk) {
   return (sem.periods || []).filter((p) => wk >= Number(p.startWeek) && wk <= Number(p.endWeek));
@@ -85,16 +114,16 @@ export function renderOverviewFlow(container, store, _navigateToCourse) {
     </div>
 
     <div class="subtabs">
-      <button class="subtab-btn ${flowSubTab === 'halfyear' ? 'active' : ''}" data-st="halfyear">📅 Halvårskalender</button>
-      <button class="subtab-btn ${flowSubTab === 'weeks' ? 'active' : ''}" data-st="weeks">📆 Uge-for-uge (Uge 1–${(sem.weeks || []).length})</button>
-      <button class="subtab-btn ${flowSubTab === 'daytypes' ? 'active' : ''}" data-st="daytypes">⚙️ Helligdage & Dagstyper</button>
+      <button class="subtab-btn ${flowSubTab === 'halfyear' ? 'active' : ''}" data-st="halfyear">📅 Kalender</button>
+      <button class="subtab-btn ${flowSubTab === 'weeks' ? 'active' : ''}" data-st="weeks">📆 Ugeskemaer (uge 1–${(sem.weeks || []).length})</button>
       ${
         store.isAdmin()
           ? `
-        <button class="subtab-btn ${flowSubTab === 'templates' ? 'active' : ''}" data-st="templates">🗓️ Grundskemaer & Perioder (${templates.length})</button>
+        <button class="subtab-btn ${flowSubTab === 'templates' ? 'active' : ''}" data-st="templates">🗓️ Grundskemaer & Perioder</button>
       `
           : ''
       }
+      <button class="subtab-btn ${flowSubTab === 'daytypes' ? 'active' : ''}" data-st="daytypes">⚙️ Helligdage & Dagstyper</button>
     </div>
 
     <div id="flow-sub-body"></div>
@@ -128,6 +157,7 @@ export function renderOverviewFlow(container, store, _navigateToCourse) {
 }
 
 function renderWeekByWeekView(body, store, sem, templates) {
+  ensureOvAdvOutsideListener();
   const weeks = sem.weeks || [];
   presenceService.updateLocalContext({
     semId: sem.id,
@@ -274,18 +304,32 @@ function renderWeekByWeekView(body, store, sem, templates) {
           ? `Bygger på ${tpl.name}. Helligdage og lukkede fridage (🏖️ Fri) tømmes automatisk for normalundervisning. Træk forstyrrelser ind fra venstre, eller klik på et fag for at redigere dagens indhold.`
           : `Knyttet til ${matchingSpecials.length} forløb under Rejser, Temauger & Dage.`;
 
+      const digest = getMasterCalendarWeekDigest(store.getMasterCalendar(), sem, activeWeek.week);
+      const digestCount = digest.vihItems.length + digest.campusItems.length + digest.coordNotes.length;
+      const isAlternateTpl = Boolean(
+        activeWeek.kind === 'normal' && templates.length > 0 && tpl.id !== templates[0].id
+      );
+      const hasActiveAdvanced = Boolean(
+        activeWeek.flyttedag ||
+          displayedOvernightNights > 0 ||
+          (activeWeek.kind === 'normal' && (activeWeek.overrideSchedule || isAlternateTpl))
+      );
+      const isAdvOpen = wkAdvancedOpenWeek === activeWeek.week;
+
       return `
-        <div class="card wk-hero-card">
+        <div class="card wk-hero-card wk-unified-card">
           <div class="wk-hero-top">
             <div class="wk-hero-left-col">
               <div class="wk-hero-title-group">
                 <span class="wk-hero-num">Uge ${activeWeek.week}</span>
                 <input type="text" id="wk-edit-title" class="wk-hero-title-inp" value="${escapeHtml(activeWeek.title)}" placeholder="Ugeoverskrift..." title="Klik for at omdøbe ugens overskrift" />
                 <div class="wk-hero-badges">
-                  <span class="badge ${isSpecialWeek ? 'badge-info' : 'badge-neutral'}">${isSpecialWeek ? (activeWeek.kind === 'rejseuge' ? '✈️ Rejseuge' : '🎭 Temauge') : 'Normaluge'}</span>
+                  ${isSpecialWeek ? `<span class="badge badge-info">${activeWeek.kind === 'rejseuge' ? '✈️ Rejseuge' : '🎭 Temauge'}</span>` : ''}
                   ${!isSpecialWeek ? compactPeriods.map((p) => `<span class="wk-period-tag">${escapeHtml(p.id)}: U${p.startWeek}–${p.endWeek}</span>`).join('') : ''}
-                  ${isScheduleSwitch ? '<span class="badge badge-warn">🔀 Skemaskift</span>' : ''}
+                  ${!isSpecialWeek ? `<span class="wk-period-tag wk-tpl-tag ${isScheduleSwitch ? 'is-switch' : ''}" title="Aktivt grundskema for Uge ${activeWeek.week} (kan ændres under Avanceret)">${isScheduleSwitch ? '🔀 ' : '🗓️ '}${escapeHtml(tpl.name)}</span>` : ''}
                   ${activeWeek.overrideSchedule ? '<span class="badge badge-warn">⚡ Tilpasset</span>' : ''}
+                  ${activeWeek.flyttedag ? '<span class="badge badge-info" title="Markeret som flyttedag (Tilskudsbekendtgørelsen § 12 stk. 4)">⇄ Flyttedag</span>' : ''}
+                  ${displayedOvernightNights > 0 ? `<span class="badge badge-neutral" title="${escapeHtml(overnightTitleAttr)}">🌙 ${displayedOvernightNights} overnat.</span>` : ''}
                   ${weekHolidays.map((h) => `<span class="wk-event-chip is-hol" title="Helligdag (${h.active ? 'undervisning slået til' : 'automatisk undervisningsfri'})">🎉 ${h.dayLabel}: ${escapeHtml(h.name)}</span>`).join('')}
                   ${weekDayModes
                     .map((dm) =>
@@ -314,49 +358,71 @@ function renderWeekByWeekView(body, store, sem, templates) {
 
             <div class="wk-hero-controls">
               ${
-                activeWeek.kind === 'normal'
+                digestCount > 0
                   ? `
-                <select id="sel-wk-tpl" class="wk-ctrl-pill-select" title="Vælg grundskema for Uge ${activeWeek.week}">
-                  ${templates.map((t) => `<option value="${escapeHtml(t.id)}" ${t.id === tpl.id ? 'selected' : ''}>🗓️ ${escapeHtml(t.name)}</option>`).join('')}
-                </select>
+                <button type="button"
+                        class="btn btn-sm btn-outline wk-mcal-toggle-btn ${showWeekMcalStrip ? 'is-open' : ''}"
+                        id="btn-toggle-wk-mcal"
+                        aria-expanded="${showWeekMcalStrip ? 'true' : 'false'}"
+                        title="${showWeekMcalStrip ? 'Skjul Årskalender-rækken' : 'Vis ugens punkter fra Årskalenderen'}">
+                  🗓️ Årskalender (${digestCount}) <span class="wk-mcal-chev">${showWeekMcalStrip ? '▴' : '▾'}</span>
+                </button>
               `
                   : ''
               }
 
-              <label class="wk-ctrl-pill ${activeWeek.flyttedag ? 'is-active-flyt' : ''}" title="Markér som flyttedag (Tilskudsbekendtgørelsen § 12 stk. 4)">
-                <input type="checkbox" id="wk-edit-flyt" ${activeWeek.flyttedag ? 'checked' : ''} />
-                <span>⇄ Flyttedag</span>
-              </label>
-
-              <label class="wk-ctrl-pill ${displayedOvernightNights > 0 ? 'is-active-night' : ''}" title="${escapeHtml(overnightTitleAttr)}">
-                <span>🌙</span>
-                <input type="number" id="wk-edit-nights" class="wk-nights-inp" value="${displayedOvernightNights}" min="0" max="16" />
-                <span>overnat.</span>
-              </label>
-
-              ${
-                activeWeek.kind === 'normal' && activeWeek.overrideSchedule
-                  ? `
-                <button type="button" class="btn btn-sm btn-danger-outline" id="btn-reset-override" title="Fjern manuelle skematilpasninger på ugen">↺ Nulstil</button>
-              `
-                  : ''
-              }
-
-              <span class="wk-help-dot" title="${escapeHtml(helpTip)}">?</span>
+              <div class="wk-adv-wrap">
+                <button type="button"
+                        class="btn btn-sm btn-outline wk-adv-trigger ${hasActiveAdvanced ? 'has-active-meta' : ''} ${isAdvOpen ? 'is-open' : ''}"
+                        id="btn-wk-adv-trigger"
+                        aria-expanded="${isAdvOpen ? 'true' : 'false'}"
+                        title="Grundskema, flyttedag, overnatninger og nulstilling">
+                  ⚙️ Avanceret${hasActiveAdvanced ? '<span class="wk-adv-dot" aria-hidden="true"></span>' : ''}
+                </button>
+                <div class="wk-adv-popover ${isAdvOpen ? '' : 'hidden'}" id="wk-adv-popover">
+                  <div class="wk-adv-head">
+                    <strong>Ugeindstillinger · Uge ${activeWeek.week}</strong>
+                  </div>
+                  ${
+                    activeWeek.kind === 'normal'
+                      ? `
+                    <label class="wk-adv-field">
+                      <span class="wk-adv-lbl">Grundskema</span>
+                      <select id="sel-wk-tpl" class="wk-adv-select" title="Vælg grundskema for Uge ${activeWeek.week}">
+                        ${templates.map((t) => `<option value="${escapeHtml(t.id)}" ${t.id === tpl.id ? 'selected' : ''}>🗓️ ${escapeHtml(t.name)}</option>`).join('')}
+                      </select>
+                    </label>
+                  `
+                      : ''
+                  }
+                  <label class="wk-adv-row" title="Markér som flyttedag (Tilskudsbekendtgørelsen § 12 stk. 4)">
+                    <span class="wk-adv-row-lbl">
+                      <input type="checkbox" id="wk-edit-flyt" ${activeWeek.flyttedag ? 'checked' : ''} />
+                      <span>⇄ Flyttedag <small>(§ 12 stk. 4)</small></span>
+                    </span>
+                  </label>
+                  <label class="wk-adv-row" title="${escapeHtml(overnightTitleAttr)}">
+                    <span>🌙 Overnatninger ude</span>
+                    <input type="number" id="wk-edit-nights" class="wk-nights-inp" value="${displayedOvernightNights}" min="0" max="16" />
+                  </label>
+                  ${
+                    activeWeek.kind === 'normal' && activeWeek.overrideSchedule
+                      ? `
+                    <button type="button" class="btn btn-sm btn-danger-outline wk-adv-reset-btn" id="btn-reset-override" title="Fjern manuelle skematilpasninger på ugen">↺ Nulstil til ${escapeHtml(tpl.name)}</button>
+                  `
+                      : ''
+                  }
+                  <p class="wk-adv-help">${escapeHtml(helpTip)}</p>
+                </div>
+              </div>
             </div>
           </div>
 
           ${(() => {
-            const digest = getMasterCalendarWeekDigest(store.getMasterCalendar(), sem, activeWeek.week);
-            if (
-              digest.vihItems.length === 0 &&
-              digest.campusItems.length === 0 &&
-              digest.coordNotes.length === 0
-            )
-              return '';
+            if (digestCount === 0) return '';
             const mondayIso = wkDates.man || sem.startDate;
             return `
-              <div class="wk-mcal-digest-strip">
+              <div class="wk-mcal-digest-strip ${showWeekMcalStrip ? '' : 'hidden'}" id="wk-mcal-digest-strip">
                 <div class="wmds-items">
                   <span class="wmds-lbl">🗓️ Årskalender i Uge ${activeWeek.week}:</span>
                   ${digest.vihItems
@@ -429,11 +495,13 @@ function renderWeekByWeekView(body, store, sem, templates) {
           `
               : ''
           }
+
+          <div id="wk-visual-host" class="wk-inline-sched-slot"></div>
         </div>
       `;
     })()}
 
-    <div id="wk-visual-host"></div>
+    <div id="wk-extra-below-host"></div>
 
     <div id="day-mode-modal" class="modal hidden">
       <div class="modal-card" style="max-width:500px;">
@@ -468,6 +536,40 @@ function renderWeekByWeekView(body, store, sem, templates) {
       selectedWeekNum = weeks[idx + 1].week;
       renderWeekByWeekView(body, store, sem, templates);
     }
+  });
+
+  body.querySelector('#btn-toggle-wk-mcal')?.addEventListener('click', (e) => {
+    showWeekMcalStrip = !showWeekMcalStrip;
+    if (typeof localStorage !== 'undefined') {
+      try {
+        localStorage.setItem(WK_MCAL_PREF_KEY, showWeekMcalStrip ? '1' : '0');
+      } catch {}
+    }
+    const stripEl = body.querySelector('#wk-mcal-digest-strip');
+    stripEl?.classList.toggle('hidden', !showWeekMcalStrip);
+    const btnEl = /** @type {HTMLElement} */ (e.currentTarget);
+    btnEl.classList.toggle('is-open', showWeekMcalStrip);
+    btnEl.setAttribute('aria-expanded', showWeekMcalStrip ? 'true' : 'false');
+    btnEl.title = showWeekMcalStrip ? 'Skjul Årskalender-rækken' : 'Vis ugens punkter fra Årskalenderen';
+    const chev = btnEl.querySelector('.wk-mcal-chev');
+    if (chev) chev.textContent = showWeekMcalStrip ? '▴' : '▾';
+  });
+
+  const advTrigger = body.querySelector('#btn-wk-adv-trigger');
+  const advPopover = body.querySelector('#wk-adv-popover');
+  advTrigger?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    document.querySelectorAll('.more-menu-dropdown:not(.hidden)').forEach((dd) => {
+      dd.classList.add('hidden');
+    });
+    const nextOpen = wkAdvancedOpenWeek !== activeWeek.week;
+    wkAdvancedOpenWeek = nextOpen ? activeWeek.week : null;
+    advPopover?.classList.toggle('hidden', !nextOpen);
+    advTrigger.classList.toggle('is-open', nextOpen);
+    advTrigger.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
+  });
+  advPopover?.addEventListener('click', (e) => {
+    e.stopPropagation();
   });
 
   body
@@ -554,6 +656,7 @@ function renderWeekByWeekView(body, store, sem, templates) {
   });
 
   const host = body.querySelector('#wk-visual-host');
+  const belowHost = body.querySelector('#wk-extra-below-host');
 
   if (isSpecialWeek && matchingSpecials.length > 0) {
     const activeSwId =
@@ -756,7 +859,7 @@ function renderWeekByWeekView(body, store, sem, templates) {
     };
 
     host.innerHTML = `
-      <div class="card vsched-card-tight">
+      <div class="wk-embedded-vsched">
         <div class="parallel-tracks-bar compact">
           <div class="ptb-tabs">
             ${matchingSpecials
@@ -802,8 +905,9 @@ function renderWeekByWeekView(body, store, sem, templates) {
 
         <div id="sw-single-host"></div>
       </div>
-
-      ${renderSpecialWeekModulesPlanHtml({
+    `;
+    if (belowHost) {
+      belowHost.innerHTML = renderSpecialWeekModulesPlanHtml({
         sem,
         sw: chosenSw,
         trackCtx,
@@ -811,8 +915,8 @@ function renderWeekByWeekView(body, store, sem, templates) {
         customDays: chosenCustomDays,
         shownSchedule,
         teachersList: store.state.teachers
-      })}
-    `;
+      });
+    }
 
     const bindSwPropsAndTracks = () => {
       bindProposalsBar(host, store, {
@@ -997,6 +1101,7 @@ function renderWeekByWeekView(body, store, sem, templates) {
       weekNum: activeWeek.week,
       contextBadge: swContextBadge,
       contextTone: swContextTone,
+      compactHeader: true,
       moreMenuItems: swMoreItems,
       emptyStarterActions: swEmptyStarters,
       allowClearSchedule: trackCtx.mode !== 'all',
@@ -1125,7 +1230,7 @@ function renderWeekByWeekView(body, store, sem, templates) {
     });
 
     bindSpecialWeekModulesPlanEvents({
-      zoneEl: host,
+      zoneEl: belowHost || host,
       store,
       sem,
       sw: chosenSw,
@@ -1145,8 +1250,9 @@ function renderWeekByWeekView(body, store, sem, templates) {
       ? activeProp.schedule || []
       : activeWeek.overrideSchedule || tpl.schedule || [];
 
+    if (belowHost) belowHost.innerHTML = '';
     host.innerHTML = `
-      <div class="card vsched-card-tight">
+      <div class="wk-embedded-vsched">
         ${renderProposalsBarHtml({
           targetKind: 'week',
           targetId: activeWeek.week,
@@ -1196,6 +1302,7 @@ function renderWeekByWeekView(body, store, sem, templates) {
           ? '⚡ Tilpasset ugeskema'
           : `🗓️ ${tpl.name}`,
       contextTone: activeProp ? 'draft' : 'live',
+      compactHeader: true,
       onCreateProposalFromImport: (blocks, propLabel) =>
         createProposalFromImportedSchedule(store, {
           targetKind: 'week',

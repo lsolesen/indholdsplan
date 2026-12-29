@@ -104,6 +104,7 @@ export function renderVisualScheduleBlockModalHtml(
     weekNum,
     mode,
     datesMap,
+    annotatedItems = null,
     teacherMap,
     teachersList,
     showSpecialSongsToggle,
@@ -125,7 +126,7 @@ export function renderVisualScheduleBlockModalHtml(
   }
   const link =
     semester && weekNum && b.type !== 'pause' && !b._isDisruption
-      ? resolveScheduleBlockLink(semester, weekNum, b)
+      ? resolveScheduleBlockLink(semester, weekNum, b, annotatedItems)
       : null;
   const activeBookName = songbookService.getActiveBook().name || 'HSB';
   const hasLinkedContent = Boolean(link);
@@ -260,7 +261,7 @@ export function renderVisualScheduleBlockModalHtml(
                   </div>
 
                   <div class="form-grid" style="grid-template-columns: 1fr 145px;">
-                    <label style="margin-bottom:.45rem;">Planlagt emne på dagen (${escapeHtml(formatDanishDate(link.isoDate))})
+                    <label style="margin-bottom:.45rem;">Planlagt emne på dagen (${escapeHtml(formatDanishDate(link.isoDate))} · ${escapeHtml(b.start)}–${escapeHtml(b.end)})
                       <input type="text" name="linkedTitle" value="${escapeHtml(les?.title || '')}" placeholder="Fx Fortælleaften, gæst eller tema..." />
                     </label>
                     <label style="margin-bottom:.45rem;">Status
@@ -366,12 +367,6 @@ export function renderVisualScheduleBlockModalHtml(
 
   const bLinks = normalizeLinksArray(b.links);
   const hideDescInitially = b.type === 'pause' && !(b.content || '').trim() && bLinks.length === 0;
-  const dayFallbackLbl = daysList.find((d) => d.key === b.day)?.label || '';
-  const subPrefix = currentIso
-    ? `${escapeHtml(formatDanishDate(currentIso))} · `
-    : dayFallbackLbl
-      ? `${escapeHtml(dayFallbackLbl)} · `
-      : '';
 
   return `
       <div class="modal-card vm-compact-modal" style="max-width:610px;">
@@ -387,7 +382,6 @@ export function renderVisualScheduleBlockModalHtml(
                 aria-label="Modultitel"
                 required
               />
-              <div class="small muted" id="vm-live-sub">${subPrefix}${escapeHtml(b.start)}–${escapeHtml(b.end)}</div>
             </div>
             <button type="button" class="modal-close-corner" id="vm-close" title="Luk">✕</button>
           </div>
@@ -534,7 +528,7 @@ export function bindVisualScheduleBlockModalEvents({
   const currentBlock = annotatedItems.find((x) => x.id === getEditingId());
   const currentLink =
     semester && weekNum && currentBlock && currentBlock.type !== 'pause' && !currentBlock._isDisruption
-      ? resolveScheduleBlockLink(semester, weekNum, currentBlock)
+      ? resolveScheduleBlockLink(semester, weekNum, currentBlock, annotatedItems)
       : null;
 
   bindMultiSongPickers(container, () => window.__vihSettings?.customSongs || []);
@@ -680,28 +674,6 @@ export function bindVisualScheduleBlockModalEvents({
   };
   container.querySelectorAll('.color-swatch-btn').forEach((btn) => {
     btn.addEventListener('click', () => syncSwatchUi(btn.dataset.hex));
-  });
-  const liveSubEl = container.querySelector('#vm-live-sub');
-  const isoInpEl = /** @type {HTMLInputElement | null} */ (container.querySelector('#vm-iso-date'));
-  const daySelEl = /** @type {HTMLSelectElement | null} */ (container.querySelector('#vm-day-sel'));
-  const startInpEl = /** @type {HTMLInputElement | null} */ (container.querySelector('#vm-start-inp'));
-  const endInpEl = /** @type {HTMLInputElement | null} */ (container.querySelector('#vm-end-inp'));
-  const refreshLiveHeaderSub = () => {
-    if (!liveSubEl) return;
-    const sVal = startInpEl?.value || currentBlock?.start || '';
-    const eVal = endInpEl?.value || currentBlock?.end || '';
-    if (isoInpEl && isCompleteIsoDate(isoInpEl.value)) {
-      liveSubEl.textContent = `${formatDanishDate(isoInpEl.value)} · ${sVal}–${eVal}`;
-    } else if (daySelEl) {
-      const dLbl = days.find((d) => d.key === daySelEl.value)?.label || '';
-      liveSubEl.textContent = dLbl ? `${dLbl} · ${sVal}–${eVal}` : `${sVal}–${eVal}`;
-    } else {
-      liveSubEl.textContent = `${sVal}–${eVal}`;
-    }
-  };
-  [isoInpEl, daySelEl, startInpEl, endInpEl].forEach((el) => {
-    el?.addEventListener('change', refreshLiveHeaderSub);
-    el?.addEventListener('input', refreshLiveHeaderSub);
   });
 
   container.querySelectorAll('.btn-jump-offering').forEach((btn) => {

@@ -24,6 +24,7 @@ const VALID_VIEWS = [
   'special',
   'guidance',
   'team',
+  'courseteachers',
   'teachers',
   'versions',
   'settings',
@@ -46,7 +47,8 @@ const LONG_COURSE_VIEWS = [
   'faelles',
   'special',
   'guidance',
-  'team'
+  'team',
+  'courseteachers'
 ];
 
 // Cache af dynamisk indlæste UI-moduler: første besøg henter chunken asynkront,
@@ -72,6 +74,8 @@ const viewCache = {
   special: null,
   /** @type {typeof import('./ui/guidance-teams.js') | null} */
   guidance: null,
+  /** @type {typeof import('./ui/course-teachers.js') | null} */
+  courseteachers: null,
   /** @type {typeof import('./ui/teachers.js') | null} */
   teachers: null,
   /** @type {typeof import('./ui/versions.js') | null} */
@@ -118,6 +122,11 @@ async function ensureViewModule(viewKey) {
     case 'team':
       if (!viewCache.guidance) viewCache.guidance = await import('./ui/guidance-teams.js');
       return viewCache.guidance;
+    case 'courseteachers':
+      if (!viewCache.courseteachers) {
+        viewCache.courseteachers = await import('./ui/course-teachers.js');
+      }
+      return viewCache.courseteachers;
     case 'teachers':
       if (!viewCache.teachers) viewCache.teachers = await import('./ui/teachers.js');
       return viewCache.teachers;
@@ -660,6 +669,7 @@ async function startTeacherWorkspace(appRoot) {
     else if (viewKey === 'special') mod.renderSpecialWeeks(root, store);
     else if (viewKey === 'guidance') mod.renderGuidanceTeams(root, store, 'guidance');
     else if (viewKey === 'team') mod.renderGuidanceTeams(root, store, 'team');
+    else if (viewKey === 'courseteachers') mod.renderCourseTeachers(root, store);
     else if (viewKey === 'teachers') mod.renderTeachers(root, store);
     else if (viewKey === 'versions') mod.renderVersions(root, store);
     else if (viewKey === 'settings') mod.renderSettingsView(root, store);

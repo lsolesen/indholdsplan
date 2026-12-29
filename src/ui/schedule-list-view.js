@@ -346,7 +346,7 @@ export function renderStaticScheduleListHtml(
                     const isPause = b.type === 'pause';
                     const link =
                       semester && weekNum && !isPause && !b._isDisruption
-                        ? resolveScheduleBlockLink(semester, weekNum, b)
+                        ? resolveScheduleBlockLink(semester, weekNum, b, dayBlocks)
                         : null;
                     const baseDetail =
                       link?.kind === 'single' && link.lesson?.title
