@@ -82,7 +82,23 @@ function getTransparentDragCanvas() {
 }
 
 /**
- * @param {any} ctx
+ * @param {{
+ *   container: any,
+ *   state: any,
+ *   pxPerHour: any,
+ *   mode: any,
+ *   readOnly: any,
+ *   annotatedItems: any,
+ *   onToggleOffDay: any,
+ *   onToggleHolidayTeaching: any,
+ *   onOpenSpecialDay: any,
+ *   onSelectCombinedBlock: any,
+ *   onChecklistItemPlaced: any,
+ *   onBlockMoved: any,
+ *   commit: any,
+ *   render: any,
+ *   focusModalTitleInput: any
+ * }} ctx
  */
 export function bindVisualScheduleDragAndResizeEvents({
   container,

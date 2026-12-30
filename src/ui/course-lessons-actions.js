@@ -8,7 +8,17 @@ import { selectSpecialWeekInView } from './special-weeks.js';
 import { showToast, showUndoToast } from './utils.js';
 
 /**
- * @param {any} ctx
+ * @param {{
+ *   container: any,
+ *   store: any,
+ *   sem: any,
+ *   offering: any,
+ *   activeLessons: any,
+ *   filterState: any,
+ *   getFreshOffering: any,
+ *   getFlushedLessons: any,
+ *   onRerenderDetail: any
+ * }} ctx
  */
 export function bindCourseLessonsActions({
   container,

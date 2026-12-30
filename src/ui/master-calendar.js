@@ -46,22 +46,6 @@ import { renderLivePresenceHostHtml } from './presence-bar.js';
 import { selectSpecialWeekInView } from './special-weeks.js';
 import { escapeHtml, renderTeacherUserOptionsHtml, showToast, showUndoToast } from './utils.js';
 
-const MONTH_NAMES = [
-  'Januar',
-  'Februar',
-  'Marts',
-  'April',
-  'Maj',
-  'Juni',
-  'Juli',
-  'August',
-  'September',
-  'Oktober',
-  'November',
-  'December'
-];
-const WD_SHORT = ['Sø', 'Ma', 'Ti', 'On', 'To', 'Fr', 'Lø'];
-
 const CATEGORY_SHORT_ICONS = {
   weekend: '🏡',
   rejse_tema: '✈️',

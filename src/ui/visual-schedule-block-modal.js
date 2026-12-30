@@ -499,7 +499,30 @@ export function renderVisualScheduleBlockModalHtml(
 }
 
 /**
- * @param {any} ctx
+ * @param {{
+ *   container: any,
+ *   annotatedItems: any,
+ *   days: any,
+ *   datesMap: any,
+ *   semester: any,
+ *   weekNum: any,
+ *   GROUP_TO_VIEW: any,
+ *   getEditingId: any,
+ *   getItems: any,
+ *   isUnsavedDraft: any,
+ *   clearEditingState: any,
+ *   setEditingId: any,
+ *   cancelOrCloseBlockModal: any,
+ *   onEnableSpecialSongs: any,
+ *   commit: any,
+ *   onEditInCommonSchedule: any,
+ *   onCustomizeCommonBlockOnTrack: any,
+ *   onExcludeCommonBlockOnTrack: any,
+ *   onRecordScheduleTrash: any,
+ *   onMoveBlockToIsoDate: any,
+ *   onSaveLinkedLesson: any,
+ *   onBlockMoved: any
+ * }} ctx
  */
 export function bindVisualScheduleBlockModalEvents({
   container,

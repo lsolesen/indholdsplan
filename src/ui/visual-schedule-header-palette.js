@@ -79,7 +79,12 @@ function renderPaletteSectionHtml(secKey, secTitle, chipsArr, extraActionHtml = 
 }
 
 /**
- * @param {any} ctx
+ * @param {{
+ *   mode: any,
+ *   checklistChips: any,
+ *   taggedDisruptions: any,
+ *   onSaveDisruptionPalette: any
+ * }} ctx
  */
 export function renderVisualSchedulePaletteHtml({
   mode,
@@ -116,7 +121,28 @@ export function renderVisualSchedulePaletteHtml({
 }
 
 /**
- * @param {any} ctx
+ * @param {{
+ *   items: any,
+ *   readOnly: any,
+ *   allowClearSchedule: any,
+ *   contextBadge: any,
+ *   contextTone: any,
+ *   compactHeader: any,
+ *   moreMenuItems: any,
+ *   viewLayout: any,
+ *   stats: any,
+ *   viggoEntriesForWeek: any,
+ *   viggoSyncedCount: any,
+ *   onBatchViggoWeek: any,
+ *   extraActionsHtml: any,
+ *   semester: any,
+ *   weekNum: any,
+ *   mode: any,
+ *   hasAnyStaffItems: any,
+ *   previewAudience: any,
+ *   title: any,
+ *   emptyStarterActions: any
+ * }} ctx
  */
 export function renderVisualScheduleTopHeaderHtml({
   items,

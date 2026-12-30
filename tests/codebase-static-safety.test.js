@@ -150,4 +150,124 @@ describe('Codebase Static Safety Gate: TypeScript checkJs, Syntax, DOM IDs & Sto
 
     expect(invalidCalls).toEqual([]);
   });
+  it('overholder eksplicitte modul- og DOM-kontrakter mellem udskilte UI-filer og store-facaden', () => {
+    const strictUiModules = [
+      'src/ui/course-meta-and-todos.js',
+      'src/ui/course-prose-and-stories.js',
+      'src/ui/course-lessons-toolbar.js',
+      'src/ui/course-lessons-cards.js',
+      'src/ui/course-lessons-autosave.js',
+      'src/ui/course-lessons-actions.js',
+      'src/ui/visual-schedule-header-palette.js',
+      'src/ui/visual-schedule-grid.js',
+      'src/ui/visual-schedule-dnd.js',
+      'src/ui/visual-schedule-events.js',
+      'src/ui/overview-week-header.js',
+      'src/ui/overview-week-schedule-host.js'
+    ];
+
+    for (const relPath of strictUiModules) {
+      const content = fs.readFileSync(path.resolve(process.cwd(), relPath), 'utf8');
+      expect(
+        /@param\s+\{any\}/.test(content),
+        `${relPath} bruger stadig løs @param {any} — brug eksplicit nøgle-kontrakt i JSDoc`
+      ).toBe(false);
+    }
+
+    const storeContent = fs.readFileSync(path.resolve(process.cwd(), 'src/data/store.js'), 'utf8');
+    const untypedDelegators = storeContent.match(
+      /\(\s*\.\.\.args\s*\)\s*\{\s*return\s+[A-Za-z_$]+StoreSlice\./g
+    );
+    expect(untypedDelegators || []).toEqual([]);
+
+    const domContractGroups = [
+      {
+        name: 'Fag & Lektionsplaner (courses)',
+        producers: [
+          'src/ui/courses.js',
+          'src/ui/course-meta-and-todos.js',
+          'src/ui/course-prose-and-stories.js',
+          'src/ui/course-lessons-toolbar.js',
+          'src/ui/course-lessons-cards.js',
+          'src/ui/course-sidepanel-dnd.js',
+          'src/ui/course-history-modal.js',
+          'src/ui/lesson-table-io.js'
+        ],
+        requiredTokens: [
+          'course-meta-form',
+          'course-todo-add-form',
+          'lesson-row',
+          'lcard3',
+          'les-date',
+          'les-time',
+          'les-title',
+          'les-content',
+          'les-ubak',
+          'les-links-data',
+          'les-links-box',
+          'daycard-meta-drawer',
+          'daycard-ubak-wrap',
+          'lesson-weighted-ubak-bar',
+          'practice-stories-section',
+          'course-internal-notes',
+          'move-lesson-modal',
+          'occupied-drop-modal',
+          'data-lid'
+        ]
+      },
+      {
+        name: 'Visuel Skemaeditor (visual-schedule)',
+        producers: [
+          'src/ui/visual-schedule.js',
+          'src/ui/visual-schedule-header-palette.js',
+          'src/ui/visual-schedule-grid.js',
+          'src/ui/visual-schedule-block-modal.js',
+          'src/ui/schedule-list-view.js',
+          'src/ui/schedule-overlays.js',
+          'src/ui/schedule-import-modal.js'
+        ],
+        requiredTokens: [
+          'vsched-top-slot',
+          'vsched-pal-slot',
+          'vsched-grid-slot',
+          'vsched-modals-slot',
+          'vsched-drop-col',
+          'drop-ghost',
+          'vsched-block',
+          'vb-resize',
+          'palette-chip',
+          'vsched-modal',
+          'vm-form',
+          'vm-delete',
+          'btn-vsched-present',
+          'btn-vsched-more-trigger',
+          'vsched-more-dropdown',
+          'data-bid',
+          'data-day'
+        ]
+      },
+      {
+        name: 'Oversigt over forløb (overview-flow)',
+        producers: [
+          'src/ui/overview-flow.js',
+          'src/ui/overview-week-header.js',
+          'src/ui/overview-week-schedule-host.js'
+        ],
+        requiredTokens: ['wk-visual-host', 'wk-extra-below-host', 'day-mode-modal', 'wk-adv-popover']
+      }
+    ];
+
+    for (const grp of domContractGroups) {
+      const combinedMarkup = grp.producers
+        .map((p) => fs.readFileSync(path.resolve(process.cwd(), p), 'utf8'))
+        .join('\n');
+
+      for (const token of grp.requiredTokens) {
+        expect(
+          combinedMarkup.includes(token),
+          `DOM-kontraktbrud i ${grp.name}: tokenet "${token}" mangler i render-filerne`
+        ).toBe(true);
+      }
+    }
+  });
 });

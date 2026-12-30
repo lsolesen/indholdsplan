@@ -19,7 +19,32 @@ import { renderMultiSongPickerHtml } from './song-picker.js';
 import { escapeHtml } from './utils.js';
 
 /**
- * @param {any} ctx
+ * @param {{
+ *   sem: any,
+ *   store: any,
+ *   offering: any,
+ *   periodObj: any,
+ *   activeLessons: any,
+ *   displayedActiveLessons: any,
+ *   unplannedEvents: any,
+ *   lessonAlerts: any,
+ *   todayIso: any,
+ *   filterState: any,
+ *   activeLookupFilter: any,
+ *   hiddenPastLessonsCount: any,
+ *   activeSideTab: any,
+ *   benchedLessons: any,
+ *   nonCancelledLessons: any,
+ *   refSources: any,
+ *   activeRefSource: any,
+ *   refLessons: any,
+ *   openTargetChk: any,
+ *   isCardCollapsed: any,
+ *   tMap: any,
+ *   focusLessonInfo: any,
+ *   isReadMode: any,
+ *   showSongs: any
+ * }} ctx
  */
 export function renderCourseLessonsTimelineHtml({
   sem,

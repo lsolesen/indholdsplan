@@ -20,7 +20,17 @@ let activeCourseDrag = null;
 const normalizeLessonLinks = (rawLinks) => normalizeLinksArray(rawLinks);
 
 /**
- * @param {any} ctx
+ * @param {{
+ *   activeSideTab: any,
+ *   offering: any,
+ *   benchedLessons: any,
+ *   nonCancelledLessons: any,
+ *   refSources: any,
+ *   activeRefSource: any,
+ *   refLessons: any,
+ *   openTargetChk: any,
+ *   isLessonSlotEmpty: any
+ * }} ctx
  */
 export function renderCourseSidePanelHtml({
   activeSideTab,
@@ -237,7 +247,18 @@ export function renderCourseSidePanelHtml({
 }
 
 /**
- * @param {any} ctx
+ * @param {{
+ *   container: any,
+ *   store: any,
+ *   sem: any,
+ *   offering: any,
+ *   periodObj: any,
+ *   refLessons: any,
+ *   filterState: any,
+ *   getFreshOffering: any,
+ *   isLessonSlotEmpty: any,
+ *   onRerenderDetail: any
+ * }} ctx
  */
 export function bindCourseSidePanelAndDragDrop({
   container,

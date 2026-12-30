@@ -11,7 +11,22 @@ import { bindTeacherMultiSelects, renderTeacherMultiSelectHtml } from './teacher
 import { escapeHtml, fdStr, showToast, showUndoToast, teacherNames } from './utils.js';
 
 /**
- * @param {any} ctx
+ * @param {{
+ *   sem: any,
+ *   store: any,
+ *   offering: any,
+ *   groupFilterKey: any,
+ *   isAdmin: any,
+ *   needsSemesterReview: any,
+ *   grp: any,
+ *   periodObj: any,
+ *   effUbak: any,
+ *   underMin: any,
+ *   tMap: any,
+ *   metaIncomplete: any,
+ *   isCompactMobile: any,
+ *   showSongs: any
+ * }} ctx
  */
 export function renderCoursePageHeadAndMetaHtml({
   sem,
@@ -182,7 +197,12 @@ export function renderCoursePageHeadAndMetaHtml({
 }
 
 /**
- * @param {any} ctx
+ * @param {{
+ *   store: any,
+ *   offering: any,
+ *   tMap: any,
+ *   isCompactMobile: any
+ * }} ctx
  */
 export function renderCourseTodosSectionHtml({ store, offering, tMap, isCompactMobile }) {
   const todos = Array.isArray(offering.todos) ? offering.todos : [];
@@ -245,7 +265,13 @@ export function renderCourseTodosSectionHtml({ store, offering, tMap, isCompactM
 }
 
 /**
- * @param {any} ctx
+ * @param {{
+ *   container: any,
+ *   store: any,
+ *   sem: any,
+ *   offering: any,
+ *   groupFilterKey: any
+ * }} ctx
  */
 export function bindCourseHeaderMetaAndTodosEvents({ container, store, sem, offering, groupFilterKey }) {
   // Auto-gem stamdata (inkl. intelligent lærer-multiselect)

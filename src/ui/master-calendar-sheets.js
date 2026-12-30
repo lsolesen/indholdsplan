@@ -22,7 +22,7 @@ const MONTH_NAMES = [
   'November',
   'December'
 ];
-const WD_SHORT = ['Søn', 'Man', 'Tir', 'Ons', 'Tor', 'Fre', 'Lør'];
+const WD_SHORT = ['Sø', 'Ma', 'Ti', 'On', 'To', 'Fr', 'Lø'];
 
 export function getViggoDotState(trackItem, isoDate) {
   if (!trackItem || trackItem._cleared || !(trackItem.title || '').trim()) {

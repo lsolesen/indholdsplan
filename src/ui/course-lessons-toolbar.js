@@ -29,7 +29,26 @@ export function isLessonSlotEmpty(les) {
 }
 
 /**
- * @param {any} ctx
+ * @param {{
+ *   offering: any,
+ *   tMap: any,
+ *   filledSlotCount: any,
+ *   nonCancelledLessons: any,
+ *   weekSet: any,
+ *   cancelledLessonsCount: any,
+ *   focusLessonInfo: any,
+ *   isReadMode: any,
+ *   activeLessons: any,
+ *   activeLookupFilter: any,
+ *   todayIso: any,
+ *   activeSideTab: any,
+ *   benchedLessons: any,
+ *   refLessons: any,
+ *   openTargetChk: any,
+ *   filterState: any,
+ *   weightedUbak: any,
+ *   grp: any
+ * }} ctx
  */
 export function renderCourseLessonsToolbarAndUbakHtml({
   offering,
@@ -245,7 +264,16 @@ export function renderCourseLessonsToolbarAndUbakHtml({
 }
 
 /**
- * @param {any} ctx
+ * @param {{
+ *   offering: any,
+ *   isReadMode: any,
+ *   activeLessons: any,
+ *   activeSideTab: any,
+ *   benchedLessons: any,
+ *   showSongs: any,
+ *   allSongs: any,
+ *   archivedLessons: any
+ * }} ctx
  */
 export function renderCourseLessonsFooterHtml({
   offering,

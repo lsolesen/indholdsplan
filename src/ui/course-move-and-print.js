@@ -14,7 +14,21 @@ import { escapeHtml, showToast } from './utils.js';
 const normalizeLessonLinks = (rawLinks) => normalizeLinksArray(rawLinks);
 
 /**
- * @param {any} ctx
+ * @param {{
+ *   container: any,
+ *   store: any,
+ *   sem: any,
+ *   offering: any,
+ *   grp: any,
+ *   periodObj: any,
+ *   tMap: any,
+ *   weightedUbak: any,
+ *   activeLessons: any,
+ *   nonCancelledLessons: any,
+ *   lessonAlerts: any,
+ *   getFlushedLessons: any,
+ *   isLessonSlotEmpty: any
+ * }} ctx
  */
 export function bindCourseMoveAndPrintEvents({
   container,

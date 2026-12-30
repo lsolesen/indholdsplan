@@ -12,7 +12,14 @@ import { bindMultiSongPickers } from './song-picker.js';
 import { escapeHtml, showToast } from './utils.js';
 
 /**
- * @param {any} ctx
+ * @param {{
+ *   container: any,
+ *   store: any,
+ *   offering: any,
+ *   tMap: any,
+ *   getFreshOffering: any,
+ *   onRerenderDetail: any
+ * }} ctx
  */
 export function bindCourseLessonsAutosaveAndInlineUi({
   container,

@@ -12,7 +12,10 @@ import { bindRichEditors, createRichEditorHtml } from './rich-editor.js';
 import { escapeHtml, showToast, showUndoToast } from './utils.js';
 
 /**
- * @param {any} ctx
+ * @param {{
+ *   offering: any,
+ *   isCompactMobile: any
+ * }} ctx
  */
 export function renderCoursePurposeSectionHtml({ offering, isCompactMobile }) {
   const splitProse = getSplitPurposeAndDescription(offering);
@@ -35,7 +38,10 @@ export function renderCoursePurposeSectionHtml({ offering, isCompactMobile }) {
 }
 
 /**
- * @param {any} ctx
+ * @param {{
+ *   store: any,
+ *   offering: any
+ * }} ctx
  */
 export function renderCourseBottomProseAndStoriesHtml({ store, offering }) {
   return `
@@ -118,7 +124,13 @@ export function renderCourseBottomProseAndStoriesHtml({ store, offering }) {
 }
 
 /**
- * @param {any} ctx
+ * @param {{
+ *   container: any,
+ *   store: any,
+ *   offering: any,
+ *   tMap: any,
+ *   getFreshOffering: any
+ * }} ctx
  */
 export function bindCourseProseAndStoriesEvents({ container, store, offering, tMap, getFreshOffering }) {
   const savePracticeStoriesList = async (

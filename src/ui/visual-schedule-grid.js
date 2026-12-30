@@ -38,7 +38,26 @@ function buildEditorBlockHoverHint(b, link, hasOverwrites) {
 }
 
 /**
- * @param {any} ctx
+ * @param {{
+ *   days: any,
+ *   stats: any,
+ *   datesMap: any,
+ *   holidayMap: any,
+ *   dayStatusMap: any,
+ *   travelMeta: any,
+ *   mode: any,
+ *   onToggleOffDay: any,
+ *   viggoByDay: any,
+ *   totalHeight: any,
+ *   hoursArr: any,
+ *   pxPerHour: any,
+ *   annotatedItems: any,
+ *   previewAudience: any,
+ *   startH: any,
+ *   semester: any,
+ *   weekNum: any,
+ *   readOnly: any
+ * }} ctx
  */
 export function renderVisualScheduleGridHtml({
   days,
