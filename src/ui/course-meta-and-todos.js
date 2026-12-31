@@ -4,6 +4,7 @@
 import { formatDanishDate, getAvailableScheduleBlockTitles } from '../domain/calendar-engine.js';
 import { FAGGRUPPER } from '../domain/faggrupper.js';
 import { formatCourseUserDisplay as formatUserDisplay } from './course-history-modal.js';
+import { getCourseSectionOpenPref } from './course-section-prefs.js';
 import { flushAllPendingSaves } from './flush-queue.js';
 import { renderLivePresenceHostHtml } from './presence-bar.js';
 import { openCourseShareModal } from './share-modal.js';
@@ -107,7 +108,7 @@ export function renderCoursePageHeadAndMetaHtml({
       </div>
 
       <!-- 1. SAMMENFOLDELIG STAMDATA -->
-      <details class="card collapsible-card course-meta-section" id="meta-details" ${metaIncomplete && !isCompactMobile ? 'open' : ''}>
+      <details class="card collapsible-card course-meta-section" id="meta-details" data-course-sec="meta" ${getCourseSectionOpenPref(store.currentUser?.id, offering.id, 'meta', Boolean(metaIncomplete && !isCompactMobile)) ? 'open' : ''}>
         <summary class="collapsible-summary">
           <div class="summary-left">
             <span class="summary-title">Stamdata & Lærere</span>
@@ -219,7 +220,7 @@ export function renderCourseTodosSectionHtml({ store, offering, tMap, isCompactM
     ...store.state.teachers.filter((t) => !t.archived && !(offering.teachers || []).includes(t.id))
   ];
   return `
-          <details class="card collapsible-card course-todos-card course-todos-section" ${openTodos > 0 && !isCompactMobile ? 'open' : ''}>
+          <details class="card collapsible-card course-todos-card course-todos-section" data-course-sec="todos" ${getCourseSectionOpenPref(store.currentUser?.id, offering.id, 'todos', Boolean(openTodos > 0 && !isCompactMobile)) ? 'open' : ''}>
             <summary class="collapsible-summary">
               <div class="summary-left">
                 <span class="summary-title">✅ Fagets huskeliste (${todos.length})</span>

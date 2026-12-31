@@ -36,8 +36,14 @@ import { renderCourseOverviewList } from './course-overview.js';
 import {
   bindCourseProseAndStoriesEvents,
   renderCourseBottomProseAndStoriesHtml,
+  renderCourseInternalNotesSectionHtml,
   renderCoursePurposeSectionHtml
 } from './course-prose-and-stories.js';
+import {
+  bindCourseCollapsibleSections,
+  getCourseLessonLayoutPref,
+  getCourseSectionOpenPref
+} from './course-section-prefs.js';
 import { bindCourseSidePanelAndDragDrop } from './course-sidepanel-dnd.js';
 import { flushAllPendingSaves } from './flush-queue.js';
 import { bindTableIoModal, renderTableIoModalHtml } from './lesson-table-io.js';
@@ -250,67 +256,89 @@ function renderCourseDetail(container, store, offering, groupFilterKey) {
         isCompactMobile,
         showSongs
       })}
-      ${renderCoursePurposeSectionHtml({ offering, isCompactMobile })}
+${(() => {
+  const lessonLayout = getCourseLessonLayoutPref(store.currentUser?.id, offering.id);
+  const lessonsOpen = getCourseSectionOpenPref(store.currentUser?.id, offering.id, 'lessons', true);
+  return `
+      ${renderCoursePurposeSectionHtml({ store, offering, isCompactMobile })}
       ${renderCourseTodosSectionHtml({ store, offering, tMap, isCompactMobile })}
-      <section class="card course-section course-lessons-section" id="course-lessons-section">
-        ${renderCourseLessonsToolbarAndUbakHtml({
-          offering,
-          tMap,
-          filledSlotCount,
-          nonCancelledLessons,
-          weekSet,
-          cancelledLessonsCount,
-          focusLessonInfo,
-          isReadMode,
-          activeLessons,
-          activeLookupFilter,
-          todayIso,
-          activeSideTab,
-          benchedLessons,
-          refLessons,
-          openTargetChk,
-          filterState,
-          weightedUbak,
-          grp
-        })}
-        ${renderCourseLessonsTimelineHtml({
-          sem,
-          store,
-          offering,
-          periodObj,
-          activeLessons,
-          displayedActiveLessons,
-          unplannedEvents,
-          lessonAlerts,
-          todayIso,
-          filterState,
-          activeLookupFilter,
-          hiddenPastLessonsCount,
-          activeSideTab,
-          benchedLessons,
-          nonCancelledLessons,
-          refSources,
-          activeRefSource,
-          refLessons,
-          openTargetChk,
-          isCardCollapsed,
-          tMap,
-          focusLessonInfo,
-          isReadMode,
-          showSongs
-        })}
-        ${renderCourseLessonsFooterHtml({
-          offering,
-          isReadMode,
-          activeLessons,
-          activeSideTab,
-          benchedLessons,
-          showSongs,
-          allSongs,
-          archivedLessons
-        })}
-      </section>
+      <details class="card collapsible-card course-lessons-section" id="course-lessons-section" data-course-sec="lessons" ${lessonsOpen ? 'open' : ''}>
+        <summary class="collapsible-summary">
+          <div class="summary-left">
+            <span class="summary-title">📅 Lektionsplan (${filledSlotCount}/${nonCancelledLessons.length} med emne · ${weekSet.size} uger${cancelledLessonsCount ? ` · ${cancelledLessonsCount} aflyst` : ''})</span>
+            <span class="badge ${weightedUbak.weightedUbakPct >= grp.minUbak ? 'badge-ok' : 'badge-bad'}">Vægtet UBAK: ${Number(
+              weightedUbak.weightedUbakPct || 0
+            )
+              .toFixed(1)
+              .replace('.', ',')}%</span>
+          </div>
+          <span class="summary-chevron" aria-hidden="true"><svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="5 7.5 10 12.5 15 7.5"></polyline></svg></span>
+        </summary>
+        <div class="collapsible-body">
+          ${renderCourseLessonsToolbarAndUbakHtml({
+            offering,
+            tMap,
+            filledSlotCount,
+            nonCancelledLessons,
+            weekSet,
+            cancelledLessonsCount,
+            focusLessonInfo,
+            isReadMode,
+            activeLessons,
+            activeLookupFilter,
+            todayIso,
+            activeSideTab,
+            benchedLessons,
+            refLessons,
+            openTargetChk,
+            filterState,
+            lessonLayout,
+            weightedUbak,
+            grp
+          })}
+          ${renderCourseLessonsTimelineHtml({
+            sem,
+            store,
+            offering,
+            periodObj,
+            activeLessons,
+            displayedActiveLessons,
+            unplannedEvents,
+            lessonAlerts,
+            todayIso,
+            filterState,
+            activeLookupFilter,
+            hiddenPastLessonsCount,
+            activeSideTab,
+            benchedLessons,
+            nonCancelledLessons,
+            refSources,
+            activeRefSource,
+            refLessons,
+            openTargetChk,
+            isCardCollapsed,
+            tMap,
+            focusLessonInfo,
+            isReadMode,
+            lessonLayout,
+            showSongs
+          })}
+          ${renderCourseLessonsFooterHtml({
+            offering,
+            isReadMode,
+            activeLessons,
+            activeSideTab,
+            benchedLessons,
+            showSongs,
+            allSongs,
+            archivedLessons
+          })}
+        </div>
+      </details>
+      ${renderCourseInternalNotesSectionHtml({ store, offering })}
       ${renderCourseBottomProseAndStoriesHtml({ store, offering })}
+        `;
+})()}
     </div>
 
     <div id="move-lesson-modal" class="modal hidden">
@@ -341,6 +369,8 @@ function renderCourseDetail(container, store, offering, groupFilterKey) {
 
     ${renderCourseHistoryModalHtml(offering, tMap)}
   `;
+
+  bindCourseCollapsibleSections(container, store.currentUser?.id, offering.id);
 
   bindCourseProseAndStoriesEvents({
     container,

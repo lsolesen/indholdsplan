@@ -38,7 +38,20 @@ function describeFocusedField(el) {
       'rte-purpose': 'Formål',
       'rte-description': 'Fagbeskrivelse',
       'rte-ubak': 'UBAK-overvejelser',
-      'rte-sw-purpose': 'Ugens formål'
+      'rte-sw-purpose': 'Ugens formål',
+      'sw-internal-notes': 'Interne noter',
+      'course-internal-notes': 'Interne noter',
+      'about-internal-notes': 'Interne opstartsnoter',
+      'rte-doc-plan-purpose': 'Indholdsplanens formål',
+      'rte-doc-values': 'Værdigrundlag',
+      'rte-doc-main-aim': 'Hovedsigte',
+      'rte-doc-community': 'Pædagogisk samvær',
+      'rte-doc-freetime': 'Kostskoleliv & fri tid',
+      'rte-doc-language': 'Undervisningssprog',
+      'rte-doc-guidance': 'Uddannelsesvejledning',
+      'rte-doc-mentors': 'Mentorelever',
+      'rte-doc-team': 'Teamordning',
+      'rte-doc-subject-groups': 'Fag & faggrupper'
     };
     const friendly = rteId.startsWith('rte-pstory-') ? 'Praksisfortælling' : labelMap[rteId] || 'Tekstfelt';
     return { fieldKey: `rte::${rteId}`, fieldLabel: friendly };

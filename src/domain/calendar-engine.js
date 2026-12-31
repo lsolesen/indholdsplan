@@ -284,7 +284,7 @@ export function annotateWeekDisruptions(schedule, baseSchedule = /** @type {any}
  * Beregner konkrete ugenumre (`week`, `weekEnd`) for et touchpoint med relativ timing
  * (fx "2–3 uger før" en begivenhed i uge 18 -> Uge 15–16, eller "1 uge efter" -> Uge 19).
  */
-export function formatTimeWithPeriod(timeStr) {
+function formatTimeWithPeriod(timeStr) {
   if (!timeStr) return '';
   return `kl. ${timeStr}`;
 }
@@ -399,6 +399,57 @@ function getSpecialDaysForIsoDate(semester, isoDate) {
 }
 
 /**
+ * Finder rejseuger og temauger fra en ANDEN hoveduge, hvis datospænd dækker `isoDate` i denne normaluge
+ * (fx Uge 9-rejser med afrejse fredag i Uge 8 eller hjemkomst mandag i Uge 10).
+ */
+function getCrossWeekMajorSpecialsForIsoDate(semester, isoDate, currentWeekNum) {
+  if (!semester || !isoDate) return [];
+  /** @type {any[]} */
+  const out = [];
+  for (const sw of semester.specialWeeks || []) {
+    if (!sw || (sw.category !== 'rejseuge' && sw.category !== 'temauge' && sw.category !== 'hjemmespor'))
+      continue;
+    if (Number(sw.week) === Number(currentWeekNum)) continue;
+    if (!sw.startDate) continue;
+    const sIso = sw.startDate;
+    const eIso = sw.endDate && sw.endDate >= sIso ? sw.endDate : sIso;
+    if (isoDate < sIso || isoDate > eIso) continue;
+
+    const isStart = isoDate === sIso;
+    const isEnd = isoDate === eIso;
+    const winStart = isStart ? (parseTimeToMin(sw.startTime) ?? 0) : 0;
+    const winEnd =
+      isEnd && !isStart
+        ? (parseTimeToMin(sw.endTime) ?? 24 * 60)
+        : isStart && isEnd
+          ? (parseTimeToMin(sw.endTime) ?? 24 * 60)
+          : 24 * 60;
+    const travelKind = isStart ? 'departure' : isEnd ? 'return' : 'overlap';
+    const cleanTitle =
+      String(sw.title || '')
+        .replace(/^Uge\s*\d+\s*[—–-]\s*/i, '')
+        .replace(/\s*\((Rejseuge|Temauge|Hjemmespor)\)\s*$/i, '')
+        .trim() || sw.title;
+    const timeLabel =
+      travelKind === 'departure' && sw.startTime
+        ? `kl. ${sw.startTime}`
+        : travelKind === 'return' && sw.endTime
+          ? `til kl. ${sw.endTime}`
+          : '';
+
+    out.push({
+      sw,
+      winStart,
+      winEnd,
+      travelKind,
+      cleanTitle,
+      timeLabel
+    });
+  }
+  return out;
+}
+
+/**
  * Samler og projicerer dagens reelle skema for en normaluge (Uge-for-uge, UBAK-statistik & Print):
  * 1) Helligdage (`sem.holidays`) tømmes automatisk for normalundervisning (medmindre `weekObj.activeHolidayDays?.[dayKey]` er slået til).
  * 2) Undervisningsfri dage (`weekObj.offDays?.[dayKey]`, fx `{ fre: 'Gensynsweekend' }`) tømmes automatisk for normalundervisning.
@@ -419,6 +470,9 @@ export function buildEffectiveNormalWeekSchedule(
     return { blocks: annotated, dayStatusMap: {} };
   }
 
+  const baseBlockIds = new Set(
+    (Array.isArray(baseSchedule) ? baseSchedule : []).map((x) => x?.id).filter(Boolean)
+  );
   const datesMap = getWeekDatesMap(semester, weekObj.week);
   const holidayMap = new Map((semester.holidays || []).map((h) => [h.date, h.name]));
   const offDays = weekObj.offDays || {};
@@ -433,6 +487,7 @@ export function buildEffectiveNormalWeekSchedule(
     const specialDays = getSpecialDaysForIsoDate(semester, iso).filter(
       (sd) => (sd.weekIntegration || 'replace_daytime') !== 'separate'
     );
+    const crossTrips = getCrossWeekMajorSpecialsForIsoDate(semester, iso, weekObj.week);
 
     if (specialDays.length > 0) {
       const sd = specialDays[0];
@@ -445,6 +500,41 @@ export function buildEffectiveNormalWeekSchedule(
         integration: sd.weekIntegration || 'replace_daytime',
         isoDate: iso,
         specialDayObj: sd
+      };
+    } else if (crossTrips.length > 0) {
+      const minWinStart = Math.min(...crossTrips.map((x) => x.winStart));
+      const maxWinEnd = Math.max(...crossTrips.map((x) => x.winEnd));
+      const firstTrip = crossTrips[0];
+      const prefixWord =
+        firstTrip.travelKind === 'return'
+          ? 'Afslutning'
+          : firstTrip.travelKind === 'departure'
+            ? 'Opstart'
+            : 'Særprogram';
+      const hasMultipleOrHome =
+        crossTrips.length > 1 || crossTrips.some((x) => x.sw.category === 'hjemmespor');
+      dayStatusMap[dk] = {
+        kind: 'cross_week_travel',
+        travelKind: firstTrip.travelKind,
+        winStart: minWinStart,
+        winEnd: maxWinEnd,
+        isoDate: iso,
+        icon: hasMultipleOrHome
+          ? '🗓️'
+          : firstTrip.sw.icon || (firstTrip.sw.category === 'rejseuge' ? '✈️' : '🎭'),
+        specialWeekId: firstTrip.sw.id,
+        targetWeekNum: firstTrip.sw.week,
+        label: crossTrips
+          .map(
+            (x) =>
+              `${prefixWord} (Uge ${x.sw.week}): ${x.cleanTitle}${x.timeLabel ? ` (${x.timeLabel})` : ''}`
+          )
+          .join(' · '),
+        shortLabel:
+          crossTrips.length === 1
+            ? `${prefixWord}: ${firstTrip.cleanTitle}`
+            : `Uge ${firstTrip.sw.week} (${crossTrips.length} forløb)`,
+        items: crossTrips
       };
     } else if (dayModeEntry) {
       dayStatusMap[dk] = {
@@ -468,18 +558,30 @@ export function buildEffectiveNormalWeekSchedule(
       continue;
     }
 
+    const isExplicitSpecialModeBlock = Boolean(
+      b._isDisruption || (b.keepOnOffDay && !baseBlockIds.has(b.id))
+    );
+
+    if (st.kind === 'cross_week_travel') {
+      const sMin = parseTimeToMin(b.start) ?? 0;
+      const eMin = parseTimeToMin(b.end) ?? sMin + 60;
+      const overlapsTravel = sMin < st.winEnd && st.winStart < eMin;
+      if (!overlapsTravel) {
+        outBlocks.push(b);
+      }
+      continue;
+    }
+
     if (st.kind === 'holiday' || st.kind === 'off_day') {
-      if (b._isDisruption || b.keepOnOffDay) {
-        // Normalskemaet gælder slet ikke på helligdage/fridage — fjern falske "Overskriver"-markeringer og måltidsfradrag fra normalskemaet!
+      if (isExplicitSpecialModeBlock) {
         outBlocks.push({ ...b, _overwrites: [], _mealOverlapMin: 0 });
       }
       continue;
     }
 
     if (st.kind === 'alt_program') {
-      // På dage med alternativt program (fx Gensynsweekend) udgår normale fag, men måltider og dagens alternative brikker bevares!
       const isMeal = b.type === 'pause' && MEAL_REGEX.test((b.title || '').trim());
-      if (b._isDisruption || b.keepOnOffDay) {
+      if (isExplicitSpecialModeBlock) {
         outBlocks.push({ ...b, _overwrites: [] });
       } else if (isMeal) {
         outBlocks.push({ ...b, _underDisruptionMeal: false });

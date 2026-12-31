@@ -170,9 +170,11 @@ function renderListDayHeaderBadgesHtml({
   const isOff = dSt?.kind === 'off_day';
   const isAlt = dSt?.kind === 'alt_program';
   const isSpecDay = dSt?.kind === 'special_day';
+  const isCrossTravel = dSt?.kind === 'cross_week_travel';
   const isOptionalWeekend =
     (mode === 'week_override' || mode === 'base') && (d.key === 'lor' || d.key === 'son');
-  const showMealWarn = !isStaffOnlyTrack && !isOptionalWeekend && !dc.fullDay && !isHolClosed && !isOff;
+  const showMealWarn =
+    !isStaffOnlyTrack && !isOptionalWeekend && !dc.fullDay && !isHolClosed && !isOff && !isCrossTravel;
 
   const isStartCol =
     travelMeta?.startTime &&
@@ -191,6 +193,13 @@ function renderListDayHeaderBadgesHtml({
   else if (holName) pieces.push(`<span class="badge badge-ok">🎉 ${escapeHtml(holName)} (UV aktiv)</span>`);
   if (isOff) pieces.push(`<span class="badge badge-warn">🏖️ ${escapeHtml(dSt.label)}</span>`);
   if (isAlt) pieces.push(`<span class="badge badge-info">🔄 ${escapeHtml(dSt.label)}</span>`);
+  if (isCrossTravel) {
+    pieces.push(
+      isPresentation
+        ? `<span class="badge badge-info">${escapeHtml(dSt.icon)} ${escapeHtml(dSt.shortLabel)}</span>`
+        : `<button type="button" class="badge badge-info btn-jump-specday" style="border:none;cursor:pointer;" data-swid="${escapeHtml(dSt.specialWeekId)}">${escapeHtml(dSt.icon)} ${escapeHtml(dSt.shortLabel)} ↗</button>`
+    );
+  }
   if (isSpecDay) {
     pieces.push(
       isPresentation
@@ -431,11 +440,19 @@ export function renderScheduleListViewHtml({
                   ? `
                 <div class="vslist-empty-day">
                   ${
-                    isClosed
-                      ? `${dSt.kind === 'holiday' ? '🎉' : '🏖️'} ${escapeHtml(dSt.label)} — Undervisningsfri`
-                      : hasDisabledFilter && visibleAll.some((b) => b.day === d.key)
-                        ? 'Ingen synlige punkter på dagen med de valgte filtre.'
-                        : 'Ingen moduler på denne dag endnu.'
+                    dSt?.kind === 'cross_week_travel'
+                      ? (dSt.items || [])
+                          .map((it) =>
+                            isPresentation
+                              ? `<span>${escapeHtml(it.sw.icon || '✈️')} <strong>${escapeHtml(it.cleanTitle)}</strong>${it.timeLabel ? ` (${escapeHtml(it.timeLabel)})` : ''}</span>`
+                              : `<button type="button" class="btn btn-sm btn-outline btn-jump-specday" style="margin:.15rem .25rem;" data-swid="${escapeHtml(it.sw.id)}">${escapeHtml(it.sw.icon || '✈️')} ${escapeHtml(it.cleanTitle)}${it.timeLabel ? ` · ${escapeHtml(it.timeLabel)}` : ''} →</button>`
+                          )
+                          .join(' ')
+                      : isClosed
+                        ? `${dSt.kind === 'holiday' ? '🎉' : '🏖️'} ${escapeHtml(dSt.label)} — Undervisningsfri`
+                        : hasDisabledFilter && visibleAll.some((b) => b.day === d.key)
+                          ? 'Ingen synlige punkter på dagen med de valgte filtre.'
+                          : 'Ingen moduler på denne dag endnu.'
                   }
                 </div>
               `

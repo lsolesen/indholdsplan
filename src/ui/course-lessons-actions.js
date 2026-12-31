@@ -3,6 +3,7 @@
  */
 import { formatDanishDate, generateLessonsForOffering } from '../domain/calendar-engine.js';
 import { isLessonSlotEmpty, normalizeLessonLinks, STATUS_CYCLE } from './course-lessons-toolbar.js';
+import { setCourseLessonLayoutPref } from './course-section-prefs.js';
 import { flushAllPendingSaves } from './flush-queue.js';
 import { selectSpecialWeekInView } from './special-weeks.js';
 import { showToast, showUndoToast } from './utils.js';
@@ -31,6 +32,17 @@ export function bindCourseLessonsActions({
   getFlushedLessons,
   onRerenderDetail
 }) {
+  // Skift mellem Liste og Ugerækker (gemmes pr. bruger)
+  container.querySelectorAll('[data-les-layout]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      flushAllPendingSaves();
+      const nextLayout =
+        /** @type {HTMLElement} */ (btn).dataset.lesLayout === 'week_matrix' ? 'week_matrix' : 'list';
+      setCourseLessonLayoutPref(store.currentUser?.id, offering.id, nextLayout);
+      onRerenderDetail(getFreshOffering());
+    });
+  });
+
   // Skift mellem Læsetilstand (mobil-venlig) og fuld Redigeringstilstand
   container.querySelectorAll('[data-les-mode]').forEach((btn) => {
     btn.addEventListener('click', () => {

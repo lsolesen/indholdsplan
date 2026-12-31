@@ -419,7 +419,7 @@ export function bindVisualScheduleDragAndResizeEvents({
         const movedBlock = {
           ...old,
           day,
-          keepOnOffDay: true,
+          ...(old.keepOnOffDay ? { keepOnOffDay: true } : {}),
           start: minutesToTime(startMin),
           end: minutesToTime(Math.max(startMin + 5, endMin))
         };

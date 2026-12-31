@@ -189,6 +189,8 @@ describe('Codebase Static Safety Gate: TypeScript checkJs, Syntax, DOM IDs & Sto
           'src/ui/course-prose-and-stories.js',
           'src/ui/course-lessons-toolbar.js',
           'src/ui/course-lessons-cards.js',
+          'src/ui/course-lessons-week-matrix.js',
+          'src/ui/course-section-prefs.js',
           'src/ui/course-sidepanel-dnd.js',
           'src/ui/course-history-modal.js',
           'src/ui/lesson-table-io.js'

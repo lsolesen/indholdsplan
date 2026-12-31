@@ -4,13 +4,13 @@
 import {
   formatDanishDate,
   formatSpecialDateTimeSpan,
-  formatTimeWithPeriod,
   getMasterCalendarWeekDigest,
   getWeekDatesMap,
   normalizeWeekDayModeEntry
 } from '../domain/calendar-engine.js';
 import { CALENDAR_CATEGORIES } from '../domain/calendar-meta.js';
 import { normalizeCalendarStatus } from '../domain/calendar-status.js';
+import { formatFlyttedagLabel } from '../domain/flyttedage-engine.js';
 import { normalizeLinksArray } from './links-helper.js';
 import { jumpToMasterCalendarRange } from './master-calendar.js';
 import { ovFlowState, WK_MCAL_PREF_KEY } from './overview-state.js';
@@ -167,9 +167,12 @@ export function renderOverviewWeekHeaderAndModal({
       const isAlternateTpl = Boolean(
         activeWeek.kind === 'normal' && templates.length > 0 && tpl.id !== templates[0].id
       );
+      const weekFlyttedage = (sem.flyttedage || []).filter(
+        (fd) =>
+          Number(fd.fromWeek) === Number(activeWeek.week) || Number(fd.toWeek) === Number(activeWeek.week)
+      );
       const hasActiveAdvanced = Boolean(
-        activeWeek.flyttedag ||
-          displayedOvernightNights > 0 ||
+        displayedOvernightNights > 0 ||
           (activeWeek.kind === 'normal' && (activeWeek.overrideSchedule || isAlternateTpl))
       );
       const isAdvOpen = ovFlowState.wkAdvancedOpenWeek === activeWeek.week;
@@ -186,7 +189,13 @@ export function renderOverviewWeekHeaderAndModal({
                   ${!isSpecialWeek ? compactPeriods.map((p) => `<span class="wk-period-tag">${escapeHtml(p.id)}: U${p.startWeek}–${p.endWeek}</span>`).join('') : ''}
                   ${!isSpecialWeek ? `<span class="wk-period-tag wk-tpl-tag ${isScheduleSwitch ? 'is-switch' : ''}" title="Aktivt grundskema for Uge ${activeWeek.week} (kan ændres under Avanceret)">${isScheduleSwitch ? '🔀 ' : '🗓️ '}${escapeHtml(tpl.name)}</span>` : ''}
                   ${activeWeek.overrideSchedule ? '<span class="badge badge-warn">⚡ Tilpasset</span>' : ''}
-                  ${activeWeek.flyttedag ? '<span class="badge badge-info" title="Markeret som flyttedag (Tilskudsbekendtgørelsen § 12 stk. 4)">⇄ Flyttedag</span>' : ''}
+                  ${weekFlyttedage
+                    .map((fd) => {
+                      const peerWk =
+                        Number(fd.fromWeek) === Number(activeWeek.week) ? fd.toWeek : fd.fromWeek;
+                      return `<button type="button" class="wk-event-chip is-travel btn-jump-flyt-week" data-wk="${peerWk}" title="Flyttedag (§ 12 stk. 4) — klik for at hoppe til Uge ${peerWk}">⇄ ${escapeHtml(formatFlyttedagLabel(fd))} ↗</button>`;
+                    })
+                    .join('')}
                   ${displayedOvernightNights > 0 ? `<span class="badge badge-neutral" title="${escapeHtml(overnightTitleAttr)}">🌙 ${displayedOvernightNights} overnat.</span>` : ''}
                   ${weekHolidays.map((h) => `<span class="wk-event-chip is-hol" title="Helligdag (${h.active ? 'undervisning slået til' : 'automatisk undervisningsfri'})">🎉 ${h.dayLabel}: ${escapeHtml(h.name)}</span>`).join('')}
                   ${weekDayModes
@@ -200,7 +209,7 @@ export function renderOverviewWeekHeaderAndModal({
                     .map(
                       (ed) => `
                     <button type="button" class="wk-event-chip is-travel btn-open-special-day" data-swid="${escapeHtml(ed.id)}" title="Afrejse / opstart i denne uge — klik for at åbne forløbet">
-                      🛫 Afrejse ${isoToDayLbl[ed.startDate]}: ${escapeHtml(ed.title.replace(/^Uge\s*\d+\s*[—–-]\s*/i, ''))}${ed.startTime ? ` ${escapeHtml(formatTimeWithPeriod(ed.startTime))}` : ''} ↗
+                      🛫 Afrejse ${isoToDayLbl[ed.startDate]}: ${escapeHtml(ed.title.replace(/^Uge\s*\d+\s*[—–-]\s*/i, ''))}${ed.startTime ? ` ${escapeHtml(`kl. ${ed.startTime}`)}` : ''} ↗
                     </button>
                   `
                     )
@@ -289,10 +298,7 @@ export function renderOverviewWeekHeaderAndModal({
                   <input type="number" id="wk-edit-nights" value="${displayedOvernightNights}" min="0" max="16" style="max-width:110px;" />
                 </label>
 
-                <label class="checkbox-line wk-settings-chk" title="Markér som flyttedag (Tilskudsbekendtgørelsen § 12 stk. 4)">
-                  <input type="checkbox" id="wk-edit-flyt" ${activeWeek.flyttedag ? 'checked' : ''} />
-                  <span>⇄ Flyttedag <small class="muted">(§ 12 stk. 4)</small></span>
-                </label>
+                <div class="small muted" style="font-size:.76rem;">⇄ Flyttedage registreres direkte på den enkelte dag via <strong>⚙️</strong> i skemaet.</div>
 
                 <div class="wk-settings-actions" style="display:flex;gap:.45rem;flex-wrap:wrap;">
                   <button type="button" class="btn btn-sm btn-outline" id="btn-convert-wk-to-special" title="Opret en Temauge ud fra denne uges nuværende skemabrikker (inkl. evt. weekend og særindslag), så den får sin egen forløbsside, Del-link og spor">
@@ -474,9 +480,15 @@ export function renderOverviewWeekHeaderAndModal({
   body
     .querySelector('#wk-edit-notes')
     ?.addEventListener('change', (e) => store.updateWeek(activeWeek.week, { notes: e.target.value }));
-  body
-    .querySelector('#wk-edit-flyt')
-    ?.addEventListener('change', (e) => store.updateWeek(activeWeek.week, { flyttedag: e.target.checked }));
+  body.querySelectorAll('.btn-jump-flyt-week').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const targetWk = Number(/** @type {HTMLElement} */ (btn).dataset.wk || 0);
+      if (targetWk) {
+        ovFlowState.selectedWeekNum = targetWk;
+        rerenderWeekView();
+      }
+    });
+  });
   body.querySelector('#wk-edit-nights')?.addEventListener('change', (e) => {
     const inp = /** @type {HTMLInputElement} */ (e.target);
     const nextNights = Math.max(0, Math.min(16, Number(inp.value) || 0));

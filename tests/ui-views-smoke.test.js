@@ -836,4 +836,59 @@ describe('UI Smoke & Integration Suite: Alle menupunkter, underfaner, modaler, p
     window.scrollY = 0;
     await store.deleteScheduleProposal({ targetKind: 'week', targetId: 2, proposalId: prop.id });
   });
+
+  it('husker sammenklappet Formål ved klik på Bænken, placerer Interne arbejdsnoter åben under Lektionsplanen og skifter mellem Liste og Ugerækker', async () => {
+    const root = createTestContainer();
+    const sampleCourse =
+      store.getSemester().offerings.find((o) => (o.lessons || []).length > 0) ||
+      store.getSemester().offerings[0];
+    expect(sampleCourse).toBeTruthy();
+
+    ui.selectCourseInView(sampleCourse.id);
+    ui.renderCourses(root, store, 'fag');
+
+    // 1) Luk Formål ned -> klik på Bænken -> Formål skal FORBLIVE lukket!
+    const purposeDet = /** @type {HTMLDetailsElement} */ (root.querySelector('#course-purpose-details'));
+    expect(purposeDet).toBeTruthy();
+    purposeDet.open = false;
+    purposeDet.dispatchEvent(new Event('toggle'));
+
+    const benchBtn = /** @type {HTMLElement} */ (root.querySelector('.btn-toggle-sp[data-sp-tab="bench"]'));
+    expect(benchBtn).toBeTruthy();
+    benchBtn.click();
+
+    const purposeAfterBench = /** @type {HTMLDetailsElement} */ (
+      root.querySelector('#course-purpose-details')
+    );
+    expect(purposeAfterBench.open).toBe(false);
+
+    // 2) Lektionsplan, Interne arbejdsnoter, UBAK og Praksisfortællinger har alle sammenklappelige <details>-kort, og Interne noter er åben lige efter Lektionsplanen
+    const lessonsDet = /** @type {HTMLDetailsElement} */ (root.querySelector('#course-lessons-section'));
+    const notesDet = /** @type {HTMLDetailsElement} */ (root.querySelector('#course-internal-notes-details'));
+    const ubakDet = /** @type {HTMLDetailsElement} */ (root.querySelector('#course-ubak-details'));
+    const storiesDet = /** @type {HTMLDetailsElement} */ (root.querySelector('#practice-stories-section'));
+    expect(lessonsDet?.tagName).toBe('DETAILS');
+    expect(notesDet?.open).toBe(true);
+    expect(notesDet?.querySelector('.rte-toolbar')).toBeTruthy();
+    expect(ubakDet?.tagName).toBe('DETAILS');
+    expect(storiesDet?.tagName).toBe('DETAILS');
+
+    const htmlOrder = root.innerHTML;
+    expect(htmlOrder.indexOf('id="course-lessons-section"')).toBeLessThan(
+      htmlOrder.indexOf('id="course-internal-notes-details"')
+    );
+    expect(htmlOrder.indexOf('id="course-internal-notes-details"')).toBeLessThan(
+      htmlOrder.indexOf('id="course-ubak-details"')
+    );
+
+    // 3) Skift fra ☰ Liste til ▦ Ugerækker -> viser ugerække-tabellen og husker valget
+    const matrixBtn = /** @type {HTMLElement} */ (root.querySelector('[data-les-layout="week_matrix"]'));
+    expect(matrixBtn).toBeTruthy();
+    matrixBtn.click();
+    expect(root.querySelector('.les-wmatrix-table')).toBeTruthy();
+
+    // Skift tilbage til ☰ Liste efter testen
+    /** @type {HTMLElement} */ (root.querySelector('[data-les-layout="list"]')).click();
+    ui.selectCourseInView(null, null);
+  });
 });

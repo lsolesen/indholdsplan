@@ -13,20 +13,27 @@ export function createRichEditorHtml(
   placeholder = 'Klik her for at skrive...'
 ) {
   const safeHtml = sanitizeRichHtml(initialContent || '');
+  const hasTopRow = Boolean((label && String(label).trim()) || (hint && String(hint).trim()));
   return `
-    <div class="rte-wrapper" data-rte-id="${id}">
+    <div class="rte-wrapper ${hasTopRow ? '' : 'is-headless-rte'}" data-rte-id="${id}">
+      ${
+        hasTopRow
+          ? `
       <div class="rte-top-row">
         <div class="rte-title-group">
-          <span class="rte-label">${label}</span>
+          ${label ? `<span class="rte-label">${label}</span>` : ''}
           ${hint ? `<span class="rte-hint">${hint}</span>` : ''}
         </div>
         <span class="rte-edit-cue">Klik på teksten for at redigere</span>
-      </div>
+      </div>`
+          : ''
+      }
 
       <div class="rte-toolbar" role="toolbar" aria-label="Tekstformatering">
         <button type="button" class="rte-btn" data-cmd="bold" title="Fed (Ctrl+B)"><strong>B</strong></button>
         <button type="button" class="rte-btn" data-cmd="italic" title="Kursiv (Ctrl+I)"><em>I</em></button>
-        <button type="button" class="rte-btn" data-cmd="formatBlock" data-val="H3" title="Underoverskrift">H3</button>
+        <button type="button" class="rte-btn" data-cmd="formatBlock" data-val="H3" title="Overskrift (H3)">H3</button>
+        <button type="button" class="rte-btn" data-cmd="formatBlock" data-val="H4" title="Underoverskrift (H4)">H4</button>
         <button type="button" class="rte-btn" data-cmd="formatBlock" data-val="P" title="Normal tekst">¶</button>
         <span class="rte-sep"></span>
         <button type="button" class="rte-btn" data-cmd="insertUnorderedList" title="Punktliste">• Liste</button>

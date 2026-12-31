@@ -83,10 +83,14 @@ export function bindCourseLessonsAutosaveAndInlineUi({
         : Number(offering.ubakPct || 0);
     const wk = getIsoWeekNumber(dVal);
 
-    row.querySelector('.les-wk-badge').textContent = wk ? `U${wk}` : '—';
-    row.querySelector('.sum-wk').textContent = wk ? `U${wk}` : '—';
-    row.querySelector('.les-weekday-pill').textContent = getDanishWeekdayShort(dVal);
-    row.querySelector('.sum-dt').textContent = `${formatDanishDate(dVal)} · ${tVal}`;
+    const wkBadgeEl = row.querySelector('.les-wk-badge');
+    if (wkBadgeEl) wkBadgeEl.textContent = wk ? `U${wk}` : '—';
+    const sumWkEl = row.querySelector('.sum-wk');
+    if (sumWkEl) sumWkEl.textContent = wk ? `U${wk}` : '—';
+    const wdPillEl = row.querySelector('.les-weekday-pill');
+    if (wdPillEl) wdPillEl.textContent = getDanishWeekdayShort(dVal);
+    const sumDtEl = row.querySelector('.sum-dt');
+    if (sumDtEl) sumDtEl.textContent = `${formatDanishDate(dVal)} · ${tVal}`;
     const dtTxtEl = row.querySelector('.daycard-dt-txt');
     const tmTxtEl = row.querySelector('.daycard-time-txt');
     if (dtTxtEl) dtTxtEl.textContent = formatDanishDate(dVal);
@@ -476,5 +480,15 @@ export function bindCourseLessonsAutosaveAndInlineUi({
       }
       persistLessonsSilent();
     });
+  });
+
+  container.querySelectorAll('.lwm-desc-inp').forEach((ta) => {
+    const syncH = () => {
+      if (!(ta instanceof HTMLTextAreaElement)) return;
+      ta.style.height = 'auto';
+      ta.style.height = `${Math.max(52, ta.scrollHeight + 2)}px`;
+    };
+    syncH();
+    ta.addEventListener('input', syncH);
   });
 }

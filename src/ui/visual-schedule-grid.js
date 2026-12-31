@@ -162,6 +162,7 @@ export function renderVisualScheduleGridHtml({
                   const isAlt = dSt?.kind === 'alt_program';
                   const isHolClosed = dSt?.kind === 'holiday';
                   const isSpecDay = dSt?.kind === 'special_day';
+                  const isCrossTravel = dSt?.kind === 'cross_week_travel';
 
                   const isStartCol =
                     travelMeta?.startTime &&
@@ -176,7 +177,12 @@ export function renderVisualScheduleGridHtml({
                   const isOptionalWeekend =
                     (mode === 'week_override' || mode === 'base') && (d.key === 'lor' || d.key === 'son');
                   const showMealWarn =
-                    !isStaffOnlyTrack && !isOptionalWeekend && !dc.fullDay && !isHolClosed && !isOff;
+                    !isStaffOnlyTrack &&
+                    !isOptionalWeekend &&
+                    !dc.fullDay &&
+                    !isHolClosed &&
+                    !isOff &&
+                    !isCrossTravel;
                   const warnTitle = `Advarsel: Kun ${dc.count}/2 krævede måltidssider (før/efter måltid) har skemabrikker på ${d.label} — klik for forklaring`;
 
                   const showCog = mode === 'week_override' && onToggleOffDay && !isSpecDay;
@@ -184,7 +190,7 @@ export function renderVisualScheduleGridHtml({
                   const vInfo = viggoByDay[d.key];
                   const showViggo = Boolean(vInfo && vInfo.showDot);
 
-                  return `<div class="vsched-col-head ${isHolClosed || isOff ? 'is-holiday-col' : ''} ${isSpecDay || isAlt ? 'is-specday-col' : ''}">
+                  return `<div class="vsched-col-head ${isHolClosed || isOff ? 'is-holiday-col' : ''} ${isSpecDay || isAlt || isCrossTravel ? 'is-specday-col' : ''}">
                   <div class="vcol-clean-header ${showCog ? 'has-cog' : ''}">
                     ${
                       showMealWarn || showViggo
@@ -249,6 +255,7 @@ export function renderVisualScheduleGridHtml({
                   ${isAlt ? `<div class="vcol-altprog-tag" title="Normalfag udgår — eleverne har alternativt program">🔄 ${escapeHtml(dSt.label)}</div>` : ''}
                   ${isOff ? `<div class="vcol-offday-tag" title="Undervisningsfri / Restitutionsdag">🏖️ ${escapeHtml(dSt.label)}</div>` : ''}
                   ${isSpecDay ? `<button type="button" class="vcol-specday-tag btn-jump-specday" data-swid="${escapeHtml(dSt.specialWeekId)}" title="Klik for at redigere ${escapeHtml(dSt.label)}">${escapeHtml(dSt.icon)} ${escapeHtml(dSt.shortLabel)} ↗</button>` : ''}
+                  ${isCrossTravel ? `<button type="button" class="vcol-travel-tag is-start btn-jump-specday" style="width:100%;border:none;cursor:pointer;" data-swid="${escapeHtml(dSt.specialWeekId)}" title="${escapeHtml(dSt.label)} — klik for at åbne forløbet">${escapeHtml(dSt.icon)} ${escapeHtml(dSt.shortLabel)} ↗</button>` : ''}
                 </div>`;
                 })
                 .join('')}
@@ -279,6 +286,7 @@ export function renderVisualScheduleGridHtml({
                   const dSt = dayStatusMap[d.key];
                   const isClosedDay = dSt?.kind === 'holiday' || dSt?.kind === 'off_day';
                   const isAltDay = dSt?.kind === 'alt_program';
+                  const isCrossTravelDay = dSt?.kind === 'cross_week_travel';
                   return `
                   <div class="vsched-drop-col ${isClosedDay ? 'is-holiday-drop' : ''}" data-day="${d.key}" style="height:${totalHeight}px;">
                     ${hoursArr
@@ -293,6 +301,46 @@ export function renderVisualScheduleGridHtml({
                             <div class="vcdc-title">${escapeHtml(dSt.label)}</div>
                             <div class="vcdc-sub">Undervisningsfri</div>
                             ${dSt.kind === 'off_day' && onToggleOffDay ? `<button type="button" class="btn btn-sm btn-outline vcol-off-toggle" data-day="${d.key}" style="margin-top:.45rem;font-size:.71rem;pointer-events:auto;">↺ Genåbn normaldag</button>` : ''}
+                          </div>
+                        `;
+                      }
+                      if (isCrossTravelDay) {
+                        const gridStartMin = startH * 60;
+                        const gridEndMin = (startH + Math.max(1, hoursArr.length - 1)) * 60;
+                        const effStartM = Math.max(gridStartMin, Number(dSt.winStart || 0));
+                        const rawWinEnd = Number(dSt.winEnd || 24 * 60);
+                        const reachesEndOfDay = rawWinEnd >= gridEndMin - 15;
+                        const effEndM = Math.max(effStartM + 60, Math.min(gridEndMin, rawWinEnd));
+                        const cardTopPx = Math.max(
+                          8,
+                          Math.round(((effStartM - gridStartMin) / 60) * pxPerHour) + 6
+                        );
+                        const cardPosStyle = reachesEndOfDay
+                          ? `top:${cardTopPx}px;bottom:8px;`
+                          : `top:${cardTopPx}px;height:${Math.max(96, Math.round(((effEndM - effStartM) / 60) * pxPerHour) - 12)}px;`;
+                        const headingTxt =
+                          dSt.travelKind === 'return'
+                            ? `Afslutning · Uge ${dSt.targetWeekNum}`
+                            : dSt.travelKind === 'departure'
+                              ? `Opstart · Uge ${dSt.targetWeekNum}`
+                              : `Særprogram · Uge ${dSt.targetWeekNum}`;
+                        return `
+                          <div class="vsched-closed-day-card is-travel-day-card" style="${cardPosStyle}">
+                            <div class="vcdc-icon">${escapeHtml(dSt.icon || '✈️')}</div>
+                            <div class="vcdc-title">${escapeHtml(headingTxt)}</div>
+                            <div class="vcdc-sub" style="margin-bottom:.45rem;">Normalskema udgår</div>
+                            <div class="vcdc-travel-links">
+                              ${(dSt.items || [])
+                                .map(
+                                  (it) => `
+                                <button type="button" class="vcdc-travel-btn btn-jump-specday" data-swid="${escapeHtml(it.sw.id)}" title="Klik for at åbne ${escapeHtml(it.cleanTitle)}">
+                                  <span>${escapeHtml(it.sw.icon || '✈️')} <strong>${escapeHtml(it.cleanTitle)}</strong>${it.timeLabel ? ` · ${escapeHtml(it.timeLabel)}` : ''}</span>
+                                  <span aria-hidden="true">→</span>
+                                </button>
+                              `
+                                )
+                                .join('')}
+                            </div>
                           </div>
                         `;
                       }

@@ -462,17 +462,50 @@ export const weeksAndTemplatesStoreSlice = {
     return trash;
   },
 
-  async addFlyttedag(fromWeek, toWeek, note) {
+  async addFlyttedag(fromWeek, toWeek, note, extra = {}) {
     const sem = this.getSemester();
     if (!sem.flyttedage) sem.flyttedage = [];
+    const fw = Number(fromWeek);
+    const tw = Number(toWeek);
+    const fdId = `fd-${Date.now()}`;
+    const fromDayKey = String(extra?.fromDayKey || '').trim();
+    const fromDate = String(extra?.fromDate || '').trim();
+    const toDayKey = String(extra?.toDayKey || '').trim();
+    const toDate = String(extra?.toDate || '').trim();
+
     sem.flyttedage.push({
-      id: `fd-${Date.now()}`,
-      fromWeek: Number(fromWeek),
-      toWeek: Number(toWeek),
+      id: fdId,
+      fromWeek: fw,
+      toWeek: tw,
+      ...(fromDayKey ? { fromDayKey } : {}),
+      ...(fromDate ? { fromDate } : {}),
+      ...(toDayKey ? { toDayKey } : {}),
+      ...(toDate ? { toDate } : {}),
       note: (note || '').trim()
     });
-    const wFrom = (sem.weeks || []).find((w) => w.week === Number(fromWeek));
-    if (wFrom) wFrom.flyttedag = true;
+
+    const wFrom = (sem.weeks || []).find((w) => w.week === fw);
+    if (wFrom) {
+      wFrom.flyttedag = true;
+      if (fromDayKey) {
+        if (!wFrom.offDays || typeof wFrom.offDays !== 'object') wFrom.offDays = {};
+        wFrom.offDays[fromDayKey] = {
+          mode: 'off_day',
+          label: `Flyttedag → Uge ${tw}`,
+          flyttedagId: fdId
+        };
+        const tpl = this.getTemplateForWeek(sem, wFrom);
+        const stats = calcScheduleStats(
+          wFrom.overrideSchedule || tpl.schedule || sem.baseSchedule || [],
+          tpl.schedule || sem.baseSchedule || [],
+          sem,
+          wFrom
+        );
+        wFrom.teachingHours = stats.hours;
+        wFrom.ubakHours = stats.ubakHours;
+        wFrom.teachingDays = Math.max(1, stats.daysCount);
+      }
+    }
     this._persistLocal();
     this._markSaved();
     this._notify();
@@ -495,7 +528,27 @@ export const weeksAndTemplatesStoreSlice = {
     if (removed) {
       const stillUsed = sem.flyttedage.some((f) => f.fromWeek === removed.fromWeek);
       const wFrom = (sem.weeks || []).find((w) => w.week === removed.fromWeek);
-      if (wFrom && !stillUsed) wFrom.flyttedag = false;
+      if (wFrom) {
+        if (!stillUsed) wFrom.flyttedag = false;
+        if (
+          removed.fromDayKey &&
+          wFrom.offDays?.[removed.fromDayKey] &&
+          (wFrom.offDays[removed.fromDayKey].flyttedagId === id ||
+            String(wFrom.offDays[removed.fromDayKey].label || '').startsWith('Flyttedag'))
+        ) {
+          delete wFrom.offDays[removed.fromDayKey];
+          const tpl = this.getTemplateForWeek(sem, wFrom);
+          const stats = calcScheduleStats(
+            wFrom.overrideSchedule || tpl.schedule || sem.baseSchedule || [],
+            tpl.schedule || sem.baseSchedule || [],
+            sem,
+            wFrom
+          );
+          wFrom.teachingHours = stats.hours;
+          wFrom.ubakHours = stats.ubakHours;
+          wFrom.teachingDays = Math.max(1, stats.daysCount);
+        }
+      }
     }
     this._persistLocal();
     this._markSaved();

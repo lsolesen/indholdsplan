@@ -182,12 +182,10 @@ export function renderVisualScheduleTopHeaderHtml({
   const ownEditableBlocks = stripInheritedBlocksForTrackSave(items);
   const canClearNow = Boolean(!readOnly && allowClearSchedule && ownEditableBlocks.length > 0);
   const effContextBadge =
-    contextBadge ||
-    (mode === 'base'
-      ? '🗓️ Grundskema'
-      : mode === 'week_override'
-        ? '✓ Gældende ugeskema'
-        : '✓ Gældende skema');
+    contextBadge === '__none__'
+      ? ''
+      : contextBadge ||
+        (mode === 'base' ? '🗓️ Grundskema' : mode === 'week_override' ? '✓ Gældende ugeskema' : '');
 
   const customMoreItems = Array.isArray(moreMenuItems) ? moreMenuItems.filter(Boolean) : [];
   const activeMenuItems = [
@@ -375,7 +373,7 @@ export function renderVisualScheduleTopHeaderHtml({
             : `
           <div class="vsched-header-top">
             <div class="vsched-context-id">
-              <span class="vsched-ctx-badge is-${escapeHtml(contextTone)}">${escapeHtml(effContextBadge)}</span>
+              ${effContextBadge ? `<span class="vsched-ctx-badge is-${escapeHtml(contextTone)}">${escapeHtml(effContextBadge)}</span>` : ''}
               <strong class="vsched-ctx-title">${escapeHtml(title)}</strong>
             </div>
             ${utilityCornerHtml}

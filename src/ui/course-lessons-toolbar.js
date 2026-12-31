@@ -46,6 +46,7 @@ export function isLessonSlotEmpty(les) {
  *   refLessons: any,
  *   openTargetChk: any,
  *   filterState: any,
+ *   lessonLayout?: 'list' | 'week_matrix',
  *   weightedUbak: any,
  *   grp: any
  * }} ctx
@@ -67,6 +68,7 @@ export function renderCourseLessonsToolbarAndUbakHtml({
   refLessons,
   openTargetChk,
   filterState,
+  lessonLayout = 'list',
   weightedUbak,
   grp
 }) {
@@ -109,6 +111,10 @@ export function renderCourseLessonsToolbarAndUbakHtml({
                 `
                     : ''
                 }
+                <div class="seg-group les-layout-seg" role="group" aria-label="Vælg liste eller ugerækker">
+                  <button type="button" class="seg-btn ${lessonLayout !== 'week_matrix' ? 'active' : ''}" data-les-layout="list" title="Standard tidslinje-liste med én række pr. undervisningsgang">☰ Liste</button>
+                  <button type="button" class="seg-btn ${lessonLayout === 'week_matrix' ? 'active' : ''}" data-les-layout="week_matrix" title="Tabel med én række pr. uge og kolonner for fagets ugedage (som klassisk ugeskema-tabel)">▦ Ugerækker</button>
+                </div>
                 <div class="seg-group les-mode-seg" role="group" aria-label="Visningstilstand for lektionsplanen">
                   <button type="button" class="seg-btn ${isReadMode ? 'active' : ''}" data-les-mode="read" title="Rolig læsevisning uden tastatur og planlægningsstøj">📖 Læs</button>
                   <button type="button" class="seg-btn ${!isReadMode ? 'active' : ''}" data-les-mode="edit" title="Fuld redigeringstilstand med alle værktøjer">✏️ Redigér</button>
@@ -168,7 +174,7 @@ export function renderCourseLessonsToolbarAndUbakHtml({
 
               <div class="lmt-right">
                 ${
-                  activeLessons.length > 0
+                  activeLessons.length > 0 && lessonLayout !== 'week_matrix'
                     ? `
                   <button type="button" class="btn btn-outline btn-sm" id="btn-toggle-fold-all" title="Skift mellem kompakt 1-linjes overblik og åbne kort">
                     ${filterState.allCollapsed ? '▦ Åbn alle' : '▤ Fold alle'}

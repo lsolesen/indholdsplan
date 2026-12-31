@@ -611,4 +611,113 @@ describe('Rejse-/temabrikker, UBAK-nulstilling på ikke-UV & Elev-/Lærer-QR ads
     expect(studDoc.data.subTracks.map((t) => t.id)).toEqual(['trk-bold']);
     expect(staffDoc.data.subTracks.map((t) => t.id)).toEqual(['trk-bold', 'trk-book']);
   });
+
+  it('rydder automatisk fredagens normalskema i uge 8 ved afrejse til uge 9-rejser og fjerner også flyttede grundskema-brikker på alt_program/off_day', async () => {
+    const { buildEffectiveNormalWeekSchedule } = await import('../src/domain/calendar-engine.js');
+
+    const baseSched = [
+      {
+        id: 'f-meal1',
+        day: 'fre',
+        start: '07:30',
+        end: '08:00',
+        title: 'Morgenmad',
+        type: 'pause',
+        ubakPct: 0
+      },
+      {
+        id: 'f-idr1',
+        day: 'fre',
+        start: '08:00',
+        end: '09:30',
+        title: 'Idræt 1',
+        type: 'undervisning',
+        ubakPct: 20
+      },
+      {
+        id: 'f-komp',
+        day: 'fre',
+        start: '10:00',
+        end: '11:50',
+        title: 'Kompetencefag',
+        type: 'undervisning',
+        ubakPct: 40
+      },
+      {
+        id: 'f-rytme',
+        day: 'fre',
+        start: '13:30',
+        end: '14:15',
+        title: 'Fælles Rytme',
+        type: 'undervisning',
+        ubakPct: 60
+      }
+    ];
+    // Simulér at Kompetencefag og Fælles Rytme tidligere har fået keepOnOffDay: true ved en flytning i overrideSchedule
+    const overrideWithStaleFlag = baseSched.map((b) =>
+      b.id === 'f-komp' || b.id === 'f-rytme' ? { ...b, keepOnOffDay: true } : { ...b }
+    );
+
+    // 1) Manuel Afrejsedag (alt_program) fjerner ALLE normale fagbrikker (også de tidligere flyttede), og beholder kun måltider
+    const semManualAlt = {
+      startDate: '2027-01-04',
+      endDate: '2027-06-27',
+      holidays: [],
+      specialWeeks: [],
+      weeks: [{ week: 8, kind: 'normal', offDays: { fre: { mode: 'alt_program', label: 'Afrejsedag' } } }]
+    };
+    const resAlt = buildEffectiveNormalWeekSchedule(
+      semManualAlt,
+      semManualAlt.weeks[0],
+      overrideWithStaleFlag,
+      baseSched
+    );
+    expect(resAlt.blocks.filter((b) => b.day === 'fre').map((b) => b.title)).toEqual(['Morgenmad']);
+
+    // 2) Uge 9-rejse med startdato fredag 26/02 kl. 04:00 i Uge 8 rydder hele fredagens normalskema automatisk og sætter cross_week_travel
+    const semCrossTravel = {
+      startDate: '2027-01-04',
+      endDate: '2027-06-27',
+      holidays: [],
+      weeks: [{ week: 8, kind: 'normal', offDays: {} }],
+      specialWeeks: [
+        {
+          id: 'sw-playitas',
+          week: 9,
+          category: 'rejseuge',
+          icon: '😎',
+          title: 'Uge 9 — Playitas (Rejseuge)',
+          startDate: '2027-02-26',
+          endDate: '2027-03-05',
+          startTime: '04:00',
+          endTime: '22:30'
+        }
+      ]
+    };
+    const resTravel = buildEffectiveNormalWeekSchedule(
+      semCrossTravel,
+      semCrossTravel.weeks[0],
+      overrideWithStaleFlag,
+      baseSched
+    );
+    expect(resTravel.dayStatusMap.fre?.kind).toBe('cross_week_travel');
+    expect(resTravel.blocks.filter((b) => b.day === 'fre')).toHaveLength(0);
+
+    // 3) Sen afrejse kl. 13:00 bevarer formiddagens undervisning (08:00–11:50), men rydder eftermiddagen fra kl. 13:00
+    const semLateDep = {
+      ...semCrossTravel,
+      specialWeeks: [{ ...semCrossTravel.specialWeeks[0], startTime: '13:00' }]
+    };
+    const resLate = buildEffectiveNormalWeekSchedule(
+      semLateDep,
+      semLateDep.weeks[0],
+      overrideWithStaleFlag,
+      baseSched
+    );
+    expect(resLate.blocks.filter((b) => b.day === 'fre').map((b) => b.title)).toEqual([
+      'Morgenmad',
+      'Idræt 1',
+      'Kompetencefag'
+    ]);
+  });
 });

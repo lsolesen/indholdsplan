@@ -191,6 +191,7 @@ function renderPresentationColHeadHtml(
   const iso = datesMap ? datesMap[d.key] : '';
   const dSt = dStatusMap?.[d.key];
   const isClosed = dSt?.kind === 'holiday' || dSt?.kind === 'off_day';
+  const isCrossTravel = dSt?.kind === 'cross_week_travel';
   const isSpec = dSt?.kind === 'special_day';
   const isAlt = dSt?.kind === 'alt_program';
   const isStartCol =
@@ -202,7 +203,7 @@ function renderPresentationColHeadHtml(
   const viggoHtml = renderViggoDotHtml(viggoByDay[d.key]);
   const isOptionalWeekend =
     (mode === 'week_override' || mode === 'base') && (d.key === 'lor' || d.key === 'son');
-  const showWarn = !isOptionalWeekend && !dc.fullDay && !isClosed;
+  const showWarn = !isOptionalWeekend && !dc.fullDay && !isClosed && !isCrossTravel;
 
   return `
     <div class="vpresent-col-head ${isClosed ? 'is-holiday-col' : ''} ${isSpec || isAlt ? 'is-specday-col' : ''}">
@@ -224,6 +225,7 @@ function renderPresentationColHeadHtml(
       ${isOffTag(dSt)}
       ${isAlt ? `<div class="vcol-alt-tag">🔄 ${escapeHtml(dSt.label)}</div>` : ''}
       ${isSpec ? `<div class="vcol-specday-tag">${escapeHtml(dSt.icon)} ${escapeHtml(dSt.shortLabel)}</div>` : ''}
+      ${isCrossTravel ? `<div class="vcol-travel-tag is-dep">${escapeHtml(dSt.icon)} ${escapeHtml(dSt.shortLabel)}</div>` : ''}
       ${isStartCol ? `<div class="vcol-travel-tag is-dep">🛫 Afrejse ${escapeHtml(travelMeta.startTime)}</div>` : ''}
       ${isEndCol ? `<div class="vcol-travel-tag is-arr">🛬 Hjemkomst ${escapeHtml(travelMeta.endTime)}</div>` : ''}
     </div>

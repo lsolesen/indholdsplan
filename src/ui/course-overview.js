@@ -8,8 +8,10 @@
 
 import { analyzeOfferingSchedule, isLessonEffectivelyCancelled } from '../domain/calendar-engine.js';
 import { FAGGRUPPER } from '../domain/faggrupper.js';
+import { getNormalizedSchoolDocs, hasMeaningfulDocHtml } from '../domain/school-docs-helpers.js';
 import { buildTeacherLookup, getEffectiveUbakPct, teacherTokensMatchUser } from '../domain/ubak-engine.js';
-import { bindRichEditors, createRichEditorHtml } from './rich-editor.js';
+import { bindRememberedDetails, getLawOrDocOpenPref } from './doc-focus-bridge.js';
+import { bindRichEditors, createRichEditorHtml, sanitizeHtmlBasic } from './rich-editor.js';
 import { escapeHtml, showToast } from './utils.js';
 
 const FAGGRUPPE_TABS = [
@@ -72,6 +74,9 @@ let searchDebounceTimer = null;
 
 const STAR_ICON_SVG =
   '<svg class="mine-star-ico" viewBox="0 0 24 24" width="15" height="15" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>';
+
+const CHEVRON_SVG =
+  '<span class="summary-chevron" aria-hidden="true"><svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="5 7.5 10 12.5 15 7.5"></polyline></svg></span>';
 
 function renderCompactTeacherInitials(emails, teacherLookup) {
   if (!Array.isArray(emails) || emails.length === 0) {
@@ -147,7 +152,7 @@ export function renderCourseOverviewList({
   isLessonSlotEmpty,
   onRerenderList
 }) {
-  const userEmail = store.currentUser?.id;
+  const userEmail = store.currentUser?.id || '';
   const isAdmin = store.isAdmin();
 
   // Hvis indgangen kommer fra en legacy faggruppe-rute (fx #/kompetence), synkronisér aktiv faggruppe-fane
@@ -177,6 +182,11 @@ export function renderCourseOverviewList({
     minUbakPct: FAGGRUPPER[meta.defaultGroup]?.minUbak || 20,
     description: ''
   };
+  const normDocs = getNormalizedSchoolDocs(sem.schoolDocs, sem.valuesSummary || '');
+  const allGroupsPrefKey = `course_overview::${sem.id}::all_groups`;
+  const allGroupsOpen = getLawOrDocOpenPref(userEmail, allGroupsPrefKey, false);
+  const grpDescPrefKey = `course_overview::${sem.id}::grp::${activeTabKey}`;
+  const grpDescOpen = getLawOrDocOpenPref(userEmail, grpDescPrefKey, false);
 
   // Tæl fag pr. faggruppe-fane (respekterer "Kun mine fag" & arkiv-flag så tallene på fanerne passer!)
   const teacherLookup = buildTeacherLookup(store.state.teachers);
@@ -220,6 +230,7 @@ export function renderCourseOverviewList({
         sections.push({
           key: `${p.id}-${bKey}`,
           title: `${p.name} (Uge ${p.startWeek}–${p.endWeek}) · ${FAGGRUPPER[bKey]?.label || bKey}`,
+          periodLabel: `${p.name} (Uge ${p.startWeek}–${p.endWeek})`,
           badgeColor: FAGGRUPPER[bKey]?.color || '#2563eb',
           periodId: p.id,
           group: bKey,
@@ -232,6 +243,7 @@ export function renderCourseOverviewList({
       sections.push({
         key: p.id,
         title: `${p.name} (Uge ${p.startWeek}–${p.endWeek})`,
+        periodLabel: `${p.name} (Uge ${p.startWeek}–${p.endWeek})`,
         badgeColor: FAGGRUPPER[meta.defaultGroup]?.color || '#2563eb',
         periodId: p.id,
         group: meta.defaultGroup,
@@ -242,11 +254,25 @@ export function renderCourseOverviewList({
     sections.push({
       key: 'default',
       title: null,
+      periodLabel: null,
+      badgeColor: null,
       periodId: meta.defaultPeriod,
       group: meta.defaultGroup,
       items: filtered
     });
   }
+
+  // Distinct perioder i de viste sektioner (til hop-bjælke + markante periode-skillelinjer)
+  const distinctRenderedPeriods = [];
+  const seenRenderedPeriodIds = new Set();
+  for (const sec of sections) {
+    if (sec.periodLabel && !seenRenderedPeriodIds.has(sec.periodId)) {
+      seenRenderedPeriodIds.add(sec.periodId);
+      distinctRenderedPeriods.push({ id: sec.periodId, label: sec.periodLabel });
+    }
+  }
+  const hasMultipleRenderedPeriods = distinctRenderedPeriods.length > 1;
+  let lastRenderedPeriodId = '';
 
   container.innerHTML = `
     <div class="page-head">
@@ -286,16 +312,45 @@ export function renderCourseOverviewList({
     }
 
     ${
-      activeTabKey !== 'all'
+      activeTabKey === 'all'
         ? `
-      <details class="card collapsible-card" style="margin-bottom:1rem;">
+      <details class="card collapsible-card about-doc-card" id="co-all-groups-desc" data-doc-pref="${escapeHtml(allGroupsPrefKey)}" style="margin-bottom:1rem;" ${allGroupsOpen ? 'open' : ''}>
+        <summary class="collapsible-summary">
+          <div class="summary-left">
+            <span class="summary-title">📚 Fag &amp; faggrupper — overordnet beskrivelse</span>
+            <span class="badge ${hasMeaningfulDocHtml(normDocs.subjectGroupsOverview, 15) ? 'badge-ok' : 'badge-neutral'}">${hasMeaningfulDocHtml(normDocs.subjectGroupsOverview, 15) ? '✓ Udfyldt' : 'Valgfri indledning til fagene'}</span>
+            <span class="small muted">Indgår som indledning til Sektion 7 (Fag &amp; lektionsplaner) i Samlet PDF</span>
+          </div>
+          <div class="summary-right-tools">${CHEVRON_SVG}</div>
+        </summary>
+        <div class="collapsible-body">
+          ${
+            isAdmin
+              ? createRichEditorHtml(
+                  'rte-doc-subject-groups',
+                  '',
+                  '',
+                  normDocs.subjectGroupsOverview,
+                  'Beskriv hvordan undervisningen er struktureret i faggrupper, perioder og UBAK-niveauer...'
+                )
+              : `<div class="print-rich small" style="line-height:1.55;">${
+                  hasMeaningfulDocHtml(normDocs.subjectGroupsOverview, 1)
+                    ? sanitizeHtmlBasic(normDocs.subjectGroupsOverview)
+                    : '<em class="muted">Ingen overordnet faggruppe-beskrivelse angivet endnu.</em>'
+                }</div>`
+          }
+        </div>
+      </details>
+    `
+        : `
+      <details class="card collapsible-card about-doc-card" id="co-group-desc-${escapeHtml(activeTabKey)}" data-doc-pref="${escapeHtml(grpDescPrefKey)}" style="margin-bottom:1rem;" ${grpDescOpen ? 'open' : ''}>
         <summary class="collapsible-summary">
           <div class="summary-left">
             <span class="summary-title">📄 Fagblokkens overordnede formål &amp; ramme (${escapeHtml(meta.title.replace(/^[^\wÆØÅæøå]+/, ''))})</span>
             <span class="badge badge-info">Overordnet UBAK: ${gMeta.minUbakPct}%</span>
             <span class="small muted">${(gMeta.description || '').replace(/<[^>]*>/g, '').trim() ? '✓ Udfyldt' : 'Klik for at skrive indledning til faggruppen'}</span>
           </div>
-          <span class="summary-chevron" aria-hidden="true"><svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="5 7.5 10 12.5 15 7.5"></polyline></svg></span>
+          <div class="summary-right-tools">${CHEVRON_SVG}</div>
         </summary>
         <div class="collapsible-body">
           ${
@@ -303,7 +358,7 @@ export function renderCourseOverviewList({
               ? `
             <div style="display:grid;grid-template-columns:1fr 170px;gap:1rem;align-items:start;">
               <div>
-                ${createRichEditorHtml('rte-group-desc', 'Fælles beskrivelse for hele fagblokken', 'Vises som indledning til faggruppen i Samlet PDF (auto-gemmes)', gMeta.description || '')}
+                ${createRichEditorHtml('rte-group-desc', '', '', gMeta.description || '', 'Skriv faggruppens overordnede formål, hovedsigte og UBAK-ramme (vises i Samlet PDF)...')}
               </div>
               <label>Overordnet UBAK-%
                 <input type="number" id="inp-group-min-ubak" min="0" max="100" value="${gMeta.minUbakPct}" />
@@ -312,13 +367,12 @@ export function renderCourseOverviewList({
             </div>
           `
               : `
-            <div class="small" style="line-height:1.55;">${gMeta.description || '<em class="muted">Ingen fælles beskrivelse angivet endnu.</em>'}</div>
+            <div class="print-rich small" style="line-height:1.55;">${gMeta.description ? sanitizeHtmlBasic(gMeta.description) : '<em class="muted">Ingen fælles beskrivelse angivet endnu.</em>'}</div>
           `
           }
         </div>
       </details>
     `
-        : ''
     }
 
     <div class="card filter-bar">
@@ -354,10 +408,36 @@ export function renderCourseOverviewList({
       </div>
     </div>
 
+    ${
+      hasMultipleRenderedPeriods
+        ? `
+      <div class="co-period-jump-bar" role="navigation" aria-label="Hop til periode">
+        <span class="small muted" style="font-weight:700;">Hop til periode:</span>
+        ${distinctRenderedPeriods
+          .map(
+            (dp) =>
+              `<button type="button" class="co-period-jump-btn" data-jump-period="${escapeHtml(dp.id)}">${escapeHtml(dp.label)}</button>`
+          )
+          .join('')}
+      </div>
+    `
+        : ''
+    }
+
     ${sections
-      .map(
-        (sec) => `
-      <div class="card table-wrap" style="margin-bottom:1.1rem;">
+      .map((sec) => {
+        const isNewPeriod = Boolean(hasMultipleRenderedPeriods && sec.periodId !== lastRenderedPeriodId);
+        if (isNewPeriod) lastRenderedPeriodId = sec.periodId;
+        const periodDividerHtml = isNewPeriod
+          ? `
+            <div class="co-period-divider" id="co-period-${escapeHtml(sec.periodId)}">
+              <span class="co-period-divider-badge">📅 ${escapeHtml(sec.periodLabel)}</span>
+            </div>
+          `
+          : '';
+        return `
+      ${periodDividerHtml}
+      <div class="card table-wrap" style="margin-bottom:1.15rem;${sec.badgeColor ? `border-left:4px solid ${sec.badgeColor};` : ''}">
         ${
           sec.title
             ? `
@@ -423,17 +503,22 @@ export function renderCourseOverviewList({
           </tbody>
         </table>
       </div>
-    `
-      )
+    `;
+      })
       .join('')}
   `;
 
+  bindRememberedDetails(container, userEmail);
+
+  bindRichEditors(container, (rteId, htmlVal) => {
+    if (rteId === 'rte-doc-subject-groups') {
+      store.saveSchoolDocs({ subjectGroupsOverview: htmlVal });
+    } else if (rteId === 'rte-group-desc' && activeTabKey !== 'all') {
+      store.saveGroupMeta(activeTabKey, { description: htmlVal }, true);
+    }
+  });
+
   if (activeTabKey !== 'all') {
-    bindRichEditors(container, (rteId, htmlVal) => {
-      if (rteId === 'rte-group-desc') {
-        store.saveGroupMeta(activeTabKey, { description: htmlVal }, true);
-      }
-    });
     container.querySelector('#inp-group-min-ubak')?.addEventListener('change', (e) => {
       store.saveGroupMeta(
         activeTabKey,
@@ -443,6 +528,15 @@ export function renderCourseOverviewList({
       showToast('Fagblokkens overordnede UBAK-% opdateret');
     });
   }
+
+  container.querySelectorAll('.co-period-jump-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const pid = /** @type {HTMLElement} */ (btn).dataset.jumpPeriod || '';
+      if (!pid) return;
+      const target = container.querySelector(`#co-period-${CSS.escape(pid)}`);
+      target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  });
 
   container.querySelectorAll('.faggruppe-filter-tab').forEach((btn) => {
     btn.addEventListener('click', () => {

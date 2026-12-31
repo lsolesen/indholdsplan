@@ -1068,16 +1068,7 @@ function mountShortCourseInteractiveZone({ zoneEl, store, courseId, onOpenShared
     showToast('⚡ Indsatte kursusskabelon på dagene!');
   };
 
-  const contextBadge =
-    trackCtx.mode === 'track' && trackCtx.activeSubTrack
-      ? `${trackCtx.activeSubTrack.icon} Spor: ${trackCtx.activeSubTrack.name}`
-      : trackCtx.mode === 'all'
-        ? '👁️ Alle spor samlet'
-        : activeProp
-          ? `💡 Forslag: ${activeProp.name}`
-          : trackCtx.hasTracks
-            ? '🌐 Fællesskema'
-            : '✓ Gældende kursusskema';
+  const contextBadge = activeProp && trackCtx.mode === 'common' ? '💡 Forslag' : '__none__';
 
   mountVisualScheduleEditor(zoneEl.querySelector('#sc-vsched-host'), {
     schedule: shownSchedule,
@@ -1093,9 +1084,13 @@ function mountShortCourseInteractiveZone({ zoneEl, store, courseId, onOpenShared
     title:
       trackCtx.mode === 'track' && trackCtx.activeSubTrack
         ? `${course.title} — ${trackCtx.activeSubTrack.name}`
-        : activeProp && trackCtx.mode === 'common'
-          ? `${course.title} — ${activeProp.name}`
-          : course.title,
+        : trackCtx.mode === 'all'
+          ? `${course.title} — Alle samlet`
+          : activeProp && trackCtx.mode === 'common'
+            ? `${course.title} — ${activeProp.name}${trackCtx.hasTracks ? ' (Fællesskema)' : ''}`
+            : trackCtx.hasTracks
+              ? `${course.title} — Fællesskema`
+              : course.title,
     subtitle: formatSpecialDateTimeSpan(course),
     semesterTitle: yrDoc.label,
     teachersList: combinedTeachers,

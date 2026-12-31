@@ -33,6 +33,8 @@ let tpEditingId = null;
 let tpPlacingId = null;
 let tpPlacingOfferingId = '';
 let tpPlacingRole = 'topic'; // 'topic' | 'orientation'
+/** @type {Set<string>} */
+const tpAddOpenSourceKeys = new Set();
 
 const RELATIVE_PRESETS = [
   { key: 'exact', label: '📅 Præcise ugenumre' },
@@ -89,6 +91,8 @@ export function renderTouchpointsCardHtml(
   const tmId = findFaellesId('teammøde');
 
   const openCount = items.filter((c) => !c.done).length;
+  const sourceKey = `${sourceType}::${sourceId}`;
+  const isAddOpen = tpAddOpenSourceKeys.has(sourceKey);
 
   return `
     <details class="card collapsible-card tp-widget" data-tp-stype="${escapeHtml(sourceType)}" data-tp-sid="${escapeHtml(sourceId)}" data-tp-anchor="${effAnchor}" ${items.length > 0 ? 'open' : ''}>
@@ -107,10 +111,15 @@ export function renderTouchpointsCardHtml(
       </summary>
 
       <div class="collapsible-body">
-        <div class="tp-top-hint">
-          <span class="muted small">
-            Klik direkte på et <strong>uge-badge</strong> for at ændre uger (præcise uger eller fx <em>2–3 uger før Uge ${effAnchor}</em>), eller klik <strong>📌 Sæt på dato</strong> for at knytte punktet til fx Morgensamling, Højskoleaften, Fællesmøde eller et modul.
+        <div class="tp-top-bar-compact">
+          <span class="muted small tp-one-line-hint">
+            Klik på et <strong>uge-badge</strong> for at rette uger, eller <strong>📌 Sæt på dato</strong> for at koble til et fællesfag/modul.
           </span>
+          ${
+            !isAddOpen
+              ? `<button type="button" class="btn btn-sm btn-outline tp-toggle-add-btn">+ Tilføj touchpoint</button>`
+              : ''
+          }
         </div>
 
         ${
@@ -217,50 +226,52 @@ export function renderTouchpointsCardHtml(
             : ''
         }
 
-        <!-- Hurtigknapper til Optakt-forløb (fx Folkemødet, Udfordringsdøgn, 5. klasses-dag) -->
-        <div class="tp-quick-presets">
-          <span class="small muted" style="font-weight:600;">Hurtig optakt:</span>
-          <button type="button" class="chip chip-btn tp-preset-chip" data-tpl-title="${escapeHtml(sourceLabel)}: Morgensamling-optakt" data-tpl-target="${escapeHtml(msId)}" data-tpl-rel="-2:-2">
-            + 🌅 Morgensamling
-          </button>
-          <button type="button" class="chip chip-btn tp-preset-chip" data-tpl-title="${escapeHtml(sourceLabel)}: Højskoleaften / Oplæg" data-tpl-target="${escapeHtml(haId)}" data-tpl-rel="-3:-2">
-            + 🌙 Højskoleaften
-          </button>
-          <button type="button" class="chip chip-btn tp-preset-chip" data-tpl-title="${escapeHtml(sourceLabel)}: Orientering på Fællesmøde" data-tpl-target="${escapeHtml(fmId)}" data-tpl-rel="-2:-1">
-            + 📢 Orientering (Fællesmøde)
-          </button>
-          <button type="button" class="chip chip-btn tp-preset-chip" data-tpl-title="${escapeHtml(sourceLabel)}: Forberedelse i teams" data-tpl-target="${escapeHtml(tmId)}" data-tpl-rel="-2:-1">
-            + 👥 Teammøde
-          </button>
-        </div>
-
-        <form class="tp-add-form tp-add-flex">
-          <select name="timingPreset" class="tp-add-preset-sel" title="Vælg 'X uger før' eller præcise ugenumre">
-            <option value="exact">📅 Præcis uge</option>
-            <option value="-4:-4">⏪ 4 uger før (U${computeRelativeTouchpointWeeks(effAnchor, -4, -4, 1, totalWeeks).week})</option>
-            <option value="-3:-2" selected>⏪ 2–3 uger før (U${computeRelativeTouchpointWeeks(effAnchor, -3, -2, 1, totalWeeks).week}–${computeRelativeTouchpointWeeks(effAnchor, -3, -2, 1, totalWeeks).weekEnd})</option>
-            <option value="-2:-2">⏪ 2 uger før (U${computeRelativeTouchpointWeeks(effAnchor, -2, -2, 1, totalWeeks).week})</option>
-            <option value="-2:-1">⏪ 1–2 uger før (U${computeRelativeTouchpointWeeks(effAnchor, -2, -1, 1, totalWeeks).week}–${computeRelativeTouchpointWeeks(effAnchor, -2, -1, 1, totalWeeks).weekEnd})</option>
-            <option value="-1:-1">⏪ 1 uge før (U${computeRelativeTouchpointWeeks(effAnchor, -1, -1, 1, totalWeeks).week})</option>
-            <option value="0:0">📍 Selve ugen (U${effAnchor})</option>
-            <option value="1:1">⏩ 1 uge efter (U${computeRelativeTouchpointWeeks(effAnchor, 1, 1, 1, totalWeeks).week})</option>
-          </select>
-
-          <div class="tp-add-exact-inputs hidden">
-            <input type="number" name="week" min="1" max="53" value="${defaultWeek}" placeholder="Fra" style="width:62px;" title="Fra uge" />
-            <span>–</span>
-            <input type="number" name="weekEnd" min="1" max="53" placeholder="Til" style="width:62px;" title="Valgfri slut-uge" />
+        <div class="tp-add-drawer ${isAddOpen ? '' : 'hidden'}">
+          <div class="tp-quick-presets">
+            <span class="small muted" style="font-weight:600;">Hurtig optakt:</span>
+            <button type="button" class="chip chip-btn tp-preset-chip" data-tpl-title="${escapeHtml(sourceLabel)}: Morgensamling-optakt" data-tpl-target="${escapeHtml(msId)}" data-tpl-rel="-2:-2">
+              + 🌅 Morgensamling
+            </button>
+            <button type="button" class="chip chip-btn tp-preset-chip" data-tpl-title="${escapeHtml(sourceLabel)}: Højskoleaften / Oplæg" data-tpl-target="${escapeHtml(haId)}" data-tpl-rel="-3:-2">
+              + 🌙 Højskoleaften
+            </button>
+            <button type="button" class="chip chip-btn tp-preset-chip" data-tpl-title="${escapeHtml(sourceLabel)}: Orientering på Fællesmøde" data-tpl-target="${escapeHtml(fmId)}" data-tpl-rel="-2:-1">
+              + 📢 Orientering (Fællesmøde)
+            </button>
+            <button type="button" class="chip chip-btn tp-preset-chip" data-tpl-title="${escapeHtml(sourceLabel)}: Forberedelse i teams" data-tpl-target="${escapeHtml(tmId)}" data-tpl-rel="-2:-1">
+              + 👥 Teammøde
+            </button>
           </div>
 
-          <input type="text" name="title" class="tp-add-title-inp" placeholder="Nyt touchpoint / optakt (fx Morgensamling om emnet, Foredrag, Orientering på Fællesmøde)..." required />
+          <form class="tp-add-form tp-add-flex">
+            <select name="timingPreset" class="tp-add-preset-sel" title="Vælg 'X uger før' eller præcise ugenumre">
+              <option value="exact">📅 Præcis uge</option>
+              <option value="-4:-4">⏪ 4 uger før (U${computeRelativeTouchpointWeeks(effAnchor, -4, -4, 1, totalWeeks).week})</option>
+              <option value="-3:-2" selected>⏪ 2–3 uger før (U${computeRelativeTouchpointWeeks(effAnchor, -3, -2, 1, totalWeeks).week}–${computeRelativeTouchpointWeeks(effAnchor, -3, -2, 1, totalWeeks).weekEnd})</option>
+              <option value="-2:-2">⏪ 2 uger før (U${computeRelativeTouchpointWeeks(effAnchor, -2, -2, 1, totalWeeks).week})</option>
+              <option value="-2:-1">⏪ 1–2 uger før (U${computeRelativeTouchpointWeeks(effAnchor, -2, -1, 1, totalWeeks).week}–${computeRelativeTouchpointWeeks(effAnchor, -2, -1, 1, totalWeeks).weekEnd})</option>
+              <option value="-1:-1">⏪ 1 uge før (U${computeRelativeTouchpointWeeks(effAnchor, -1, -1, 1, totalWeeks).week})</option>
+              <option value="0:0">📍 Selve ugen (U${effAnchor})</option>
+              <option value="1:1">⏩ 1 uge efter (U${computeRelativeTouchpointWeeks(effAnchor, 1, 1, 1, totalWeeks).week})</option>
+            </select>
 
-          <select name="targetOfferingId" class="tp-add-target-sel" title="Mål-fag eller ugeskema">
-            <option value="">🗓️ Ugeskema / Praktisk</option>
-            ${renderArenaOptionsHtml('')}
-          </select>
+            <div class="tp-add-exact-inputs hidden">
+              <input type="number" name="week" min="1" max="53" value="${defaultWeek}" placeholder="Fra" style="width:62px;" title="Fra uge" />
+              <span>–</span>
+              <input type="number" name="weekEnd" min="1" max="53" placeholder="Til" style="width:62px;" title="Valgfri slut-uge" />
+            </div>
 
-          <button type="submit" class="btn btn-primary btn-sm">+ Tilføj</button>
-        </form>
+            <input type="text" name="title" class="tp-add-title-inp" placeholder="Nyt touchpoint / optakt (fx Morgensamling om emnet, Orientering på Fællesmøde)..." required />
+
+            <select name="targetOfferingId" class="tp-add-target-sel" title="Mål-fag eller ugeskema">
+              <option value="">🗓️ Ugeskema / Praktisk</option>
+              ${renderArenaOptionsHtml('')}
+            </select>
+
+            <button type="submit" class="btn btn-primary btn-sm">Tilføj</button>
+            <button type="button" class="btn btn-outline btn-sm tp-cancel-add-btn">Luk</button>
+          </form>
+        </div>
       </div>
     </details>
   `;
@@ -522,6 +533,22 @@ export function bindTouchpointsWidget(hostContainer, store, { sourceType, source
     });
   });
 
+  const sourceKey = `${sourceType}::${sourceId}`;
+  const addDrawer = widget.querySelector('.tp-add-drawer');
+  const toggleAddBtn = widget.querySelector('.tp-toggle-add-btn');
+
+  toggleAddBtn?.addEventListener('click', () => {
+    tpAddOpenSourceKeys.add(sourceKey);
+    addDrawer?.classList.remove('hidden');
+    toggleAddBtn.classList.add('hidden');
+    /** @type {HTMLInputElement | null} */ (widget.querySelector('.tp-add-title-inp'))?.focus();
+  });
+
+  widget.querySelector('.tp-cancel-add-btn')?.addEventListener('click', () => {
+    tpAddOpenSourceKeys.delete(sourceKey);
+    triggerRerender();
+  });
+
   // Hurtigknapper til Optakt (+ Morgensamling, + Højskoleaften, + Orientering, + Teammøde)
   const addForm = widget.querySelector('.tp-add-form');
   const addPresetSel = addForm?.querySelector('.tp-add-preset-sel');
@@ -579,6 +606,7 @@ export function bindTouchpointsWidget(hostContainer, store, { sourceType, source
       targetOfferingId: fd.get('targetOfferingId') || '',
       owner: store.currentUser?.id || ''
     });
+    tpAddOpenSourceKeys.delete(sourceKey);
     showToast('📌 Touchpoint føjet til Kalendertjeklisten!');
   });
 }

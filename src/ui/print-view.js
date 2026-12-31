@@ -14,6 +14,7 @@ import {
 import { FAGGRUPPER } from '../domain/faggrupper.js';
 import { evaluateLawChecklistReport } from '../domain/law-checklist.js';
 import { formatScheduleBlockTypeLabel } from '../domain/schedule-palette.js';
+import { getNormalizedSchoolDocs, hasMeaningfulDocHtml } from '../domain/school-docs-helpers.js';
 import {
   buildEffectiveSubTrackSchedule,
   normalizeSpecialWeekSubTracks,
@@ -47,6 +48,7 @@ export function renderPrintView(container, store, { hidePageHead = false } = {})
   const teacherMap = new Map(store.state.teachers.map((t) => [t.id, t]));
   const activeOfferings = (sem.offerings || []).filter((o) => !o.archived);
   const docs = sem.schoolDocs || {};
+  const normDocs = getNormalizedSchoolDocs(docs, sem.valuesSummary || '');
   const fmtTeachers = (emails) =>
     (emails || []).map((e) => teacherMap.get(e)?.name || e).join(', ') || 'Ikke tildelt';
 
@@ -191,12 +193,16 @@ export function renderPrintView(container, store, { hidePageHead = false } = {})
         printOpts.includeDocs
           ? `
         <section class="print-section">
-          <h2>2. Skolens formål, værdigrundlag, samvær &amp; vejledning</h2>
-          <div class="print-rich"><h3>Formål & værdigrundlag</h3>${sanitizeHtmlBasic(docs.purposeAndValues)}</div>
-          <div class="print-rich"><h3>Pædagogisk tilrettelagt samvær</h3>${sanitizeHtmlBasic(docs.pedagogicalCommunity)}</div>
-          <div class="print-rich"><h3>Uddannelses- og erhvervsvejledning & Mentorelever</h3>${sanitizeHtmlBasic(docs.guidanceAndMentors)}</div>
-          <div class="print-rich"><h3>Undervisningssproget</h3>${sanitizeHtmlBasic(docs.teachingLanguage)}</div>
-          <div class="print-rich"><h3>Lærerne & brug af timelærere</h3>${sanitizeHtmlBasic(docs.teachersStatement)}<p class="small"><em>Aktuel opgørelse for ${escapeHtml(sem.title)}: Fastansatte højskolelærere varetager <strong>${tb.fastTeacherPct}%</strong> (${tb.fastTeacherHours} t. af ${tb.totalCourseHours} t.), mens timelærere udgør <strong>${tb.hourlyTeacherPct}%</strong> (${tb.hourlyTeacherHours} t.).</em></p></div>
+          <h2>2. Indholdsplanens formål, værdigrundlag, hovedsigte, samvær &amp; vejledning</h2>
+          ${hasMeaningfulDocHtml(normDocs.planPurpose, 5) ? `<div class="print-rich"><h3>Indholdsplanens formål &amp; kursets profil</h3>${sanitizeHtmlBasic(normDocs.planPurpose)}</div>` : ''}
+          <div class="print-rich"><h3>Skolens formål &amp; værdigrundlag</h3>${sanitizeHtmlBasic(normDocs.schoolValues)}</div>
+          ${hasMeaningfulDocHtml(normDocs.mainAim, 5) ? `<div class="print-rich"><h3>Hovedsigte: Livsoplysning, folkelig oplysning &amp; demokratisk dannelse</h3>${sanitizeHtmlBasic(normDocs.mainAim)}</div>` : ''}
+          <div class="print-rich"><h3>Pædagogisk tilrettelagt samvær</h3>${sanitizeHtmlBasic(normDocs.pedagogicalCommunity)}${hasMeaningfulDocHtml(normDocs.teamFramework, 10) ? sanitizeHtmlBasic(normDocs.teamFramework) : ''}</div>
+          ${hasMeaningfulDocHtml(normDocs.freeTimeAndBoarding, 5) ? `<div class="print-rich"><h3>Kostskoleliv &amp; elevernes frie tid</h3>${sanitizeHtmlBasic(normDocs.freeTimeAndBoarding)}</div>` : ''}
+          <div class="print-rich"><h3>Uddannelses- og erhvervsvejledning</h3>${sanitizeHtmlBasic(normDocs.guidanceDescription)}</div>
+          ${hasMeaningfulDocHtml(normDocs.mentorScheme, 5) ? `<div class="print-rich"><h3>Mentorelever &amp; særlige elevgrupper</h3>${sanitizeHtmlBasic(normDocs.mentorScheme)}</div>` : ''}
+          <div class="print-rich"><h3>Undervisningssproget</h3>${sanitizeHtmlBasic(normDocs.teachingLanguage)}</div>
+          <div class="print-rich"><h3>Lærerne &amp; brug af timelærere</h3>${sanitizeHtmlBasic(normDocs.teachersStatement)}<p class="small"><em>Aktuel opgørelse for ${escapeHtml(sem.title)}: Fastansatte højskolelærere varetager <strong>${tb.fastTeacherPct}%</strong> (${tb.fastTeacherHours} t. af ${tb.totalCourseHours} t.), mens timelærere udgør <strong>${tb.hourlyTeacherPct}%</strong> (${tb.hourlyTeacherHours} t.).</em></p></div>
         </section>
       `
           : ''
@@ -453,7 +459,12 @@ export function renderPrintView(container, store, { hidePageHead = false } = {})
         printOpts.includeCourses
           ? `
         <section class="print-section">
-          <h2>7. Alle fagbeskrivelser & lektionsplaner (${activeOfferings.length} fag)</h2>
+          <h2>7. Alle fagbeskrivelser &amp; lektionsplaner (${activeOfferings.length} fag)</h2>
+          ${
+            hasMeaningfulDocHtml(normDocs.subjectGroupsOverview, 5)
+              ? `<div class="print-rich" style="margin-bottom:1rem;"><h3>Fag &amp; faggrupper</h3>${sanitizeHtmlBasic(normDocs.subjectGroupsOverview)}</div>`
+              : ''
+          }
           ${activeOfferings
             .map((o) => {
               const grp = FAGGRUPPER[o.group]?.label || o.group;

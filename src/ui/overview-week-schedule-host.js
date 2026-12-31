@@ -10,11 +10,8 @@ import {
   getWeekDatesMap,
   normalizeWeekDayModeEntry
 } from '../domain/calendar-engine.js';
-import { createUniqueScheduleBlockId } from '../domain/schedule-block-id.js';
-import {
-  stripInheritedBlocksForTrackSave,
-  summarizeSubTracksHoursAndUbak
-} from '../domain/special-week-tracks.js';
+import { formatFlyttedagLabel, getFlyttedagForWeekDay } from '../domain/flyttedage-engine.js';
+import { summarizeSubTracksHoursAndUbak } from '../domain/special-week-tracks.js';
 import { ovFlowState } from './overview-state.js';
 import {
   bindProposalsBar,
@@ -31,7 +28,6 @@ import {
 } from './special-week-modules-plan.js';
 import {
   bindSpecialWeekSubTracksEvents,
-  buildPresentationSubTrackOptions,
   promptAndCreateSubTrack,
   renderSpecialWeekSubTracksBarHtml,
   resolveActiveSpecialWeekTrackContext,
@@ -401,7 +397,7 @@ export function mountOverviewWeekScheduleHost({
     host.querySelectorAll('.ptb-tab').forEach((btn) => {
       btn.addEventListener('click', () => {
         ovFlowState.selectedTrackByWeek[activeWeek.week] = /** @type {HTMLElement} */ (btn).dataset.swid;
-        rerenderOvWeek();
+        rerenderWeekView();
       });
     });
 
@@ -529,31 +525,6 @@ export function mountOverviewWeekScheduleHost({
           ]
         : [];
 
-    const buildSwTrackTransferTargets = () => {
-      if (!trackCtx.hasTracks || trackCtx.mode === 'all') return [];
-      const fmtTrk = (tr) => ({
-        id: tr.id,
-        name: tr.name,
-        label: `${tr.staffOnly && !String(tr.icon || '').includes('🔒') ? '🔒 ' : ''}${tr.icon} ${tr.name}`,
-        isStaffOnly: Boolean(tr.staffOnly)
-      });
-      if (trackCtx.mode === 'common') {
-        return trackCtx.subTracks.map(fmtTrk);
-      }
-      if (trackCtx.mode === 'track' && trackCtx.activeSubTrack) {
-        return [
-          {
-            id: '__common__',
-            name: 'Fællesskema',
-            label: activeProp ? `🌐 Fællesskema (${activeProp.name})` : '🌐 Fællesskema',
-            isStaffOnly: false
-          },
-          ...trackCtx.subTracks.filter((tr) => tr.id !== trackCtx.activeSubTrack.id).map(fmtTrk)
-        ];
-      }
-      return [];
-    };
-
     const saveInlineSwScheduleTarget = (newSched, silent = false) => {
       if (activeProp && trackCtx.mode === 'common') {
         return store.updateScheduleProposal(
@@ -588,12 +559,7 @@ export function mountOverviewWeekScheduleHost({
         endDate: chosenSw.endDate,
         endTime: chosenSw.endTime
       },
-      title:
-        trackCtx.mode === 'track' && trackCtx.activeSubTrack
-          ? `${chosenSw.title} — ${trackCtx.activeSubTrack.name}`
-          : activeProp && trackCtx.mode === 'common'
-            ? `${chosenSw.title} — ${activeProp.name}`
-            : chosenSw.title,
+      title: chosenSw.title,
       subtitle: chosenSw.subtitle || `Uge ${chosenSw.week}`,
       semesterTitle: sem.title,
       semester: sem,
@@ -647,7 +613,7 @@ export function mountOverviewWeekScheduleHost({
           `📋 Importerede fællesskema + ${tracks.length} spor på "${chosenSw.title}"`,
           res?.trash ? () => store.restoreTrashItem(res.trash.id) : null
         );
-        rerenderOvWeek();
+        rerenderWeekView();
       },
       onRecordScheduleTrash: (prevBlocks, label) => {
         store.recordCustomSemesterTrash(
@@ -698,81 +664,9 @@ export function mountOverviewWeekScheduleHost({
       inheritedTrackLabel: trackCtx.activeSubTrack
         ? `${trackCtx.activeSubTrack.icon} ${trackCtx.activeSubTrack.name}`
         : '',
-      trackTransferTargets: buildSwTrackTransferTargets(),
-      onTransferBlockToTrack: async ({
-        block,
-        targetTrackId,
-        transferMode,
-        remainingSourceBlocks,
-        wasUnsavedDraft
-      }) => {
-        const latestSem = store.getSemester() || sem;
-        const latestSw = (latestSem.specialWeeks || []).find((s) => s.id === chosenSw.id) || chosenSw;
-        const prevSourceSnapshot = stripInheritedBlocksForTrackSave(shownSchedule).map((x) => ({ ...x }));
-        const targetTrk =
-          targetTrackId === '__common__'
-            ? null
-            : (latestSw.subTracks || []).find((t) => t.id === targetTrackId) || null;
-        if (targetTrackId !== '__common__' && !targetTrk) return;
-
-        const prevTargetSnapshot =
-          targetTrackId === '__common__'
-            ? (activeProp ? activeProp.schedule || [] : latestSw.schedule || []).map((x) => ({ ...x }))
-            : (targetTrk?.schedule || []).map((x) => ({ ...x }));
-
-        const cleanBase = stripInheritedBlocksForTrackSave([{ ...block, id: 'tmp-xfer' }])[0] || { ...block };
-        const clonedForTarget = {
-          ...cleanBase,
-          id: createUniqueScheduleBlockId('blk'),
-          ...(targetTrk?.staffOnly ? { staffOnly: true } : {})
-        };
-
-        if (transferMode === 'move' && !wasUnsavedDraft) {
-          await saveInlineSwScheduleTarget(remainingSourceBlocks, true);
-        }
-
-        const saveToTarget = async (schedArr, silent = false) => {
-          if (targetTrackId === '__common__') {
-            if (activeProp) {
-              await store.updateScheduleProposal(
-                {
-                  targetKind: 'special',
-                  targetId: chosenSw.id,
-                  proposalId: activeProp.id,
-                  updates: { schedule: schedArr }
-                },
-                silent
-              );
-            } else {
-              await store.updateSpecialWeek(chosenSw.id, { schedule: schedArr }, silent);
-            }
-          } else {
-            await store.updateSpecialWeekSubTrack(chosenSw.id, targetTrackId, { schedule: schedArr }, silent);
-          }
-        };
-
-        await saveToTarget([...prevTargetSnapshot, clonedForTarget], false);
-        const targetLabel =
-          targetTrackId === '__common__'
-            ? '🌐 Fællesskema'
-            : `${targetTrk?.icon || '🎯'} ${targetTrk?.name || 'Spor'}`;
-        showUndoToast(
-          transferMode === 'move'
-            ? `↗ Flyttede "${clonedForTarget.title}" til ${targetLabel}`
-            : `📋 Kopierede "${clonedForTarget.title}" til ${targetLabel}`,
-          async () => {
-            if (transferMode === 'move' && !wasUnsavedDraft) {
-              await saveInlineSwScheduleTarget(prevSourceSnapshot, true);
-            }
-            await saveToTarget(prevTargetSnapshot, false);
-            rerenderOvWeek();
-          }
-        );
-        rerenderOvWeek();
-      },
       onEditInCommonSchedule: (cbid) => {
         setSelectedSpecialWeekSubTrack(chosenSw.id, '__common__', cbid);
-        rerenderOvWeek();
+        rerenderWeekView();
       },
       onCustomizeCommonBlockOnTrack: async (cbid) => {
         if (!trackCtx.activeSubTrack) return;
@@ -783,56 +677,18 @@ export function mountOverviewWeekScheduleHost({
         );
         if (clonedId) setSelectedSpecialWeekSubTrack(chosenSw.id, trackCtx.activeSubTrack.id, clonedId);
         showToast(`✂️ Oprettede lokal tilpasning på ${trackCtx.activeSubTrack.name}`);
-        rerenderOvWeek();
+        rerenderWeekView();
       },
       onExcludeCommonBlockOnTrack: async (cbid) => {
         if (!trackCtx.activeSubTrack) return;
         await store.excludeCommonBlockOnSubTrack(chosenSw.id, trackCtx.activeSubTrack.id, cbid);
         showToast(`🚫 Undtog fællesmodulet på ${trackCtx.activeSubTrack.name}`);
       },
-      presentationTrackGroups: [
-        ...(matchingSpecials.length > 1
-          ? [
-              {
-                ariaLabel: 'Vælg forløb i ugen',
-                options: matchingSpecials.map((swItem) => {
-                  const cleanSwName = swItem.title
-                    .replace(/^Uge\s*\d+\s*[—–-]\s*/i, '')
-                    .replace(/\s*\((Rejseuge|Hjemmespor|Temauge)\)\s*$/i, '');
-                  return {
-                    id: `sw::${swItem.id}`,
-                    label: `${swItem.icon || '✈️'} ${cleanSwName}`,
-                    active: swItem.id === chosenSw.id
-                  };
-                })
-              }
-            ]
-          : []),
-        ...(trackCtx.hasTracks
-          ? [
-              {
-                ariaLabel: 'Vælg spor',
-                options: buildPresentationSubTrackOptions(trackCtx).map((opt) => ({
-                  ...opt,
-                  id: `trk::${opt.id}`
-                }))
-              }
-            ]
-          : [])
-      ],
-      onSelectPresentationTrack: (token) => {
-        if (String(token).startsWith('sw::')) {
-          ovFlowState.selectedTrackByWeek[activeWeek.week] = String(token).slice(4);
-        } else {
-          setSelectedSpecialWeekSubTrack(chosenSw.id, String(token).replace(/^trk::/, ''));
-        }
-        rerenderOvWeek();
-      },
       onSelectCombinedBlock: (blk) => {
         if (blk._fromSubTrackId)
           setSelectedSpecialWeekSubTrack(chosenSw.id, blk._fromSubTrackId, blk._fromSubTrackBlockId || null);
         else setSelectedSpecialWeekSubTrack(chosenSw.id, '__common__', blk._commonBlockId || blk.id);
-        rerenderOvWeek();
+        rerenderWeekView();
       },
       onAfterRender: () => bindSwPropsAndTracks(),
       onNavigateWeek: (delta) => {
@@ -840,7 +696,7 @@ export function mountOverviewWeekScheduleHost({
         const nxt = weeks[idx + delta];
         if (nxt) {
           ovFlowState.selectedWeekNum = nxt.week;
-          rerenderOvWeek();
+          rerenderWeekView();
         }
       },
       onChecklistItemPlaced: (chkId, dayKey) => {
@@ -1162,6 +1018,17 @@ export function mountOverviewWeekScheduleHost({
             : /restitution/i.test(activeWeek.title)
               ? 'Restitutionsdag'
               : 'Undervisningsfri';
+        const activeFlyt = getFlyttedagForWeekDay(sem, activeWeek.week, dayKey);
+        const otherWeeks = (sem.weeks || []).filter((w) => Number(w.week) !== Number(activeWeek.week));
+        const dayKeyOpts = [
+          { k: 'lor', l: 'Lørdag' },
+          { k: 'son', l: 'Søndag' },
+          { k: 'man', l: 'Mandag' },
+          { k: 'tir', l: 'Tirsdag' },
+          { k: 'ons', l: 'Onsdag' },
+          { k: 'tor', l: 'Torsdag' },
+          { k: 'fre', l: 'Fredag' }
+        ];
 
         dmBody.innerHTML = `
           <div style="display:flex;flex-direction:column;gap:.65rem;">
@@ -1190,11 +1057,49 @@ export function mountOverviewWeekScheduleHost({
               </div>
             </div>
 
-            <div class="dmm-option-box ${curEntry?.mode === 'off_day' ? 'is-selected' : ''}">
-              <div style="font-weight:700;font-size:.88rem;margin-bottom:.2rem;">🏖️ Undervisningsfri / Restitutionsdag</div>
-              <div class="small muted" style="margin-bottom:.45rem;">Brug ved fx Restitutionsfredag, hvor eleverne reelt har fri uden skemalagt program (dækkes evt. af en Flyttedag).</div>
+            <div class="dmm-option-box ${activeFlyt ? 'is-selected' : ''}" style="border-color:#93c5fd;background:#f0f9ff;">
+              <div style="font-weight:700;font-size:.88rem;color:#1e40af;margin-bottom:.2rem;">⇄ Flyttedag (§ 12 stk. 4 — flyt denne dag til en anden uge)</div>
+              ${
+                activeFlyt
+                  ? `
+                <div class="small" style="margin-bottom:.45rem;">
+                  <strong>Aktiv flyttedag:</strong> ${escapeHtml(formatFlyttedagLabel(activeFlyt.fd))}${activeFlyt.fd.note ? ` · ${escapeHtml(activeFlyt.fd.note)}` : ''}
+                </div>
+                <div style="display:flex;gap:.4rem;flex-wrap:wrap;">
+                  <button type="button" class="btn btn-sm btn-outline" id="dmm-jump-flyt-peer" data-wk="${activeFlyt.role === 'from' ? activeFlyt.fd.toWeek : activeFlyt.fd.fromWeek}">
+                    Hop til Uge ${activeFlyt.role === 'from' ? activeFlyt.fd.toWeek : activeFlyt.fd.fromWeek} →
+                  </button>
+                  <button type="button" class="btn btn-sm btn-danger-outline" id="dmm-del-flyt" data-fdid="${escapeHtml(activeFlyt.fd.id)}">
+                    Fjern flyttedag
+                  </button>
+                </div>
+              `
+                  : `
+                <div class="small muted" style="margin-bottom:.45rem;">
+                  Gør denne dag undervisningsfri (Uge ${activeWeek.week} får krav på 4 dage / ≥ 17 t.) og lægger den 6. dag i modtagerugen (6 dage / ≥ 25 t.). Kvote: <strong>${(sem.flyttedage || []).length}/4</strong>.
+                </div>
+                <div style="display:flex;gap:.4rem;flex-wrap:wrap;margin-bottom:.4rem;">
+                  <select id="dmm-flyt-towk" style="flex:1.2;min-width:140px;">
+                    <option value="">Vælg modtageruge...</option>
+                    ${otherWeeks.map((w) => `<option value="${w.week}">Uge ${w.week}: ${escapeHtml(String(w.title || '').slice(0, 26))}</option>`).join('')}
+                  </select>
+                  <select id="dmm-flyt-today" style="flex:0.8;min-width:105px;">
+                    ${dayKeyOpts.map((d) => `<option value="${d.k}">${d.l}</option>`).join('')}
+                  </select>
+                </div>
+                <div style="display:flex;gap:.4rem;">
+                  <input type="text" id="dmm-flyt-note" placeholder="Begrundelse (fx Restitutionsfredag → Playitas lørdag)..." style="flex:1;" />
+                  <button type="button" class="btn btn-primary btn-sm" id="dmm-save-flyt">Registrér flyttedag</button>
+                </div>
+              `
+              }
+            </div>
+
+            <div class="dmm-option-box ${curEntry?.mode === 'off_day' && !activeFlyt ? 'is-selected' : ''}">
+              <div style="font-weight:700;font-size:.88rem;margin-bottom:.2rem;">🏖️ Undervisningsfri / Restitutionsdag (uden flyttedag)</div>
+              <div class="small muted" style="margin-bottom:.45rem;">Brug kun hvis ugen alligevel opfylder 5 hele dage / ≥ 21 t. — brug ellers <strong>⇄ Flyttedag</strong> ovenfor.</div>
               <div style="display:flex;gap:.4rem;">
-                <input type="text" id="dmm-off-inp" value="${escapeHtml(defOff)}" placeholder="Fx Restitutionsfredag..." style="flex:1;" />
+                <input type="text" id="dmm-off-inp" value="${escapeHtml(defOff)}" placeholder="Fx Fridag..." style="flex:1;" />
                 <button type="button" class="btn btn-outline btn-sm" id="dmm-save-off">Sæt fridag</button>
               </div>
             </div>
@@ -1236,6 +1141,44 @@ export function mountOverviewWeekScheduleHost({
           closeDm();
           await store.setWeekOffDay(activeWeek.week, dayKey, { mode: 'alt_program', label: lbl });
           showToast(`🔄 ${dayTitleMap[dayKey]} sat til alternativt program (${lbl})`);
+        });
+        dmBody.querySelector('#dmm-save-flyt')?.addEventListener('click', async () => {
+          const toWk = Number(
+            /** @type {HTMLSelectElement | null} */ (dmBody.querySelector('#dmm-flyt-towk'))?.value || 0
+          );
+          const toDk =
+            /** @type {HTMLSelectElement | null} */ (dmBody.querySelector('#dmm-flyt-today'))?.value || 'lor';
+          const noteEl = /** @type {HTMLInputElement | null} */ (dmBody.querySelector('#dmm-flyt-note'));
+          const note = (noteEl?.value || '').trim();
+          if (!toWk) {
+            showToast('Vælg først en modtageruge for flyttedagen.');
+            return;
+          }
+          const toDates = getWeekDatesMap(sem, toWk) || {};
+          const toIso = toDates[toDk] || '';
+          closeDm();
+          await store.addFlyttedag(activeWeek.week, toWk, note, {
+            fromDayKey: dayKey,
+            fromDate: iso || '',
+            toDayKey: toDk,
+            toDate: toIso
+          });
+          showToast(`⇄ Flyttedag registreret: Uge ${activeWeek.week} (${dayTitleMap[dayKey]}) → Uge ${toWk}`);
+        });
+        dmBody.querySelector('#dmm-del-flyt')?.addEventListener('click', async (ev) => {
+          const fdId = /** @type {HTMLElement} */ (ev.currentTarget).dataset.fdid || '';
+          if (!fdId) return;
+          closeDm();
+          await store.deleteFlyttedag(fdId);
+          showToast('✓ Flyttedag fjernet og dagen nulstillet');
+        });
+        dmBody.querySelector('#dmm-jump-flyt-peer')?.addEventListener('click', (ev) => {
+          const peerWk = Number(/** @type {HTMLElement} */ (ev.currentTarget).dataset.wk || 0);
+          closeDm();
+          if (peerWk) {
+            ovFlowState.selectedWeekNum = peerWk;
+            rerenderWeekView();
+          }
         });
         dmBody.querySelector('#dmm-save-off')?.addEventListener('click', async () => {
           const lbl = (dmBody.querySelector('#dmm-off-inp')?.value || '').trim() || 'Undervisningsfri';

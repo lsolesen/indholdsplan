@@ -767,7 +767,13 @@ function renderActiveSw(rootContainer, host, store, sem, sw) {
           <span class="summary-chevron" aria-hidden="true"><svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="5 7.5 10 12.5 15 7.5"></polyline></svg></span>
         </summary>
         <div class="collapsible-body">
-          <textarea id="sw-internal-notes" rows="4" class="full-w sw-autogrow-notes" placeholder="Skriv praktiske noter, kontaktinfo, aftaler, pakkelister eller erfaringer til næste år (feltet udvider sig automatisk)...">${escapeHtml(sw.internalNotes || '')}</textarea>
+          ${createRichEditorHtml(
+            'sw-internal-notes',
+            '',
+            '',
+            sw.internalNotes || '',
+            'Skriv praktiske noter, kontaktinfo, aftaler, pakkelister eller erfaringer til næste år...'
+          )}
         </div>
       </details>
 
@@ -811,7 +817,13 @@ function renderActiveSw(rootContainer, host, store, sem, sw) {
           <span class="summary-chevron" aria-hidden="true"><svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="5 7.5 10 12.5 15 7.5"></polyline></svg></span>
         </summary>
         <div class="collapsible-body">
-          ${createRichEditorHtml('rte-sw-purpose', 'Formål & beskrivelse af forløbet', '', sw.purpose)}
+          ${createRichEditorHtml(
+            'rte-sw-purpose',
+            '',
+            '',
+            sw.purpose,
+            'Beskriv forløbets overordnede formål, indhold og UBAK-overvejelser...'
+          )}
         </div>
       </details>
 
@@ -829,6 +841,7 @@ function renderActiveSw(rootContainer, host, store, sem, sw) {
 
   bindRichEditors(host, (id, val) => {
     if (id === 'rte-sw-purpose') store.updateSpecialWeek(sw.id, { purpose: val }, true);
+    else if (id === 'sw-internal-notes') store.updateSpecialWeek(sw.id, { internalNotes: val }, true);
   });
 
   // Bind `⋯`-menu i højre hjørne af Stamdata-summary (uden at klikket folder <details> ud/ind!)
@@ -906,32 +919,7 @@ function renderActiveSw(rootContainer, host, store, sem, sw) {
     }
   });
 
-  // Bind Interne arbejdsnoter (med scoped flusher-nøgle så gamle closures aldrig hober sig op!)
-  const notesEl = /** @type {HTMLTextAreaElement | null} */ (host.querySelector('#sw-internal-notes'));
-  let notesTimer = null;
-  let notesDirty = false;
-  const flushNotes = () => {
-    if (!notesDirty || !notesEl || !document.body.contains(notesEl)) return;
-    clearTimeout(notesTimer);
-    notesDirty = false;
-    store.updateSpecialWeek(sw.id, { internalNotes: notesEl.value }, true);
-  };
-  const syncNotesHeight = () => {
-    if (!notesEl) return;
-    notesEl.style.height = 'auto';
-    notesEl.style.height = `${Math.max(115, notesEl.scrollHeight + 4)}px`;
-  };
-  syncNotesHeight();
-  requestAnimationFrame(syncNotesHeight);
-  host.querySelector('#sw-internal-notes-details')?.addEventListener('toggle', syncNotesHeight);
-  registerPendingFlush(flushNotes, 'sw::notes');
-  notesEl?.addEventListener('input', () => {
-    syncNotesHeight();
-    notesDirty = true;
-    clearTimeout(notesTimer);
-    notesTimer = setTimeout(flushNotes, 550);
-  });
-  notesEl?.addEventListener('change', flushNotes);
+  // Interne arbejdsnoter auto-gemmes nu via bindRichEditors('sw-internal-notes') med fuld formaterings-toolbar!
 
   // Husk åben/lukket tilstand for Stamdata-boksen
   const metaDetails = host.querySelector('#sw-meta-details');
@@ -1409,32 +1397,20 @@ function mountSwInteractivePlanZone(_rootContainer, zoneEl, store, sem, swId) {
     showToast('🗓️ Kopierede normalugens fagskema ind');
   };
 
-  const contextBadge =
-    trackCtx.mode === 'track' && trackCtx.activeSubTrack
-      ? `${trackCtx.activeSubTrack.icon} Spor: ${trackCtx.activeSubTrack.name}`
-      : trackCtx.mode === 'all'
-        ? '👁️ Alle spor samlet'
-        : activeProp
-          ? `💡 Forslag: ${activeProp.name}`
-          : trackCtx.hasTracks
-            ? '🌐 Fællesskema'
-            : '✓ Gældende skema';
+  const contextBadge = activeProp && trackCtx.mode === 'common' ? `💡 Forslag` : '__none__';
 
-  const contextTone =
-    trackCtx.mode === 'track'
-      ? 'track'
-      : activeProp
-        ? 'draft'
-        : trackCtx.hasTracks && trackCtx.mode === 'common'
-          ? 'common'
-          : 'live';
+  const contextTone = activeProp && trackCtx.mode === 'common' ? 'draft' : 'live';
 
   const editorTitle =
     trackCtx.mode === 'track' && trackCtx.activeSubTrack
       ? `${sw.title} — ${trackCtx.activeSubTrack.name}`
-      : activeProp && trackCtx.mode === 'common'
-        ? `${sw.title} — ${activeProp.name}`
-        : sw.title;
+      : trackCtx.mode === 'all'
+        ? `${sw.title} — Alle samlet`
+        : activeProp && trackCtx.mode === 'common'
+          ? `${sw.title} — ${activeProp.name}${trackCtx.hasTracks ? ' (Fællesskema)' : ''}`
+          : trackCtx.hasTracks
+            ? `${sw.title} — Fællesskema`
+            : sw.title;
 
   const scheduleMoreMenuItems = [
     {

@@ -38,7 +38,7 @@ export function teacherNames(emails, teachersList) {
     seen.add(dedupKey);
     chips.push(
       t
-        ? `<span class="chip">${escapeHtml(t.name)} (${escapeHtml(t.initials)})</span>`
+        ? `<span class="chip" title="${escapeHtml(t.name)}">${escapeHtml(t.initials || t.name)}</span>`
         : `<span class="chip">${escapeHtml(key)}</span>`
     );
   }

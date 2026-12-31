@@ -14,6 +14,7 @@ import {
   renderLessonLinksChipsHtml,
   STATUS_META
 } from './course-lessons-toolbar.js';
+import { renderCourseWeekMatrixHtml } from './course-lessons-week-matrix.js';
 import { renderCourseSidePanelHtml } from './course-sidepanel-dnd.js';
 import { renderMultiSongPickerHtml } from './song-picker.js';
 import { escapeHtml } from './utils.js';
@@ -43,6 +44,7 @@ import { escapeHtml } from './utils.js';
  *   tMap: any,
  *   focusLessonInfo: any,
  *   isReadMode: any,
+ *   lessonLayout?: 'list' | 'week_matrix',
  *   showSongs: any
  * }} ctx
  */
@@ -70,6 +72,7 @@ export function renderCourseLessonsTimelineHtml({
   tMap,
   focusLessonInfo,
   isReadMode,
+  lessonLayout = 'list',
   showSongs
 }) {
   const pStart = periodObj ? Number(periodObj.startWeek) : 1;
@@ -136,6 +139,34 @@ export function renderCourseLessonsTimelineHtml({
   });
   if (timeline.length === 0 && !activeSideTab) {
     return `<div class="empty-box empty-lesson-dropzone">Ingen undervisningsdatoer i planen endnu. Klik <strong>⚡ Auto-generér datoer</strong> øverst${refLessons.length > 0 ? ` eller åbn <strong>📖 Sidste års plan (${refLessons.length})</strong>` : ''}.</div>`;
+  }
+
+  if (lessonLayout === 'week_matrix' && timeline.length > 0) {
+    return `<div class="lessons-with-sidepanel ${activeSideTab ? 'has-sidepanel' : ''}">
+              <div style="min-width:0;flex:1;">
+                ${
+                  hiddenPastLessonsCount > 0
+                    ? `<button type="button" class="les-show-past-btn" id="btn-show-past-lessons">↑ Vis ${hiddenPastLessonsCount} tidligere ${hiddenPastLessonsCount === 1 ? 'gang' : 'gange'}</button>`
+                    : ''
+                }
+                ${renderCourseWeekMatrixHtml({
+                  sem,
+                  store,
+                  offering,
+                  periodObj,
+                  activeLessons,
+                  displayedActiveLessons,
+                  lessonAlerts,
+                  todayIso,
+                  filterState,
+                  activeLookupFilter,
+                  hiddenPastLessonsCount,
+                  tMap,
+                  isReadMode
+                })}
+              </div>
+              ${sidePanelHtml}
+            </div>`;
   }
 
   return `<div class="lessons-with-sidepanel ${activeSideTab ? 'has-sidepanel' : ''}">

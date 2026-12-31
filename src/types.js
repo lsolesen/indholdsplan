@@ -174,6 +174,8 @@
  * @property {boolean} checked
  * @property {string} note
  * @property {string} targetView
+ * @property {string} [targetSection]
+ * @property {string} [actionLabel]
  * @property {string} pdfRef
  * @property {boolean} ok
  * @property {string} evidenceText
