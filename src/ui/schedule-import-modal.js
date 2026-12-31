@@ -98,7 +98,7 @@ export function renderScheduleImportModalHtml({
               ? `
             <label class="sim-mode-opt">
               <input type="radio" name="simImportMode" value="proposal" ${defaultMode === 'proposal' ? 'checked' : ''} />
-              <span>💡 Som nyt Skemaeksempel</span>
+              <span>💡 Som nyt Skemaforslag</span>
             </label>
           `
               : ''
@@ -363,7 +363,7 @@ export function bindScheduleImportModalLogic(
 
     if (importMode === 'proposal' && typeof onCommitAsProposal === 'function') {
       const propLabel = prompt(
-        'Navn på nyt Skemaeksempel til de importerede moduler:',
+        'Navn på nyt Skemaforslag til de importerede moduler:',
         `Importeret skema (${new Date().toLocaleDateString('da-DK')})`
       );
       if (propLabel === null) return;

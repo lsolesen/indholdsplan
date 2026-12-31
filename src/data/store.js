@@ -514,6 +514,8 @@ class IndholdsplanStore {
   deleteSemesterHoliday = weeksAndTemplatesStoreSlice.deleteSemesterHoliday;
   /** @type {typeof weeksAndTemplatesStoreSlice.setDayModeByIsoDate} */
   setDayModeByIsoDate = weeksAndTemplatesStoreSlice.setDayModeByIsoDate;
+  /** @type {typeof weeksAndTemplatesStoreSlice.convertNormalWeekToSpecialWeek} */
+  convertNormalWeekToSpecialWeek = weeksAndTemplatesStoreSlice.convertNormalWeekToSpecialWeek;
   /** @type {typeof specialWeeksStoreSlice._recalcWeekFromSpecialWeeks} */
   _recalcWeekFromSpecialWeeks = specialWeeksStoreSlice._recalcWeekFromSpecialWeeks;
   /** @type {typeof specialWeeksStoreSlice._syncSpecialWeekInMasterCalendar} */
@@ -677,6 +679,8 @@ class IndholdsplanStore {
   applyBaseScheduleToSpecialWeek = scheduleProposalsStoreSlice.applyBaseScheduleToSpecialWeek;
   /** @type {typeof scheduleProposalsStoreSlice.applyScheduleProposalAsActive} */
   applyScheduleProposalAsActive = scheduleProposalsStoreSlice.applyScheduleProposalAsActive;
+  /** @type {typeof scheduleProposalsStoreSlice.renameActiveLiveSchedule} */
+  renameActiveLiveSchedule = scheduleProposalsStoreSlice.renameActiveLiveSchedule;
   /** @type {typeof backupsAndSnapshotsStoreSlice.syncCatalogFromSeedPreservingSchedule} */
   syncCatalogFromSeedPreservingSchedule = backupsAndSnapshotsStoreSlice.syncCatalogFromSeedPreservingSchedule;
   /** @type {typeof calendarAnnualStoreSlice.getMasterCalendar} */

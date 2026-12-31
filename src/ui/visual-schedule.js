@@ -19,7 +19,7 @@ import { timeToMinutes } from '../domain/schedule-time.js';
 import { stripInheritedBlocksForTrackSave } from '../domain/special-week-tracks.js';
 import { bindRichEditors, createCompactNoteEditorHtml } from './rich-editor.js';
 import { renderScheduleImportModalHtml } from './schedule-import-modal.js';
-import { renderScheduleListViewHtml } from './schedule-list-view.js';
+import { normalizeScheduleListFilters, renderScheduleListViewHtml } from './schedule-list-view.js';
 import {
   measurePresentationAvailableBodyHeight,
   renderDayCheckInfoModal,
@@ -79,22 +79,57 @@ function exitBrowserNativeFullscreen() {
 const savedScheduleScrollMap = new Map();
 /** @type {Map<string, { id: string, expiresAt: number }>} */
 const pendingEditIdByScheduleKey = new Map();
+/** @type {{ zoom: string, expiresAt: number } | null} */
+let pendingResumePresentation = null;
 /** @type {WeakMap<HTMLElement, string>} */
 const activeScrollKeyByContainer = new WeakMap();
+/** @type {Map<string, string>} */
+const selectedDayKeyByScheduleKey = new Map();
 const VSCHED_PREFS_STORAGE_KEY = 'vih_vsched_editor_prefs_v1';
-/** @type {{ viewLayout: 'list' | 'grid', previewAudience: 'staff' | 'student', showListPauses: boolean }} */
+/** @type {Map<string, 'weekdays' | 'grid'>} */
+const explicitWeekSpanByScheduleKey = new Map();
+/** @type {{ viewLayout: 'day' | 'weekdays' | 'grid' | 'list', showStaffItems: boolean, showBookingOverlay: boolean, previewAudience: 'staff' | 'student', showListPauses: boolean, listFilters: ReturnType<typeof normalizeScheduleListFilters> }} */
 const persistedVschedViewPrefs = (() => {
-  /** @type {{ viewLayout: 'grid' | 'list', previewAudience: 'staff' | 'student', showListPauses: boolean }} */
-  const defaults = { viewLayout: 'grid', previewAudience: 'staff', showListPauses: true };
+  const defaultFilters = normalizeScheduleListFilters(null, true);
+  /** @type {{ viewLayout: 'day' | 'weekdays' | 'grid' | 'list', showStaffItems: boolean, showBookingOverlay: boolean, previewAudience: 'staff' | 'student', showListPauses: boolean, listFilters: ReturnType<typeof normalizeScheduleListFilters> }} */
+  const defaults = {
+    viewLayout: 'grid',
+    showStaffItems: true,
+    showBookingOverlay: false,
+    previewAudience: 'staff',
+    showListPauses: true,
+    listFilters: defaultFilters
+  };
   if (typeof sessionStorage === 'undefined') return defaults;
   try {
     const raw = sessionStorage.getItem(VSCHED_PREFS_STORAGE_KEY);
     if (!raw) return defaults;
     const parsed = JSON.parse(raw);
+    const showPauses = parsed?.showListPauses !== false;
+    const listFilters = normalizeScheduleListFilters(parsed?.listFilters, showPauses);
+    /** @type {'day' | 'weekdays' | 'grid' | 'list'} */
+    const vl =
+      parsed?.viewLayout === 'list'
+        ? 'list'
+        : parsed?.viewLayout === 'day'
+          ? 'day'
+          : parsed?.viewLayout === 'weekdays'
+            ? 'weekdays'
+            : 'grid';
+    const showStaffItems =
+      typeof parsed?.showStaffItems === 'boolean'
+        ? parsed.showStaffItems
+        : parsed?.previewAudience !== 'student';
+    const showBookingOverlay = Boolean(parsed?.showBookingOverlay);
+    /** @type {'staff' | 'student'} */
+    const aud = showStaffItems || showBookingOverlay ? 'staff' : 'student';
     return {
-      viewLayout: parsed?.viewLayout === 'list' ? 'list' : 'grid',
-      previewAudience: parsed?.previewAudience === 'student' ? 'student' : 'staff',
-      showListPauses: parsed?.showListPauses !== false
+      viewLayout: vl,
+      showStaffItems,
+      showBookingOverlay,
+      previewAudience: aud,
+      showListPauses: listFilters.pause,
+      listFilters
     };
   } catch {
     return defaults;
@@ -102,7 +137,7 @@ const persistedVschedViewPrefs = (() => {
 })();
 
 /**
- * @param {Partial<{ viewLayout: 'grid' | 'list', previewAudience: 'staff' | 'student', showListPauses: boolean }>} patch
+ * @param {Partial<{ viewLayout: 'day' | 'weekdays' | 'grid' | 'list', showStaffItems: boolean, showBookingOverlay: boolean, previewAudience: 'staff' | 'student', showListPauses: boolean, listFilters: ReturnType<typeof normalizeScheduleListFilters> }>} patch
  */
 function updatePersistedVschedPrefs(patch) {
   Object.assign(persistedVschedViewPrefs, patch);
@@ -246,16 +281,32 @@ export function mountVisualScheduleEditor(
     onCreateProposalFromImport = null,
     onImportMultiTrack = null,
     readOnly = false,
+    isStaffOnlyTrack = false,
+    staffOverlayBlocks = [],
+    governanceState = '',
+    governanceLabel: _governanceLabel = '',
+    onRenameLiveSchedule: _onRenameLiveSchedule = null,
     initialEditBlockId = null,
     inheritedTrackLabel = '',
+    trackTransferTargets = [],
+    onTransferBlockToTrack = null,
     onEditInCommonSchedule = null,
     onExcludeCommonBlockOnTrack = null,
     onCustomizeCommonBlockOnTrack = null,
-    onSelectCombinedBlock = null
+    onSelectCombinedBlock = null,
+    presentationTracks = [],
+    presentationTrackGroups = [],
+    onSelectPresentationTrack = null
   }
 ) {
+  const supportsWeekdaysToggle =
+    !(Array.isArray(customDays) && customDays.length > 0) && (mode === 'week_override' || mode === 'base');
   const days =
-    Array.isArray(customDays) && customDays.length > 0 ? customDays : dayCount === 7 ? DAYS_7 : DAYS_5;
+    Array.isArray(customDays) && customDays.length > 0
+      ? customDays
+      : supportsWeekdaysToggle || dayCount === 7
+        ? DAYS_7
+        : DAYS_5;
   const healedIncoming = healScheduleBlocksArray((schedule || []).map((b) => ({ ...b })));
   const schedScrollKey = [
     mode || 'default',
@@ -269,27 +320,82 @@ export function mountVisualScheduleEditor(
   const pendingEntry = pendingEditIdByScheduleKey.get(schedScrollKey) || null;
   pendingEditIdByScheduleKey.delete(schedScrollKey);
   const resumedEditId = pendingEntry && pendingEntry.expiresAt >= Date.now() ? pendingEntry.id : null;
+  const resumedPres =
+    pendingResumePresentation && pendingResumePresentation.expiresAt >= Date.now()
+      ? pendingResumePresentation
+      : null;
+  pendingResumePresentation = null;
 
   const checklistChips = buildChecklistChips(weekChecklistItems);
   const initialDisruptions = buildActiveDisruptionList(disruptionPalette);
+  const storedDayForKey = selectedDayKeyByScheduleKey.get(schedScrollKey) || '';
+  const todayLocalIso = (() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  })();
+  const todayMatchedDay = days.find((d) => d.isoDate === todayLocalIso || d.key === todayLocalIso);
+  const initialSelectedDayKey =
+    storedDayForKey && days.some((d) => d.key === storedDayForKey)
+      ? storedDayForKey
+      : todayMatchedDay
+        ? todayMatchedDay.key
+        : days[0]?.key || 'man';
+
+  const incomingDirectOverlays = healedIncoming.list.filter((b) => b._isStaffOverlay);
+  const cleanIncomingOwnAndCommon = healedIncoming.list.filter((b) => !b._isStaffOverlay);
+  const normalizedAvailableOverlays = normalizeScheduleForColumns(
+    (Array.isArray(staffOverlayBlocks) && staffOverlayBlocks.length > 0
+      ? staffOverlayBlocks
+      : incomingDirectOverlays
+    ).map((b) => ({ ...b })),
+    customDays
+  );
+
+  const hasWeekendItemsInitially = cleanIncomingOwnAndCommon.some(
+    (b) => b && (b.day === 'lor' || b.day === 'son')
+  );
+  /** @type {'day' | 'weekdays' | 'list' | 'grid'} */
+  const initViewLayout = (() => {
+    const pref = persistedVschedViewPrefs.viewLayout;
+    if (pref === 'list' || pref === 'day') return pref;
+    if (!supportsWeekdaysToggle) return 'grid';
+    const explicitSpan = explicitWeekSpanByScheduleKey.get(schedScrollKey);
+    if (explicitSpan) return explicitSpan;
+    return hasWeekendItemsInitially ? 'grid' : 'weekdays';
+  })();
+  const initShowStaff = isStaffOnlyTrack ? true : persistedVschedViewPrefs.showStaffItems;
+  const initShowBookings =
+    incomingDirectOverlays.length > 0 ? true : persistedVschedViewPrefs.showBookingOverlay;
+  /** @type {'staff' | 'student'} */
+  const initPreviewAud = initShowStaff || initShowBookings ? 'staff' : 'student';
+
   const state = {
-    items: normalizeScheduleForColumns(healedIncoming.list, customDays),
+    items: normalizeScheduleForColumns(cleanIncomingOwnAndCommon, customDays),
+    availableOverlayBlocks: normalizedAvailableOverlays,
+    supportsWeekdaysToggle,
+    recordExplicitWeekSpan: (/** @type {'weekdays' | 'grid'} */ span) => {
+      explicitWeekSpanByScheduleKey.set(schedScrollKey, span);
+    },
     editingId: initialEditBlockId || resumedEditId || null,
     /** @type {string | null} */
     unsavedDraftBlockId: null,
-    /** @type {'list' | 'grid'} */
-    viewLayout: persistedVschedViewPrefs.viewLayout,
+    /** @type {'day' | 'weekdays' | 'list' | 'grid'} */
+    viewLayout: initViewLayout,
+    selectedDayKey: initialSelectedDayKey,
     showListPauses: persistedVschedViewPrefs.showListPauses,
+    listFilters: { ...persistedVschedViewPrefs.listFilters },
+    showStaffItems: initShowStaff,
+    showBookingOverlay: initShowBookings,
     /** @type {'staff' | 'student'} */
-    previewAudience: persistedVschedViewPrefs.previewAudience,
+    previewAudience: initPreviewAud,
     showHousePulseModal: false,
     showSpecialSongsToggle: false,
     /** @type {string | null} */
     dayCheckInfoKey: null,
-    showPresentationModal: false,
+    showPresentationModal: Boolean(resumedPres),
     showPaletteEditorModal: false,
     showScheduleImportModal: false,
-    presentationZoom: 'fit',
+    presentationZoom: resumedPres?.zoom || 'fit',
     measuredPresentBodyH: 0,
     startH: TIMELINE_CONFIG.startHour,
     endH: TIMELINE_CONFIG.endHour,
@@ -367,7 +473,16 @@ export function mountVisualScheduleEditor(
         }
       : null;
 
+  const preservePresentationAcrossRemount = () => {
+    if (!state.showPresentationModal) return;
+    pendingResumePresentation = {
+      zoom: state.presentationZoom || 'fit',
+      expiresAt: Date.now() + 2500
+    };
+  };
+
   const closePresentationOverlay = () => {
+    pendingResumePresentation = null;
     state.showPresentationModal = false;
     state.measuredPresentBodyH = 0;
     clearPresentationViewportSync();
@@ -392,8 +507,14 @@ export function mountVisualScheduleEditor(
     if (onChange) onChange(cleanOwn);
   }
 
+  const govCls =
+    governanceState === 'live'
+      ? 'is-governed-live'
+      : governanceState === 'proposal'
+        ? 'is-governed-proposal'
+        : '';
   container.innerHTML = `
-    <div class="vsched-wrap">
+    <div class="vsched-wrap ${govCls}">
       <div class="vsched-top-slot"></div>
       <div class="vsched-main">
         <div class="vsched-pal-slot"></div>
@@ -461,17 +582,30 @@ export function mountVisualScheduleEditor(
       semester,
       effWeekObj
     );
-    const annotatedItems = stats.annotated;
-    const hasAnyStaffItems = annotatedItems.some(
+    const hasAnyStaffItems = stats.annotated.some(
       (b) => !b._isOverwritten && (b.staffOnly || Boolean((b.teacherNote || '').trim()))
     );
+    const hasAnyBookingOverlay = !isStaffOnlyTrack && state.availableOverlayBlocks.length > 0;
+    const activeOverlays =
+      hasAnyBookingOverlay && state.showBookingOverlay ? state.availableOverlayBlocks : [];
+    const annotatedItems =
+      activeOverlays.length > 0 ? [...stats.annotated, ...activeOverlays] : stats.annotated;
+    state.previewAudience =
+      isStaffOnlyTrack || state.showStaffItems || (hasAnyBookingOverlay && state.showBookingOverlay)
+        ? 'staff'
+        : 'student';
     const dayStatusMap = stats.dayStatusMap || {};
 
     const viggoByDay = {};
     const viggoEntriesForWeek = [];
     let viggoSyncedCount = 0;
     if (semester && (mode === 'week_override' || mode === 'special')) {
-      for (const d of days) {
+      const viggoDaysPool =
+        supportsWeekdaysToggle &&
+        !annotatedItems.some((b) => !b._isOverwritten && (b.day === 'lor' || b.day === 'son'))
+          ? DAYS_5
+          : days;
+      for (const d of viggoDaysPool) {
         const iso = datesMap ? datesMap[d.key] || '' : '';
         const fbKey = viggoFallbackPrefix
           ? `${viggoFallbackPrefix}::${d.key}`
@@ -509,20 +643,35 @@ export function mountVisualScheduleEditor(
       if (sm < state.startH * 60) state.startH = Math.max(0, Math.floor(sm / 60));
       if (em > state.endH * 60) state.endH = Math.min(24, Math.ceil(em / 60));
     }
-    const totalHeight = (state.endH - state.startH) * pxPerHour;
+    const effPxPerHour = state.viewLayout === 'day' ? Math.max(pxPerHour, 46) : pxPerHour;
+    const totalHeight = (state.endH - state.startH) * effPxPerHour;
     const hoursArr = [];
     for (let h = state.startH; h <= state.endH; h++) hoursArr.push(h);
 
     const ownEditableBlocks = stripInheritedBlocksForTrackSave(state.items);
 
+    const hasWeekendActivityNow = annotatedItems.some(
+      (b) => !b._isOverwritten && (b.day === 'lor' || b.day === 'son')
+    );
+    const activeGridDays = supportsWeekdaysToggle && state.viewLayout === 'weekdays' ? DAYS_5 : days;
+    const activeListDays =
+      supportsWeekdaysToggle &&
+      !hasWeekendActivityNow &&
+      explicitWeekSpanByScheduleKey.get(schedScrollKey) !== 'grid'
+        ? DAYS_5
+        : days;
+
     topSlot.innerHTML = renderVisualScheduleTopHeaderHtml({
       items: state.items,
       readOnly,
+      isStaffOnlyTrack,
       allowClearSchedule,
       contextBadge,
       contextTone,
       compactHeader,
       moreMenuItems,
+      supportsWeekdaysToggle,
+      hasWeekendActivity: hasWeekendActivityNow,
       viewLayout: state.viewLayout,
       stats,
       viggoEntriesForWeek,
@@ -533,14 +682,30 @@ export function mountVisualScheduleEditor(
       weekNum,
       mode,
       hasAnyStaffItems,
+      hasAnyBookingOverlay,
+      showStaffItems: state.showStaffItems,
+      showBookingOverlay: state.showBookingOverlay,
       previewAudience: state.previewAudience,
       title,
       emptyStarterActions
     });
+    if (!days.some((d) => d.key === state.selectedDayKey)) {
+      state.selectedDayKey = days[0]?.key || 'man';
+    }
+    selectedDayKeyByScheduleKey.set(schedScrollKey, state.selectedDayKey);
+
     updatePersistedVschedPrefs({
-      previewAudience: /** @type {'staff' | 'student'} */ (state.previewAudience)
+      ...(isStaffOnlyTrack
+        ? {}
+        : {
+            showStaffItems: state.showStaffItems,
+            showBookingOverlay: state.showBookingOverlay,
+            previewAudience: /** @type {'staff' | 'student'} */ (state.previewAudience)
+          }),
+      viewLayout: /** @type {'day' | 'weekdays' | 'list' | 'grid'} */ (state.viewLayout),
+      listFilters: { ...state.listFilters },
+      showListPauses: state.listFilters.pause
     });
-    updatePersistedVschedPrefs({ viewLayout: /** @type {'list' | 'grid'} */ (state.viewLayout) });
 
     const hidePalette = state.viewLayout === 'list' || readOnly;
     palSlot.innerHTML = hidePalette
@@ -556,7 +721,7 @@ export function mountVisualScheduleEditor(
 
     if (state.viewLayout === 'list') {
       gridSlot.innerHTML = renderScheduleListViewHtml({
-        days,
+        days: activeListDays,
         annotatedItems,
         stats,
         dayStatusMap,
@@ -568,18 +733,23 @@ export function mountVisualScheduleEditor(
         semester,
         weekNum,
         mode,
-        showPauses: state.showListPauses,
-        audience: state.previewAudience,
+        showPauses: state.listFilters.pause,
+        listFilters: state.listFilters,
+        audience: isStaffOnlyTrack ? 'staff' : state.previewAudience,
+        showStaffItems: isStaffOnlyTrack ? true : state.showStaffItems,
+        showBookingOverlay: hasAnyBookingOverlay && state.showBookingOverlay,
+        isStaffOnlyTrack,
         readOnly,
         isPresentation: false,
         showCog: Boolean(mode === 'week_override' && onToggleOffDay)
       });
     } else {
       gridSlot.innerHTML = renderVisualScheduleGridHtml({
-        days,
+        days: state.viewLayout === 'day' ? days : activeGridDays,
         stats,
         datesMap,
         holidayMap,
+        teacherMap,
         dayStatusMap,
         travelMeta,
         mode,
@@ -587,13 +757,18 @@ export function mountVisualScheduleEditor(
         viggoByDay,
         totalHeight,
         hoursArr,
-        pxPerHour,
+        pxPerHour: effPxPerHour,
         annotatedItems,
-        previewAudience: state.previewAudience,
+        previewAudience: isStaffOnlyTrack ? 'staff' : state.previewAudience,
+        showStaffItems: isStaffOnlyTrack ? true : state.showStaffItems,
+        showBookingOverlay: hasAnyBookingOverlay && state.showBookingOverlay,
+        isStaffOnlyTrack,
         startH: state.startH,
         semester,
         weekNum,
-        readOnly
+        readOnly,
+        singleDayMode: state.viewLayout === 'day',
+        selectedDayKey: state.selectedDayKey
       });
     }
 
@@ -614,6 +789,7 @@ export function mountVisualScheduleEditor(
                   teachersList,
                   showSpecialSongsToggle: state.showSpecialSongsToggle,
                   inheritedTrackLabel,
+                  trackTransferTargets,
                   onEditInCommonSchedule,
                   onCustomizeCommonBlockOnTrack,
                   onExcludeCommonBlockOnTrack
@@ -697,7 +873,15 @@ export function mountVisualScheduleEditor(
                     mode,
                     hasWeekNav: typeof onNavigateWeek === 'function',
                     presentationLayout: state.viewLayout,
-                    showListPauses: state.showListPauses,
+                    supportsWeekdaysToggle,
+                    selectedDayKey: state.selectedDayKey,
+                    showListPauses: state.listFilters.pause,
+                    listFilters: state.listFilters,
+                    showStaffItems: isStaffOnlyTrack ? true : state.showStaffItems,
+                    showBookingOverlay: hasAnyBookingOverlay && state.showBookingOverlay,
+                    isStaffOnlyTrack,
+                    presentationTracks,
+                    presentationTrackGroups,
                     availableBodyHeightPx: state.measuredPresentBodyH,
                     isNativeFullscreen: isBrowserNativeFullscreen(),
                     canUseNativeFullscreen: supportsBrowserNativeFullscreen()
@@ -706,7 +890,7 @@ export function mountVisualScheduleEditor(
             }</div>
     `;
 
-    if (state.showPresentationModal && state.viewLayout === 'grid' && state.presentationZoom === 'fit') {
+    if (state.showPresentationModal && state.viewLayout !== 'list' && state.presentationZoom === 'fit') {
       const presHost = modalsSlot.querySelector('#vpresent-modal-host');
       const overlayEl = /** @type {HTMLElement | null} */ (
         presHost?.querySelector('#vsched-present-overlay') || null
@@ -731,7 +915,15 @@ export function mountVisualScheduleEditor(
           mode,
           hasWeekNav: typeof onNavigateWeek === 'function',
           presentationLayout: state.viewLayout,
-          showListPauses: state.showListPauses,
+          supportsWeekdaysToggle,
+          selectedDayKey: state.selectedDayKey,
+          showListPauses: state.listFilters.pause,
+          listFilters: state.listFilters,
+          showStaffItems: isStaffOnlyTrack ? true : state.showStaffItems,
+          showBookingOverlay: hasAnyBookingOverlay && state.showBookingOverlay,
+          isStaffOnlyTrack,
+          presentationTracks,
+          presentationTrackGroups,
           availableBodyHeightPx: state.measuredPresentBodyH,
           isNativeFullscreen: isBrowserNativeFullscreen(),
           canUseNativeFullscreen: supportsBrowserNativeFullscreen()
@@ -781,10 +973,12 @@ export function mountVisualScheduleEditor(
       teachersList,
       mode,
       readOnly,
+      isStaffOnlyTrack,
       allowClearSchedule,
       moreMenuItems,
       emptyStarterActions,
       subTracksForExport,
+      viggoEntriesForWeek,
       annotatedItems,
       onRecordScheduleTrash,
       onCreateProposalFromImport,
@@ -792,6 +986,8 @@ export function mountVisualScheduleEditor(
       onNavigateWeek,
       onOpenSpecialDay,
       onSelectCombinedBlock,
+      onSelectPresentationTrack,
+      preservePresentationAcrossRemount,
       onToggleViggoDay,
       onBatchViggoWeek,
       onSaveDisruptionPalette,
@@ -799,6 +995,7 @@ export function mountVisualScheduleEditor(
       onEditInCommonSchedule,
       onCustomizeCommonBlockOnTrack,
       onExcludeCommonBlockOnTrack,
+      onTransferBlockToTrack,
       onMoveBlockToIsoDate,
       onSaveLinkedLesson,
       onBlockMoved,
@@ -816,7 +1013,7 @@ export function mountVisualScheduleEditor(
     bindVisualScheduleDragAndResizeEvents({
       container,
       state,
-      pxPerHour,
+      pxPerHour: effPxPerHour,
       mode,
       readOnly,
       annotatedItems,

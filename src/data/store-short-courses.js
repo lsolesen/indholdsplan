@@ -1138,9 +1138,12 @@ export const shortCoursesStoreSlice = {
 
   /**
    * @param {string} courseId
-   * @param {{ name?: string, icon?: string, color?: string, leaders?: string[] }} [opts]
+   * @param {{ name?: string, icon?: string, color?: string, staffOnly?: boolean, leaders?: string[] }} [opts]
    */
-  async addShortCourseSubTrack(courseId, { name = '', icon = '🎯', color = '#0284c7', leaders = [] } = {}) {
+  async addShortCourseSubTrack(
+    courseId,
+    { name = '', icon = '🎯', color = '#0284c7', staffOnly = false, leaders = [] } = {}
+  ) {
     leaders = Array.isArray(leaders)
       ? this._sanitizeShortCourseTeachers(leaders, this.getShortCourseYear())
       : [];
@@ -1152,8 +1155,9 @@ export const shortCoursesStoreSlice = {
     const created = {
       id: `sctrk-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
       name: String(name || `Spor ${curTracks.length + 1}`).trim() || `Spor ${curTracks.length + 1}`,
-      icon: String(icon || '🎯').trim() || '🎯',
-      color: String(color || '#0284c7'),
+      icon: String(icon || (staffOnly ? '🔒' : '🎯')).trim() || '🎯',
+      color: String(color || (staffOnly ? '#475569' : '#0284c7')),
+      staffOnly: Boolean(staffOnly),
       leaders: Array.isArray(leaders) ? [...leaders] : [],
       schedule: [],
       excludedCommonIds: [],

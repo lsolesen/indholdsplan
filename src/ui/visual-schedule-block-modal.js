@@ -14,6 +14,7 @@ import { BLOCK_COLOR_SWATCHES } from '../domain/schedule-palette.js';
 import { timeToMinutes } from '../domain/schedule-time.js';
 import { stripInheritedBlocksForTrackSave } from '../domain/special-week-tracks.js';
 import { deriveLinkLabel, normalizeLinksArray, renderLinksChipsHtml } from './links-helper.js';
+import { setScheduleBlockClipboard } from './schedule-clipboard.js';
 import { bindMultiSongPickers, renderMultiSongPickerHtml } from './song-picker.js';
 import { bindTeacherMultiSelects, renderTeacherMultiSelectHtml } from './teacher-multiselect.js';
 import { escapeHtml, fdStr, showToast, showUndoToast } from './utils.js';
@@ -109,6 +110,7 @@ export function renderVisualScheduleBlockModalHtml(
     teachersList,
     showSpecialSongsToggle,
     inheritedTrackLabel,
+    trackTransferTargets = [],
     onEditInCommonSchedule,
     onCustomizeCommonBlockOnTrack,
     onExcludeCommonBlockOnTrack
@@ -188,10 +190,16 @@ export function renderVisualScheduleBlockModalHtml(
         ${
           showStaffOnlyToggle
             ? `
-          <label class="vm-staffonly-pill ${b.staffOnly ? 'is-on' : ''}" id="vm-staffonly-lbl" title="Slået til: Brikken vises KUN på lærerskemaet og Lærer-QR (skjules helt på Elev-QR og i officielle PDF-indholdsplaner)">
-            <input type="checkbox" name="staffOnly" id="vm-staffonly-chk" ${b.staffOnly ? 'checked' : ''} />
-            <span>🔒 Kun for lærere</span>
-          </label>
+          <div class="vm-toggles-pair">
+            <label class="vm-confirmed-pill ${!b.tentative ? 'is-on' : 'is-unconfirmed'}" id="vm-confirmed-lbl" title="Slået til: Punktet er bekræftet. Klikket fra: Vises med 💡 og stiplet kant som forslag.">
+              <input type="checkbox" name="confirmed" id="vm-confirmed-chk" ${!b.tentative ? 'checked' : ''} />
+              <span id="vm-confirmed-txt">${!b.tentative ? 'Bekræftet' : '💡 Bekræftet'}</span>
+            </label>
+            <label class="vm-staffonly-pill ${b.staffOnly ? 'is-on' : ''}" id="vm-staffonly-lbl" title="Slået til: Brikken vises KUN på lærerskemaet og Lærer-QR (skjules helt på Elev-QR og i officielle PDF-indholdsplaner)">
+              <input type="checkbox" name="staffOnly" id="vm-staffonly-chk" ${b.staffOnly ? 'checked' : ''} />
+              <span>🔒 Kun for lærere</span>
+            </label>
+          </div>
         `
             : ''
         }
@@ -354,9 +362,10 @@ export function renderVisualScheduleBlockModalHtml(
             </details>
 
             <div style="display:flex;justify-content:space-between;align-items:center;margin-top:1rem;gap:.5rem;">
-              <div style="display:flex;gap:.4rem;">
+              <div style="display:flex;gap:.4rem;flex-wrap:wrap;">
                 <button type="button" class="btn btn-sm btn-danger-outline" id="vm-delete">Slet fra skema</button>
                 <button type="button" class="btn btn-sm btn-outline" id="vm-dup">Duplikér</button>
+                <button type="button" class="btn btn-sm btn-outline" id="vm-copy-clip" title="Kopiér brikken til udklipsholder, så du kan indsætte den i et andet skema">📋 Kopiér</button>
               </div>
               <button type="submit" class="btn btn-primary">Gem ændringer</button>
             </div>
@@ -486,10 +495,39 @@ export function renderVisualScheduleBlockModalHtml(
             }
           </div>
 
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-top:1rem;gap:.5rem;">
-            <div style="display:flex;gap:.4rem;">
-              <button type="button" class="btn btn-sm btn-danger-outline" id="vm-delete">Slet fra skema</button>
-              <button type="button" class="btn btn-sm btn-outline" id="vm-dup">Duplikér</button>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-top:1rem;gap:.5rem;flex-wrap:wrap;">
+            <div style="display:flex;gap:.38rem;align-items:center;flex-wrap:wrap;">
+              <button type="button" class="btn btn-sm btn-danger-outline" id="vm-delete">Slet</button>
+              <button type="button" class="btn btn-sm btn-outline" id="vm-dup" title="Lav en kopi i dette skema">Duplikér</button>
+              <button type="button" class="btn btn-sm btn-outline" id="vm-copy-clip" title="Kopiér brikken til udklipsholder, så den kan sættes ind i et andet spor, forslag eller ugeskema">📋 Kopiér</button>
+              ${
+                Array.isArray(trackTransferTargets) && trackTransferTargets.length > 0
+                  ? `
+                <div class="more-menu-wrap vm-transfer-wrap">
+                  <button type="button" class="btn btn-sm btn-outline" id="vm-transfer-trigger" title="Flyt eller kopiér denne brik direkte over på et andet spor (fx Bookinger eller Fællesskema)">
+                    ↗ Til spor ▾
+                  </button>
+                  <div class="more-menu-dropdown vm-transfer-dropdown hidden" id="vm-transfer-dropdown">
+                    ${trackTransferTargets
+                      .map(
+                        (t, idx) => `
+                      ${idx > 0 ? '<div class="more-menu-sep"></div>' : ''}
+                      <button type="button" class="more-menu-item btn-vm-transfer-track" data-target-track="${escapeHtml(t.id)}" data-transfer-mode="move">
+                        <span>↗ Flyt til ${escapeHtml(t.label)}</span>
+                        <small>Fjerner herfra og lægger over på ${escapeHtml(t.name || t.label)}</small>
+                      </button>
+                      <button type="button" class="more-menu-item btn-vm-transfer-track" data-target-track="${escapeHtml(t.id)}" data-transfer-mode="copy">
+                        <span>📋 Kopiér til ${escapeHtml(t.label)}</span>
+                        <small>Beholder her og lægger en kopi på ${escapeHtml(t.name || t.label)}</small>
+                      </button>
+                    `
+                      )
+                      .join('')}
+                  </div>
+                </div>
+              `
+                  : ''
+              }
             </div>
             <button type="submit" class="btn btn-primary">Gem ændringer</button>
           </div>
@@ -518,6 +556,9 @@ export function renderVisualScheduleBlockModalHtml(
  *   onEditInCommonSchedule: any,
  *   onCustomizeCommonBlockOnTrack: any,
  *   onExcludeCommonBlockOnTrack: any,
+ *   onTransferBlockToTrack?: any,
+ *   onBlockCopiedToClipboard?: any,
+ *   scheduleTitle?: string,
  *   onRecordScheduleTrash: any,
  *   onMoveBlockToIsoDate: any,
  *   onSaveLinkedLesson: any,
@@ -543,6 +584,9 @@ export function bindVisualScheduleBlockModalEvents({
   onEditInCommonSchedule,
   onCustomizeCommonBlockOnTrack,
   onExcludeCommonBlockOnTrack,
+  onTransferBlockToTrack = null,
+  onBlockCopiedToClipboard = null,
+  scheduleTitle = '',
   onRecordScheduleTrash,
   onMoveBlockToIsoDate,
   onSaveLinkedLesson,
@@ -556,6 +600,15 @@ export function bindVisualScheduleBlockModalEvents({
 
   bindMultiSongPickers(container, () => window.__vihSettings?.customSongs || []);
   bindTeacherMultiSelects(container.querySelector('#vm-form'));
+  const confChk = /** @type {HTMLInputElement | null} */ (container.querySelector('#vm-confirmed-chk'));
+  confChk?.addEventListener('change', () => {
+    const isConf = Boolean(confChk.checked);
+    const lbl = container.querySelector('#vm-confirmed-lbl');
+    lbl?.classList.toggle('is-on', isConf);
+    lbl?.classList.toggle('is-unconfirmed', !isConf);
+    const txtEl = container.querySelector('#vm-confirmed-txt');
+    if (txtEl) txtEl.textContent = isConf ? 'Bekræftet' : '💡 Bekræftet';
+  });
 
   container.querySelector('#btn-enable-special-songs')?.addEventListener('click', (ev) => {
     onEnableSpecialSongs();
@@ -755,6 +808,128 @@ export function bindVisualScheduleBlockModalEvents({
     commit([...getItems(), copy]);
   });
 
+  const readCurrentModalBlockSnapshot = () => {
+    const rawOrig = getItems().find((x) => x.id === getEditingId()) || currentBlock;
+    const formEl = /** @type {HTMLFormElement | null} */ (container.querySelector('#vm-form'));
+    if (!formEl || !rawOrig) return rawOrig;
+    const fd = new FormData(formEl);
+    const color = fdStr(fd, 'color') || rawOrig.color || '#2563eb';
+    const r = parseInt(color.slice(1, 3), 16) || 0;
+    const g = parseInt(color.slice(3, 5), 16) || 0;
+    const b = parseInt(color.slice(5, 7), 16) || 0;
+    const textColor = r * 0.299 + g * 0.587 + b * 0.114 > 165 ? '#0f172a' : '#ffffff';
+
+    const rawIso = fd.has('isoDate') ? fdStr(fd, 'isoDate').trim() : '';
+    let resolvedDay = fd.has('day') ? fdStr(fd, 'day') : rawOrig.day;
+    if (rawIso && isCompleteIsoDate(rawIso)) {
+      const localMatch = datesMap ? Object.entries(datesMap).find(([, iso]) => iso === rawIso) : null;
+      if (localMatch) resolvedDay = localMatch[0];
+      else if (days.some((d) => d.key === rawIso)) resolvedDay = rawIso;
+    }
+
+    const newStart = fdStr(fd, 'start') || rawOrig.start;
+    const newEnd = fdStr(fd, 'end') || rawOrig.end;
+    const validTimes = timeToMinutes(newEnd) > timeToMinutes(newStart);
+    const hasStaffToggle = Boolean(container.querySelector('#vm-staffonly-chk'));
+    const staffOnlyVal = hasStaffToggle ? fd.get('staffOnly') === 'on' : Boolean(rawOrig.staffOnly);
+    const hasConfirmedChk = Boolean(container.querySelector('#vm-confirmed-chk'));
+    const tentativeVal = hasConfirmedChk ? fd.get('confirmed') !== 'on' : Boolean(rawOrig.tentative);
+    const chosenType = fdStr(fd, 'type') || rawOrig.type || 'undervisning';
+    const contentField = fd.has('content') ? fdStr(fd, 'content') : null;
+    const teacherNoteVal = fd.has('teacherNote')
+      ? fdStr(fd, 'teacherNote').trim()
+      : rawOrig.teacherNote || '';
+    const hasBlockTeacherPicker = Boolean(container.querySelector('#vm-teachers-section'));
+    const pickedBlockTeachers = hasBlockTeacherPicker
+      ? chosenType === 'pause'
+        ? []
+        : fd
+            .getAll('blockTeachers')
+            .map((v) => String(v).trim())
+            .filter(Boolean)
+      : null;
+
+    let blockLinks = rawOrig.links || [];
+    const linksEl = /** @type {HTMLInputElement | null} */ (container.querySelector('#vm-links-json'));
+    if (linksEl) {
+      try {
+        blockLinks = normalizeLinksArray(JSON.parse(linksEl.value || '[]'));
+      } catch {}
+    }
+    const songsEl = /** @type {HTMLInputElement | null} */ (container.querySelector('#vm-form .les-songs'));
+    const songsFromPicker = songsEl ? songsEl.value : undefined;
+
+    return {
+      ...rawOrig,
+      title: fdStr(fd, 'title').trim() || rawOrig.title,
+      day: resolvedDay,
+      start: validTimes ? newStart : rawOrig.start,
+      end: validTimes ? newEnd : rawOrig.end,
+      type: chosenType,
+      ubakPct: chosenType === 'undervisning' && !staffOnlyVal ? Number(fd.get('ubakPct') || 0) : 0,
+      staffOnly: staffOnlyVal,
+      tentative: tentativeVal,
+      teacherNote: teacherNoteVal,
+      color,
+      textColor,
+      note: fd.has('note') ? fdStr(fd, 'note').trim() : rawOrig.note || '',
+      ...(pickedBlockTeachers !== null ? { teachers: pickedBlockTeachers } : {}),
+      ...(contentField !== null ? { content: contentField.trim() } : {}),
+      links: blockLinks,
+      songs: currentLink ? '' : songsFromPicker !== undefined ? songsFromPicker : rawOrig.songs || ''
+    };
+  };
+
+  container.querySelector('#vm-copy-clip')?.addEventListener('click', () => {
+    const snap = readCurrentModalBlockSnapshot();
+    if (!snap) return;
+    const entry = setScheduleBlockClipboard(snap, {
+      datesMap,
+      days,
+      sourceTitle: scheduleTitle
+    });
+    if (entry) {
+      if (isUnsavedDraft()) {
+        cancelOrCloseBlockModal();
+      } else {
+        clearEditingState();
+        if (typeof onBlockCopiedToClipboard === 'function') onBlockCopiedToClipboard();
+      }
+      showToast(`📋 Kopierede "${entry.block.title}" — klik "📥 Indsæt" på det skema, hvor den skal ind`);
+    }
+  });
+
+  const transferTrig = container.querySelector('#vm-transfer-trigger');
+  const transferDrop = container.querySelector('#vm-transfer-dropdown');
+  transferTrig?.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    transferDrop?.classList.toggle('hidden');
+  });
+
+  container.querySelectorAll('.btn-vm-transfer-track').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      transferDrop?.classList.add('hidden');
+      if (typeof onTransferBlockToTrack !== 'function') return;
+      const targetTrackId = /** @type {HTMLElement} */ (btn).dataset.targetTrack || '';
+      const transferMode = /** @type {HTMLElement} */ (btn).dataset.transferMode === 'copy' ? 'copy' : 'move';
+      if (!targetTrackId) return;
+      const snap = readCurrentModalBlockSnapshot();
+      if (!snap) return;
+      const wasDraft = isUnsavedDraft();
+      const remainingOwn = stripInheritedBlocksForTrackSave(
+        getItems().filter((x) => x.id !== getEditingId())
+      );
+      clearEditingState();
+      await onTransferBlockToTrack({
+        block: snap,
+        targetTrackId,
+        transferMode,
+        remainingSourceBlocks: remainingOwn,
+        wasUnsavedDraft: wasDraft
+      });
+    });
+  });
+
   container.querySelector('#vm-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const fd = new FormData(/** @type {HTMLFormElement} */ (e.target));
@@ -822,6 +997,8 @@ export function bindVisualScheduleBlockModalEvents({
     const cancelsNormal = fd.get('cancelsNormal') === 'on';
     const hasStaffToggle = Boolean(container.querySelector('#vm-staffonly-chk'));
     const staffOnlyVal = hasStaffToggle ? fd.get('staffOnly') === 'on' : Boolean(rawOrig.staffOnly);
+    const hasConfirmedChk = Boolean(container.querySelector('#vm-confirmed-chk'));
+    const tentativeVal = hasConfirmedChk ? fd.get('confirmed') !== 'on' : Boolean(rawOrig.tentative);
     const teacherNoteVal = fd.has('teacherNote')
       ? fdStr(fd, 'teacherNote').trim()
       : rawOrig.teacherNote || '';
@@ -844,6 +1021,7 @@ export function bindVisualScheduleBlockModalEvents({
       type: chosenType,
       ubakPct: chosenType === 'undervisning' && !staffOnlyVal ? Number(fd.get('ubakPct') || 0) : 0,
       staffOnly: staffOnlyVal,
+      tentative: tentativeVal,
       teacherNote: teacherNoteVal,
       color,
       textColor,

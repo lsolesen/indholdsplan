@@ -41,10 +41,9 @@ function renderStaticBlockHtml(
   const baseSub = link?.kind === 'single' && link.lesson?.title ? link.lesson.title : b.note || '';
   const tNote = isStaffView && (b.teacherNote || '').trim() ? `🔒 ${b.teacherNote.trim()}` : '';
   const linkedSub = [baseSub, tNote].filter(Boolean).join(' · ');
+  const baseTitle = b.tentative ? `💡 ${b.title || ''}` : b.title || '';
   const dispTitle =
-    isStaffView && b.staffOnly && !String(b.title || '').startsWith('🔒')
-      ? `🔒 ${b.title || ''}`
-      : b.title || '';
+    isStaffView && b.staffOnly && !String(baseTitle).startsWith('🔒') ? `🔒 ${baseTitle}` : baseTitle;
   const staffBorder = isStaffView && b.staffOnly ? 'outline:1.5px dashed rgba(255,255,255,0.85);' : '';
 
   return `
@@ -199,7 +198,9 @@ export function openBrandedWeekPrint({
   weekNum = null,
   baseSchedule = null,
   layout = 'grid',
+  selectedDayKey = '',
   showListPauses = true,
+  listFilters = null,
   audience = 'staff'
 }) {
   const wkObj = semester && weekNum ? (semester.weeks || []).find((w) => w.week === Number(weekNum)) : null;
@@ -211,12 +212,28 @@ export function openBrandedWeekPrint({
     semester,
     wkObj
   );
-  const daysForList = customDays || (dayCount === 7 ? DAYS_7 : DAYS_5);
+  const allDaysForPrint = customDays || (dayCount === 7 ? DAYS_7 : DAYS_5);
   const datesMapForList = customDays
     ? Object.fromEntries(customDays.map((c) => [c.key, c.isoDate]))
     : semester && weekNum
       ? getWeekDatesMap(semester, weekNum)
       : null;
+  const chosenSingleDay =
+    layout === 'day'
+      ? allDaysForPrint.find((d) => d.key === selectedDayKey) || allDaysForPrint[0] || null
+      : null;
+  const daysForList = chosenSingleDay ? [chosenSingleDay] : allDaysForPrint;
+  const singleDayCustomCols = chosenSingleDay
+    ? [
+        {
+          ...chosenSingleDay,
+          isoDate: chosenSingleDay.isoDate || datesMapForList?.[chosenSingleDay.key] || ''
+        }
+      ]
+    : customDays;
+  const printTitle = chosenSingleDay
+    ? `${title} — ${chosenSingleDay.label}${datesMapForList?.[chosenSingleDay.key] ? ` (${formatShortDayMonth(datesMapForList[chosenSingleDay.key])})` : ''}`
+    : title;
 
   const hasStaffItems = (stats.annotated || schedule || []).some(
     (b) => b && !b._isOverwritten && (b.staffOnly || (b.teacherNote || '').trim())
@@ -230,14 +247,15 @@ export function openBrandedWeekPrint({
           semester,
           weekNum,
           showPauses: showListPauses,
+          listFilters,
           audience: aud
         })
       : renderStaticVisualScheduleHtml(schedule, {
-          dayCount,
-          customDays,
+          dayCount: chosenSingleDay ? 1 : dayCount,
+          customDays: singleDayCustomCols,
           travelMeta,
           autoFit: true,
-          targetHeightPx: 575,
+          targetHeightPx: chosenSingleDay ? 780 : 575,
           semester,
           weekNum,
           baseSchedule,
@@ -264,9 +282,9 @@ export function openBrandedWeekPrint({
 <html lang="da">
 <head>
 <meta charset="UTF-8" />
-<title>${escapeHtml(title)} — Vejle Idrætshøjskole</title>
+<title>${escapeHtml(printTitle)} — Vejle Idrætshøjskole</title>
 <style>
-  @page { size: A4 ${layout === 'list' ? 'portrait' : 'landscape'}; margin: 8mm; }
+  @page { size: A4 ${layout === 'list' || layout === 'day' ? 'portrait' : 'landscape'}; margin: 8mm; }
   * { box-sizing: border-box; }
   html, body { margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #0f172a; background: #fff; }
   .print-toolbar { background: #0f172a; color: #fff; padding: 10px 18px; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
@@ -312,7 +330,7 @@ export function openBrandedWeekPrint({
   .brand-footer { margin-top: 6px; display: flex; justify-content: space-between; font-size: 10px; color: #64748b; }
   @media print {
     .no-print { display: none !important; }
-    .sheet { margin: 0; max-width: none; padding: 0; width: 100%; ${layout === 'list' ? '' : 'height: 194mm; justify-content: space-between; page-break-after: avoid;'} }
+    .sheet { margin: 0; max-width: none; padding: 0; width: 100%; ${layout === 'list' ? '' : layout === 'day' ? 'height: 276mm; justify-content: space-between; page-break-after: avoid;' : 'height: 194mm; justify-content: space-between; page-break-after: avoid;'} }
   }
 </style>
 </head>
@@ -339,7 +357,7 @@ export function openBrandedWeekPrint({
         ${logoHtml}
         <div>
           <div class="school-name">${escapeHtml(window.__vihSettings?.schoolName || 'Vejle Idrætshøjskole')} · ${escapeHtml(semesterTitle || 'Forår 2027')}</div>
-          <h1>${escapeHtml(title)}${hasStaffItems ? `<span class="staff-tag ${startOnStudent ? 'hidden' : ''}" id="hdr-staff-tag">🔒 LÆRERUDGAVE</span>` : ''}</h1>
+          <h1>${escapeHtml(printTitle)}${hasStaffItems ? `<span class="staff-tag ${startOnStudent ? 'hidden' : ''}" id="hdr-staff-tag">🔒 LÆRERUDGAVE</span>` : ''}</h1>
         </div>
       </div>
       <div class="meta-right">

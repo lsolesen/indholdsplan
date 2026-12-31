@@ -1,4 +1,6 @@
+import { createUniqueScheduleBlockId } from '../domain/schedule-block-id.js';
 import { formatScheduleBlockTypeLabel } from '../domain/schedule-palette.js';
+import { stripInheritedBlocksForTrackSave } from '../domain/special-week-tracks.js';
 import { filterEligiblePlanModules, renderModulePlanFilterPillsHtml } from './module-plan-filter.js';
 /**
  * Enkeltkursus-arbejdsrum for et Kort Højskolekursus (`src/ui/short-course-detail.js`).
@@ -33,6 +35,7 @@ import {
   createProposalFromImportedSchedule,
   getSelectedProposalId,
   promptAndCreateScheduleProposal,
+  promptAndRenameLiveSchedule,
   renderProposalsBarHtml
 } from './proposals-bar.js';
 import { bindRichEditors, createRichEditorHtml, sanitizeHtmlBasic } from './rich-editor.js';
@@ -40,13 +43,21 @@ import { openShortCourseShareModal } from './share-modal.js';
 import { openShortCourseOfficialPrint } from './short-course-print.js';
 import {
   bindSpecialWeekSubTracksEvents,
+  buildPresentationSubTrackOptions,
   promptAndCreateSubTrack,
   renderSpecialWeekSubTracksBarHtml,
   resolveActiveSpecialWeekTrackContext,
   setSelectedSpecialWeekSubTrack
 } from './special-week-tracks-bar.js';
 import { bindTeacherMultiSelects, renderTeacherMultiSelectHtml } from './teacher-multiselect.js';
-import { escapeHtml, fdStr, showToast, showUndoToast, teacherNames } from './utils.js';
+import {
+  escapeHtml,
+  fdStr,
+  renderShareButtonInnerHtml,
+  showToast,
+  showUndoToast,
+  teacherNames
+} from './utils.js';
 import { mountVisualScheduleEditor } from './visual-schedule.js';
 
 const CHEVRON_SVG =
@@ -127,8 +138,8 @@ export function renderShortCourseDetailView({
                   title="${comp.approvedBeforeStart ? `Godkendt ${formatDanishDate(course.approvedDate)} af ${course.approvedBy || yearDoc.defaultApprover}` : 'Registrér godkendelse af indholdsplanen før kursusstart'}">
             ${comp.approvedBeforeStart ? `✓ Godkendt (${escapeHtml(formatDanishDate(course.approvedDate))})` : '✍️ Godkend indholdsplan'}
           </button>
-          <button type="button" class="btn btn-sm ${anyShareActive ? 'btn-primary' : 'btn-outline'}" id="btn-sc-open-shares">
-            📱 ${anyShareActive ? 'QR & Links ✓' : 'QR & Del (3 links)'}
+          <button type="button" class="btn btn-sm ${anyShareActive ? 'btn-primary' : 'btn-outline'}" id="btn-sc-open-shares" title="Del kursusskema, moduloversigt eller ministerieplan via link og QR">
+            ${renderShareButtonInnerHtml(anyShareActive, 'Del')}
           </button>
           <button type="button" class="btn btn-sm btn-outline" id="btn-sc-print-official">
             🖨 Officiel PDF
@@ -660,19 +671,26 @@ function mountShortCourseInteractiveZone({ zoneEl, store, courseId, onOpenShared
   );
   const chipPool = primaryLeaders.length > 0 ? primaryLeaders : allActiveTeachers.slice(0, 8);
 
+  const isOnStaffOnlyTrack = Boolean(trackCtx.mode === 'track' && trackCtx.activeSubTrack?.staffOnly);
+
   zoneEl.innerHTML = `
-    <!-- 3. VISUEL SKEMAEDITOR MED FÆLLES UGERAMME, SPOR & SKEMAEKSEMPLER -->
+    <!-- 3. VISUEL SKEMAEDITOR MED FÆLLES UGERAMME, SPOR & SKEMAFORSLAG -->
     <div class="card vsched-card-tight">
-      <div id="sc-proposals-host">${renderProposalsBarHtml({
-        targetKind: 'short_course',
-        targetId: course.id,
-        proposals: scProposals,
-        activeProposalId: activePropId,
-        liveLabel: trackCtx.hasTracks ? 'Gældende Fællesskema' : 'Gældende',
-        scopePrefix: trackCtx.hasTracks ? '🌐 Fællesskema:' : '',
-        hideWhenEmpty: true
-      })}</div>
       <div id="sc-subtracks-host">${renderSpecialWeekSubTracksBarHtml(course, trackCtx, combinedTeachers, customDays, activeProp ? activeProp.name : '')}</div>
+      <div id="sc-proposals-host">${
+        trackCtx.mode === 'common'
+          ? renderProposalsBarHtml({
+              targetKind: 'short_course',
+              targetId: course.id,
+              proposals: scProposals,
+              activeProposalId: activePropId,
+              liveLabel: trackCtx.hasTracks ? 'Fællesskema' : 'Kursusskema',
+              liveScheduleName: course.liveScheduleName || '',
+              scopePrefix: trackCtx.hasTracks ? '🌐 Fællesskema:' : '📋 Skema:',
+              hideWhenEmpty: true
+            })
+          : ''
+      }</div>
       <div id="sc-vsched-host"></div>
     </div>
 
@@ -928,12 +946,39 @@ function mountShortCourseInteractiveZone({ zoneEl, store, courseId, onOpenShared
     targetKind: 'short_course',
     targetId: course.id,
     proposals: scProposals,
+    liveScheduleName: course.liveScheduleName || '',
+    defaultLiveLabel: trackCtx.hasTracks ? 'Fællesskema' : 'Kursusskema',
     onRerender: rerenderZone
   });
   bindSpecialWeekSubTracksEvents(zoneEl, store, course, trackCtx, {
     onRerender: rerenderZone,
     entityKind: 'short_course'
   });
+
+  const buildSwTrackTransferTargets = () => {
+    if (!trackCtx.hasTracks || trackCtx.mode === 'all') return [];
+    const fmtTrk = (tr) => ({
+      id: tr.id,
+      name: tr.name,
+      label: `${tr.staffOnly && !String(tr.icon || '').includes('🔒') ? '🔒 ' : ''}${tr.icon} ${tr.name}`,
+      isStaffOnly: Boolean(tr.staffOnly)
+    });
+    if (trackCtx.mode === 'common') {
+      return trackCtx.subTracks.map(fmtTrk);
+    }
+    if (trackCtx.mode === 'track' && trackCtx.activeSubTrack) {
+      return [
+        {
+          id: '__common__',
+          name: 'Fællesskema',
+          label: activeProp ? `🌐 Fællesskema (${activeProp.name})` : '🌐 Fællesskema',
+          isStaffOnly: false
+        },
+        ...trackCtx.subTracks.filter((tr) => tr.id !== trackCtx.activeSubTrack.id).map(fmtTrk)
+      ];
+    }
+    return [];
+  };
 
   const saveScheduleTarget = async (newSched, silent = false) => {
     if (activeProp && trackCtx.mode === 'common') {
@@ -1029,7 +1074,7 @@ function mountShortCourseInteractiveZone({ zoneEl, store, courseId, onOpenShared
       : trackCtx.mode === 'all'
         ? '👁️ Alle spor samlet'
         : activeProp
-          ? `💡 Eksempel: ${activeProp.name}`
+          ? `💡 Forslag: ${activeProp.name}`
           : trackCtx.hasTracks
             ? '🌐 Fællesskema'
             : '✓ Gældende kursusskema';
@@ -1045,13 +1090,39 @@ function mountShortCourseInteractiveZone({ zoneEl, store, courseId, onOpenShared
       endDate: course.endDate,
       endTime: course.endTime
     },
-    title: course.title,
+    title:
+      trackCtx.mode === 'track' && trackCtx.activeSubTrack
+        ? `${course.title} — ${trackCtx.activeSubTrack.name}`
+        : activeProp && trackCtx.mode === 'common'
+          ? `${course.title} — ${activeProp.name}`
+          : course.title,
     subtitle: formatSpecialDateTimeSpan(course),
     semesterTitle: yrDoc.label,
     teachersList: combinedTeachers,
     contextBadge,
     contextTone: trackCtx.mode === 'track' ? 'track' : activeProp ? 'draft' : 'live',
     allowClearSchedule: trackCtx.mode !== 'all',
+    isStaffOnlyTrack: isOnStaffOnlyTrack,
+    staffOverlayBlocks: trackCtx.staffOverlayBlocks || [],
+    governanceState:
+      trackCtx.mode === 'common' &&
+      (scProposals.length > 0 || Boolean((course.liveScheduleName || '').trim()))
+        ? activeProp
+          ? 'proposal'
+          : 'live'
+        : '',
+    governanceLabel: activeProp ? activeProp.name : course.liveScheduleName || course.title,
+    onRenameLiveSchedule:
+      trackCtx.mode === 'common'
+        ? () =>
+            promptAndRenameLiveSchedule(store, {
+              targetKind: 'short_course',
+              targetId: course.id,
+              currentName: course.liveScheduleName || '',
+              defaultLabel: trackCtx.hasTracks ? 'Fællesskema' : 'Kursusskema',
+              onRerender: rerenderZone
+            })
+        : null,
     subTracksForExport: trackCtx.subTracks || [],
     onCreateProposalFromImport: (blocks, propLabel) =>
       createProposalFromImportedSchedule(store, {
@@ -1091,25 +1162,36 @@ function mountShortCourseInteractiveZone({ zoneEl, store, courseId, onOpenShared
     },
     moreMenuItems: [
       {
-        label: '📱 QR-koder & Delingslinks (3 visninger)...',
+        label: '🔗 Del kursus (Links & QR-koder)...',
         sub: 'Kursist-skema, Moduloversigt & Officiel Ministerie-plan',
         onClick: () => openShortCourseShareModal(store, course.id, 'schedule')
       },
-      {
-        dividerBefore: true,
-        label: '💡 + Nyt skemaeksempel / udkast...',
-        onClick: () =>
-          promptAndCreateScheduleProposal(store, {
-            targetKind: 'short_course',
-            targetId: course.id,
-            proposals: scProposals,
-            basis: 'current',
-            onRerender: rerenderZone
-          })
-      },
+      ...(trackCtx.mode === 'common'
+        ? [
+            {
+              dividerBefore: true,
+              label: '💡 + Nyt skemaforslag...',
+              onClick: () =>
+                promptAndCreateScheduleProposal(store, {
+                  targetKind: 'short_course',
+                  targetId: course.id,
+                  proposals: scProposals,
+                  basis: 'current',
+                  onRerender: rerenderZone
+                })
+            }
+          ]
+        : []),
       {
         label: '🔀 + Tilføj spor (fx Voksne / Børn)...',
         onClick: () => promptAndCreateSubTrack(store, course, trackCtx, rerenderZone, 'short_course')
+      },
+      {
+        label: '🔒 + Tilføj internt booking- / lærerspor...',
+        onClick: () =>
+          promptAndCreateSubTrack(store, course, trackCtx, rerenderZone, 'short_course', {
+            defaultStaffOnly: true
+          })
       },
       ...(trackCtx.mode !== 'all'
         ? [
@@ -1145,6 +1227,79 @@ function mountShortCourseInteractiveZone({ zoneEl, store, courseId, onOpenShared
       trackCtx.mode === 'track' && trackCtx.activeSubTrack
         ? `${trackCtx.activeSubTrack.icon} ${trackCtx.activeSubTrack.name}`
         : course.title,
+    trackTransferTargets: buildSwTrackTransferTargets(),
+    onTransferBlockToTrack: async ({
+      block,
+      targetTrackId,
+      transferMode,
+      remainingSourceBlocks,
+      wasUnsavedDraft
+    }) => {
+      flushAllPendingSaves();
+      const latestYr = store.getShortCourseYear() || yrDoc;
+      const latestCourse = (latestYr?.courses || []).find((c) => c.id === course.id) || course;
+      const prevSourceSnapshot = stripInheritedBlocksForTrackSave(shownSchedule).map((x) => ({ ...x }));
+      const targetTrk =
+        targetTrackId === '__common__'
+          ? null
+          : (latestCourse.subTracks || []).find((t) => t.id === targetTrackId) || null;
+      if (targetTrackId !== '__common__' && !targetTrk) return;
+
+      const prevTargetSnapshot =
+        targetTrackId === '__common__'
+          ? (activeProp ? activeProp.schedule || [] : latestCourse.schedule || []).map((x) => ({ ...x }))
+          : (targetTrk?.schedule || []).map((x) => ({ ...x }));
+
+      const cleanBase = stripInheritedBlocksForTrackSave([{ ...block, id: 'tmp-xfer' }])[0] || { ...block };
+      const clonedForTarget = {
+        ...cleanBase,
+        id: createUniqueScheduleBlockId('blk'),
+        ...(targetTrk?.staffOnly ? { staffOnly: true } : {})
+      };
+
+      if (transferMode === 'move' && !wasUnsavedDraft) {
+        await saveScheduleTarget(remainingSourceBlocks, true);
+      }
+
+      const saveToTarget = async (schedArr, silent = false) => {
+        if (targetTrackId === '__common__') {
+          if (activeProp) {
+            await store.updateScheduleProposal(
+              {
+                targetKind: 'short_course',
+                targetId: course.id,
+                proposalId: activeProp.id,
+                updates: { schedule: schedArr }
+              },
+              silent
+            );
+          } else {
+            await store.updateShortCourse(course.id, { schedule: schedArr }, silent);
+          }
+        } else {
+          await store.updateShortCourseSubTrack(course.id, targetTrackId, { schedule: schedArr }, silent);
+        }
+      };
+
+      await saveToTarget([...prevTargetSnapshot, clonedForTarget], false);
+      const targetLabel =
+        targetTrackId === '__common__'
+          ? '🌐 Fællesskema'
+          : `${targetTrk?.icon || '🎯'} ${targetTrk?.name || 'Spor'}`;
+      showUndoToast(
+        transferMode === 'move'
+          ? `↗ Flyttede "${clonedForTarget.title}" til ${targetLabel}`
+          : `📋 Kopierede "${clonedForTarget.title}" til ${targetLabel}`,
+        async () => {
+          if (transferMode === 'move' && !wasUnsavedDraft) {
+            await saveScheduleTarget(prevSourceSnapshot, true);
+          }
+          await saveToTarget(prevTargetSnapshot, false);
+          rerenderZone();
+        }
+      );
+      rerenderZone();
+    },
     onEditInCommonSchedule: (cbid) => {
       flushAllPendingSaves();
       const matchedSharedBlk = mergedCommon.find((b) => String(b._commonBlockId || b.id) === String(cbid));
@@ -1175,6 +1330,14 @@ function mountShortCourseInteractiveZone({ zoneEl, store, courseId, onOpenShared
       } else {
         await store.excludeSharedWeekBlockOnShortCourse(course.id, cbid);
       }
+    },
+    presentationTrackGroups: trackCtx.hasTracks
+      ? [{ ariaLabel: 'Vælg spor', options: buildPresentationSubTrackOptions(trackCtx) }]
+      : [],
+    onSelectPresentationTrack: (targetTrackId) => {
+      flushAllPendingSaves();
+      setSelectedSpecialWeekSubTrack(course.id, targetTrackId);
+      rerenderZone();
     },
     onSelectCombinedBlock: (blk) => {
       flushAllPendingSaves();

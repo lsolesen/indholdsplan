@@ -4,6 +4,7 @@
 import { formatChecklistWeekSpanShort } from '../domain/calendar-engine.js';
 import { DISRUPTION_PALETTE, NORMAL_PALETTE, SPECIAL_WEEK_PALETTE } from '../domain/schedule-palette.js';
 import { stripInheritedBlocksForTrackSave } from '../domain/special-week-tracks.js';
+import { getScheduleBlockClipboard } from './schedule-clipboard.js';
 import { escapeHtml } from './utils.js';
 
 /** @type {Record<string, boolean>} */
@@ -124,11 +125,14 @@ export function renderVisualSchedulePaletteHtml({
  * @param {{
  *   items: any,
  *   readOnly: any,
+ *   isStaffOnlyTrack?: boolean,
  *   allowClearSchedule: any,
  *   contextBadge: any,
  *   contextTone: any,
  *   compactHeader: any,
  *   moreMenuItems: any,
+ *   supportsWeekdaysToggle?: boolean,
+ *   hasWeekendActivity?: boolean,
  *   viewLayout: any,
  *   stats: any,
  *   viggoEntriesForWeek: any,
@@ -139,6 +143,9 @@ export function renderVisualSchedulePaletteHtml({
  *   weekNum: any,
  *   mode: any,
  *   hasAnyStaffItems: any,
+ *   hasAnyBookingOverlay?: boolean,
+ *   showStaffItems?: boolean,
+ *   showBookingOverlay?: boolean,
  *   previewAudience: any,
  *   title: any,
  *   emptyStarterActions: any
@@ -147,11 +154,14 @@ export function renderVisualSchedulePaletteHtml({
 export function renderVisualScheduleTopHeaderHtml({
   items,
   readOnly,
+  isStaffOnlyTrack = false,
   allowClearSchedule,
   contextBadge,
   contextTone,
   compactHeader,
   moreMenuItems,
+  supportsWeekdaysToggle = false,
+  hasWeekendActivity = false,
   viewLayout,
   stats,
   viggoEntriesForWeek,
@@ -162,6 +172,9 @@ export function renderVisualScheduleTopHeaderHtml({
   weekNum,
   mode,
   hasAnyStaffItems,
+  hasAnyBookingOverlay = false,
+  showStaffItems = true,
+  showBookingOverlay = false,
   previewAudience,
   title,
   emptyStarterActions
@@ -181,9 +194,26 @@ export function renderVisualScheduleTopHeaderHtml({
     {
       id: '__print_schedule__',
       label: '🖨 Udskriv skema (A4)...',
-      sub: viewLayout === 'list' ? 'Printvenlig dag-for-dag liste' : 'Printvenligt A4-ugeskema'
+      sub:
+        viewLayout === 'list'
+          ? 'Printvenlig dag-for-dag liste (med valgte filtre)'
+          : viewLayout === 'day'
+            ? 'Printvenligt A4-dagsskema for valgt dag'
+            : viewLayout === 'weekdays'
+              ? 'Printvenligt A4-hverdagsskema (Man–Fre)'
+              : 'Printvenligt A4-ugeskema'
     },
     ...customMoreItems.map((it, idx) => (idx === 0 ? { dividerBefore: true, ...it } : it)),
+    ...(!readOnly && getScheduleBlockClipboard()
+      ? [
+          {
+            id: '__paste_clipboard_block__',
+            dividerBefore: true,
+            label: `📥 Indsæt kopieret: "${getScheduleBlockClipboard()?.block?.title || 'Modul'}"`,
+            sub: `${getScheduleBlockClipboard()?.block?.start || ''}–${getScheduleBlockClipboard()?.block?.end || ''}${getScheduleBlockClipboard()?.sourceTitle ? ` (fra ${getScheduleBlockClipboard()?.sourceTitle})` : ''}`
+          }
+        ]
+      : []),
     ...(!readOnly
       ? [
           {
@@ -206,7 +236,15 @@ export function renderVisualScheduleTopHeaderHtml({
       : [])
   ];
 
-  const statsPillsHtml = `
+  const staffTrackCount = items.filter((b) => !b._isOverwritten).length;
+  const statsPillsHtml = isStaffOnlyTrack
+    ? `
+      <div class="vsched-stats">
+        <span class="vstat" style="background:#f1f5f9;color:#334155;border-color:#cbd5e1;">🔒 Internt lærerspor · <strong>${staffTrackCount}</strong> ${staffTrackCount === 1 ? 'booking' : 'bookinger'}</span>
+        <span class="small muted">Skjult for elever og tæller ikke med i UBAK</span>
+      </div>
+    `
+    : `
       <div class="vsched-stats">
         <span class="vstat ${stats.hours >= 21 ? 'ok' : 'warn'}"><strong>${stats.hours}</strong> UV-timer</span>
         <span class="vstat"><strong>${stats.samvaerHours}</strong> t. pæd. samvær</span>
@@ -225,8 +263,33 @@ export function renderVisualScheduleTopHeaderHtml({
       </div>
     `;
 
+  const clipEntry = !readOnly ? getScheduleBlockClipboard() : null;
+  const clipShortTitle = clipEntry
+    ? String(clipEntry.block.title || 'Modul').length > 18
+      ? `${String(clipEntry.block.title || 'Modul').slice(0, 17)}…`
+      : String(clipEntry.block.title || 'Modul')
+    : '';
+  const pastePillHtml = clipEntry
+    ? `
+        <div class="vsched-paste-pill-group">
+          <button type="button"
+                  class="btn btn-outline btn-sm btn-vsched-paste-clip"
+                  id="btn-vsched-paste-clip"
+                  title="Indsæt kopieret brik: ${escapeHtml(clipEntry.block.title)} (${escapeHtml(clipEntry.block.start)}–${escapeHtml(clipEntry.block.end)})${clipEntry.sourceTitle ? ` · Kopieret fra ${escapeHtml(clipEntry.sourceTitle)}` : ''}">
+            📥 Indsæt "${escapeHtml(clipShortTitle)}"
+          </button>
+          <button type="button"
+                  class="btn btn-outline btn-sm btn-vsched-clear-clip"
+                  id="btn-vsched-clear-clip"
+                  title="Ryd udklipsholder"
+                  aria-label="Ryd udklipsholder">×</button>
+        </div>
+      `
+    : '';
+
   const utilityCornerHtml = `
       <div class="vsched-utility-corner">
+        ${pastePillHtml}
         ${extraActionsHtml}
         ${
           semester && weekNum && mode === 'week_override'
@@ -236,22 +299,52 @@ export function renderVisualScheduleTopHeaderHtml({
             : ''
         }
         ${
-          hasAnyStaffItems
+          !isStaffOnlyTrack && (hasAnyStaffItems || hasAnyBookingOverlay)
             ? `
-          <div class="seg-group vsched-aud-toggle" role="group" aria-label="Skift mellem lærer- og elevudgave">
-            <button type="button" class="seg-btn btn-vsched-aud ${previewAudience === 'staff' ? 'active' : ''}" data-vaud="staff" title="Vis fuld lærerudgave inkl. 🔒 lærerbrikker og interne noter">🔒 Lærer</button>
-            <button type="button" class="seg-btn btn-vsched-aud ${previewAudience === 'student' ? 'active' : ''}" data-vaud="student" title="Forhåndsvis og print ren elevudgave uden 🔒 lærerbrikker og interne noter">👀 Elev</button>
+          <div class="vsched-layer-filters" role="group" aria-label="Slå lærerpunkter og bookinger til eller fra" data-aud-state="${escapeHtml(previewAudience)}">
+            ${
+              hasAnyStaffItems
+                ? `
+              <button type="button"
+                      class="vsched-layer-pill btn-vsched-toggle-layer ${showStaffItems ? 'is-on' : 'is-off'}"
+                      data-vlayer="staff"
+                      aria-pressed="${showStaffItems ? 'true' : 'false'}"
+                      title="${showStaffItems ? 'Lærerpunkter og interne lærernoter vises (klik for at skjule og se elevudgave)' : 'Lærerpunkter er skjult — klik for at vise 🔒 lærerpunkter og interne noter'}">
+                <span>🔒 Lærer</span>
+              </button>
+            `
+                : ''
+            }
+            ${
+              hasAnyBookingOverlay
+                ? `
+              <button type="button"
+                      class="vsched-layer-pill btn-vsched-toggle-layer ${showBookingOverlay ? 'is-on' : 'is-off'}"
+                      data-vlayer="bookings"
+                      aria-pressed="${showBookingOverlay ? 'true' : 'false'}"
+                      title="${showBookingOverlay ? 'Eksterne bookinger fra Bookinger-sporet vises i skemaet (klik for at skjule)' : 'Klik for at lægge eksterne bookinger ind i skemaet'}">
+                <span>📅 Bookinger</span>
+              </button>
+            `
+                : ''
+            }
           </div>
         `
             : ''
         }
-        <div class="seg-group vsched-view-toggle" role="group" aria-label="Skift mellem skema- og listevisning">
-          <button type="button" class="seg-btn btn-vsched-layout ${viewLayout === 'grid' ? 'active' : ''}" data-vlayout="grid" title="Vis som klassisk tidsskema">▦ Skema</button>
-          <button type="button" class="seg-btn btn-vsched-layout ${viewLayout === 'list' ? 'active' : ''}" data-vlayout="list" title="Vis som overskuelig dag-for-dag liste">☰ Liste</button>
+        <div class="seg-group vsched-view-toggle" role="group" aria-label="Skift skemavisning">
+          <button type="button" class="seg-btn btn-vsched-layout ${viewLayout === 'day' ? 'active' : ''}" data-vlayout="day" title="Kalendervisning for 1 dag i fuld bredde">1 dag</button>
+          ${
+            supportsWeekdaysToggle
+              ? `<button type="button" class="seg-btn btn-vsched-layout ${viewLayout === 'weekdays' ? 'active' : ''}" data-vlayout="weekdays" title="Vis hverdage (Mandag–Fredag)">Hverdage</button>`
+              : ''
+          }
+          <button type="button" class="seg-btn btn-vsched-layout ${viewLayout === 'grid' ? 'active' : ''}" data-vlayout="grid" title="${supportsWeekdaysToggle ? 'Vis hele ugen inkl. Lørdag og Søndag' : 'Vis hele ugen (alle dage skemaet kører)'}">Hele ugen${supportsWeekdaysToggle && hasWeekendActivity && viewLayout === 'weekdays' ? ' •' : ''}</button>
+          <button type="button" class="seg-btn btn-vsched-layout ${viewLayout === 'list' ? 'active' : ''}" data-vlayout="list" title="Vis som overskuelig dag-for-dag liste med filtre">Liste</button>
         </div>
         <button type="button" class="btn btn-outline btn-sm vsched-fullscreen-corner-btn" id="btn-vsched-present" title="Fuldskærm / Lærermøde-visning" aria-label="Åbn i fuldskærm">⛶</button>
         <div class="more-menu-wrap" id="vsched-more-menu-wrap">
-          <button type="button" class="btn btn-outline btn-sm" id="btn-vsched-more-trigger" title="Udskriv, skemaeksempler, skabeloner og tekst-import" aria-label="Flere skemavalg">⋯</button>
+          <button type="button" class="btn btn-outline btn-sm" id="btn-vsched-more-trigger" title="Udskriv, skemaforslag, skabeloner og tekst-import" aria-label="Flere skemavalg">⋯</button>
           <div class="more-menu-dropdown is-right hidden" id="vsched-more-dropdown">
             ${activeMenuItems
               .map(

@@ -248,7 +248,8 @@ export function bindVisualScheduleDragAndResizeEvents({
   container
     .querySelectorAll('.vsched-block:not(.is-overwritten-base):not(.is-projected-specday)')
     .forEach((blk) => {
-      const isInheritedEl = blk.classList.contains('is-inherited-common');
+      const isInheritedEl =
+        blk.classList.contains('is-inherited-common') || blk.classList.contains('is-staff-overlay');
       if (!readOnly && !isInheritedEl) {
         blk.addEventListener('dragstart', (e) => {
           if (isResizingNow || e.target.closest('.vb-resize')) {
@@ -279,7 +280,7 @@ export function bindVisualScheduleDragAndResizeEvents({
         if (isResizingNow || Date.now() - lastDragEndTs < 120) return;
         if (e.target.closest('.vb-resize')) return;
         e.stopPropagation();
-        if (readOnly) {
+        if (readOnly || blk.classList.contains('is-staff-overlay')) {
           const found = annotatedItems.find((x) => x.id === blk.dataset.bid);
           if (found && typeof onSelectCombinedBlock === 'function') {
             onSelectCombinedBlock(found);

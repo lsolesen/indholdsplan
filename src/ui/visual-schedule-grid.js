@@ -9,6 +9,9 @@ import { normalizeLinksArray } from './links-helper.js';
 import { escapeHtml } from './utils.js';
 
 function buildEditorBlockHoverHint(b, link, hasOverwrites) {
+  if (b._isStaffOverlay) {
+    return `🔒 Baggrunds-booking (${b._fromSubTrackName || 'Lærerspor'}): ${b._origTitle || b.title} (${b.start}–${b.end})${b.note ? ` · 📍 ${b.note}` : ''} — Klik for at åbne booking-sporet`;
+  }
   if (b._isInheritedCommon) {
     return `🌐 Fællesskema: ${b.title} (${b.start}–${b.end}) — Klik for at tilpasse eller undtage på dette spor`;
   }
@@ -18,7 +21,7 @@ function buildEditorBlockHoverHint(b, link, hasOverwrites) {
   if (b._fromSpecialDayId) {
     return `${b._fromSpecialDayTitle}: ${b.title} (${b.start}–${b.end}) — Klik for at redigere forløbets detailplan`;
   }
-  const base = `${b.staffOnly ? '🔒 [Kun lærere] ' : ''}${b.title} (${b.start}–${b.end})${(b.teacherNote || '').trim() ? ` — 🔒 Lærernote: ${b.teacherNote.trim()}` : ''}`;
+  const base = `${b.tentative ? '💡 [Forslag / afventer] ' : ''}${b.staffOnly ? '🔒 [Kun lærere] ' : ''}${b.title} (${b.start}–${b.end})${(b.teacherNote || '').trim() ? ` — 🔒 Lærernote: ${b.teacherNote.trim()}` : ''}`;
   if (hasOverwrites) {
     const names = [...new Set(b._overwrites.map((o) => o.title))].join(', ');
     return `${base} — Aflyser: ${names}`;
@@ -43,6 +46,7 @@ function buildEditorBlockHoverHint(b, link, hasOverwrites) {
  *   stats: any,
  *   datesMap: any,
  *   holidayMap: any,
+ *   teacherMap?: any,
  *   dayStatusMap: any,
  *   travelMeta: any,
  *   mode: any,
@@ -53,10 +57,15 @@ function buildEditorBlockHoverHint(b, link, hasOverwrites) {
  *   pxPerHour: any,
  *   annotatedItems: any,
  *   previewAudience: any,
+ *   showStaffItems?: boolean,
+ *   showBookingOverlay?: boolean,
+ *   isStaffOnlyTrack?: boolean,
  *   startH: any,
  *   semester: any,
  *   weekNum: any,
- *   readOnly: any
+ *   readOnly: any,
+ *   singleDayMode?: boolean,
+ *   selectedDayKey?: string
  * }} ctx
  */
 export function renderVisualScheduleGridHtml({
@@ -64,6 +73,7 @@ export function renderVisualScheduleGridHtml({
   stats,
   datesMap,
   holidayMap,
+  teacherMap = null,
   dayStatusMap,
   travelMeta,
   mode,
@@ -74,17 +84,70 @@ export function renderVisualScheduleGridHtml({
   pxPerHour,
   annotatedItems,
   previewAudience,
+  showStaffItems = undefined,
+  showBookingOverlay = true,
+  isStaffOnlyTrack = false,
   startH,
   semester,
   weekNum,
-  readOnly
+  readOnly,
+  singleDayMode = false,
+  selectedDayKey = ''
 }) {
-  return `
-          <div class="vsched-grid-scroll">
-            <div class="vsched-grid-head" style="grid-template-columns: 42px repeat(${days.length}, minmax(${days.length > 5 ? 120 : 130}px, 1fr));">
-              <div class="vsched-corner">Tid</div>
+  const effShowStaff = typeof showStaffItems === 'boolean' ? showStaffItems : previewAudience !== 'student';
+  const activeDayIdx = singleDayMode
+    ? Math.max(
+        0,
+        days.findIndex((d) => d.key === selectedDayKey)
+      )
+    : -1;
+  const visibleDays = singleDayMode && days.length > 0 ? [days[activeDayIdx] || days[0]] : days;
+  const colMinPx = singleDayMode ? 280 : days.length > 5 ? 120 : 130;
+
+  const dayPickerBarHtml =
+    singleDayMode && days.length > 0
+      ? `
+          <div class="vsched-dayview-bar" role="toolbar" aria-label="Vælg dag i skemaet">
+            <button type="button"
+                    class="btn btn-sm btn-outline btn-vsched-day-prev"
+                    ${activeDayIdx <= 0 ? 'disabled' : ''}
+                    title="Forrige dag">←</button>
+            <div class="vsched-dayview-pills" role="tablist">
               ${days
-                .map((d, dIdx) => {
+                .map((d, idx) => {
+                  const iso = datesMap ? datesMap[d.key] : '';
+                  const shortLbl = String(d.label || '').slice(0, 3);
+                  const isSel = idx === activeDayIdx;
+                  return `
+                    <button type="button"
+                            role="tab"
+                            aria-selected="${isSel ? 'true' : 'false'}"
+                            class="vsched-day-pill ${isSel ? 'active' : ''}"
+                            data-vday="${escapeHtml(d.key)}"
+                            title="${escapeHtml(d.label)}${iso ? ` (${formatShortDayMonth(iso)})` : ''}">
+                      <span class="vdp-name">${escapeHtml(days.length > 6 ? shortLbl : d.label)}</span>
+                      ${iso ? `<span class="vdp-date">${escapeHtml(formatShortDayMonth(iso))}</span>` : ''}
+                    </button>
+                  `;
+                })
+                .join('')}
+            </div>
+            <button type="button"
+                    class="btn btn-sm btn-outline btn-vsched-day-next"
+                    ${activeDayIdx >= days.length - 1 ? 'disabled' : ''}
+                    title="Næste dag">→</button>
+          </div>
+        `
+      : '';
+
+  return `
+          ${dayPickerBarHtml}
+          <div class="vsched-grid-scroll ${singleDayMode ? 'is-single-day-grid' : ''}">
+            <div class="vsched-grid-head" style="grid-template-columns: 42px repeat(${visibleDays.length}, minmax(${colMinPx}px, 1fr));">
+              <div class="vsched-corner">Tid</div>
+              ${visibleDays
+                .map((d) => {
+                  const dIdx = days.indexOf(d);
                   const dc = stats.dayChecks[d.key] || {
                     morning: false,
                     afternoon: false,
@@ -110,7 +173,10 @@ export function renderVisualScheduleGridHtml({
                       (!travelMeta.endDate && dIdx === days.length - 1));
 
                   // Vis KUN advarsel (!) hvis dagen er en aktiv undervisningsdag der mangler skemabrikker før/efter måltider (ingen grøn ✓ når alt er i orden!)
-                  const showMealWarn = !dc.fullDay && !isHolClosed && !isOff;
+                  const isOptionalWeekend =
+                    (mode === 'week_override' || mode === 'base') && (d.key === 'lor' || d.key === 'son');
+                  const showMealWarn =
+                    !isStaffOnlyTrack && !isOptionalWeekend && !dc.fullDay && !isHolClosed && !isOff;
                   const warnTitle = `Advarsel: Kun ${dc.count}/2 krævede måltidssider (før/efter måltid) har skemabrikker på ${d.label} — klik for forklaring`;
 
                   const showCog = mode === 'week_override' && onToggleOffDay && !isSpecDay;
@@ -150,8 +216,11 @@ export function renderVisualScheduleGridHtml({
                     `
                         : ''
                     }
-                    <span class="vcol-day-label">${escapeHtml(d.label)}</span>
-                    ${iso ? `<span class="vcol-date">${escapeHtml(formatShortDayMonth(iso))}</span>` : ''}
+                    ${
+                      singleDayMode
+                        ? `<span class="vcol-day-label">${escapeHtml(d.label)}</span>${iso ? `<span class="vcol-date">${escapeHtml(formatShortDayMonth(iso))}</span>` : ''}`
+                        : `<button type="button" class="vcol-day-jump-btn btn-vcol-zoom-day" data-vday="${escapeHtml(d.key)}" title="Klik for at åbne ${escapeHtml(d.label)} i 1-dags visning"><span class="vcol-day-label">${escapeHtml(d.label)}</span>${iso ? `<span class="vcol-date">${escapeHtml(formatShortDayMonth(iso))}</span>` : ''}</button>`
+                    }
                     ${
                       showCog
                         ? `
@@ -185,7 +254,7 @@ export function renderVisualScheduleGridHtml({
                 .join('')}
             </div>
 
-            <div class="vsched-grid-body" style="grid-template-columns: 42px repeat(${days.length}, minmax(${days.length > 5 ? 120 : 130}px, 1fr)); height:${totalHeight}px;">
+            <div class="vsched-grid-body" style="grid-template-columns: 42px repeat(${visibleDays.length}, minmax(${colMinPx}px, 1fr)); height:${totalHeight}px;">
               <div class="vsched-hours-col">
                 ${hoursArr
                   .slice(0, -1)
@@ -196,17 +265,17 @@ export function renderVisualScheduleGridHtml({
                   .join('')}
               </div>
 
-              ${days
+              ${visibleDays
                 .map((d) => {
-                  const dayBlocks = annotatedItems.filter(
-                    (b) =>
-                      b.day === d.key &&
-                      !b._isOverwritten &&
-                      !b._underDisruptionMeal &&
-                      (previewAudience !== 'student' || !b.staffOnly)
-                  );
+                  const dayBlocks = annotatedItems.filter((b) => {
+                    if (b.day !== d.key || b._isOverwritten || b._underDisruptionMeal) return false;
+                    if (b._isStaffOverlay) return Boolean(showBookingOverlay);
+                    if (b.staffOnly) return effShowStaff;
+                    return true;
+                  });
                   const dayLayoutMap = computeDayBlocksSideBySideLayout(dayBlocks);
-                  const nonPauseBlocks = dayBlocks.filter((b) => b.type !== 'pause');
+                  const primaryDayBlocks = dayBlocks.filter((b) => !b._isStaffOverlay);
+                  const nonPauseBlocks = primaryDayBlocks.filter((b) => b.type !== 'pause');
                   const dSt = dayStatusMap[d.key];
                   const isClosedDay = dSt?.kind === 'holiday' || dSt?.kind === 'off_day';
                   const isAltDay = dSt?.kind === 'alt_program';
@@ -249,10 +318,15 @@ export function renderVisualScheduleGridHtml({
                         const isPause = b.type === 'pause';
 
                         const hasOverwrites = b._isDisruption && b._overwrites && b._overwrites.length > 0;
+                        const isStaffOverlay = Boolean(b._isStaffOverlay);
                         const blkKeyBase = String(b.id || `idx_${bIdx}`);
                         const blkLayout =
                           dayLayoutMap.get(`${blkKeyBase}__idx_${bIdx}`) || dayLayoutMap.get(blkKeyBase);
-                        const layoutStyle = formatBlockHorizontalStyle(blkLayout, 1, 2);
+                        const layoutStyle = formatBlockHorizontalStyle(
+                          blkLayout,
+                          singleDayMode ? 3 : 1,
+                          singleDayMode ? 5 : 2
+                        );
 
                         // Kobling til indholdsplanen ligger gemt bag skemabrikken, indtil man klikker på den!
                         const link =
@@ -269,10 +343,10 @@ export function renderVisualScheduleGridHtml({
                           : '';
                         const hoverHint = buildEditorBlockHoverHint(b, link, hasOverwrites);
                         const isInhCommon = Boolean(b._isInheritedCommon);
-                        const isLockedBlk = Boolean(isProjSd || isInhCommon || readOnly);
+                        const isLockedBlk = Boolean(isProjSd || isInhCommon || isStaffOverlay || readOnly);
                         const isCompact30 = height < 36;
                         return `
-                        <div class="vsched-block ${isPause ? 'is-pause' : ''} ${b.staffOnly ? 'is-staff-only' : ''} ${isCompact30 ? 'is-compact-30' : ''} ${isProjSd ? 'is-projected-specday' : ''} ${isInhCommon ? 'is-inherited-common' : ''} ${blkLayout?.isSideBySide ? 'is-side-by-side' : ''}" ${isLockedBlk ? '' : 'draggable="true"'} data-bid="${escapeHtml(b.id)}" ${isProjSd ? `data-sdid="${escapeHtml(b._fromSpecialDayId)}"` : ''}
+                        <div class="vsched-block ${isPause ? 'is-pause' : ''} ${b.tentative ? 'is-tentative-block' : ''} ${b.staffOnly ? 'is-staff-only' : ''} ${isStaffOverlay ? 'is-staff-overlay' : ''} ${isCompact30 ? 'is-compact-30' : ''} ${isProjSd ? 'is-projected-specday' : ''} ${isInhCommon ? 'is-inherited-common' : ''} ${blkLayout?.isSideBySide ? 'is-side-by-side' : ''}" ${isLockedBlk ? '' : 'draggable="true"'} data-bid="${escapeHtml(b.id)}" ${isProjSd ? `data-sdid="${escapeHtml(b._fromSpecialDayId)}"` : ''}
                              title="${escapeHtml(hoverHint)}"
                              style="top:${top}px;height:${height}px;${layoutStyle}background:${escapeHtml(b.color || '#2563eb')};color:${escapeHtml(b.textColor || '#fff')};">
                           ${
@@ -280,7 +354,7 @@ export function renderVisualScheduleGridHtml({
                               ? `
                             <div class="vb-compact-line">
                               <span class="vb-compact-time">${escapeHtml(b.start)}–${escapeHtml(b.end)}</span>
-                              <span class="vb-compact-title">${isInhCommon ? '🌐 ' : isProjSd ? `${escapeHtml(b._fromSpecialDayIcon)} ` : ''}${b.staffOnly && !String(b.title || '').startsWith('🔒') ? '🔒 ' : ''}${escapeHtml(b.title)}</span>
+                              <span class="vb-compact-title">${isInhCommon ? '🌐 ' : isProjSd ? `${escapeHtml(b._fromSpecialDayIcon)} ` : ''}${b.tentative ? '💡 ' : ''}${b.staffOnly && !String(b.title || '').startsWith('🔒') ? '🔒 ' : ''}${escapeHtml(b.title)}</span>
                               ${b.type === 'undervisning' ? `<span class="vb-ubak">${b.ubakPct ?? 0}%</span>` : ''}
                             </div>
                           `
@@ -289,15 +363,31 @@ export function renderVisualScheduleGridHtml({
                               <span>${escapeHtml(b.start)}–${escapeHtml(b.end)}</span>
                               <span style="display:inline-flex;align-items:center;gap:3px;">
                                 ${isInhCommon || b._isCommonInCombined ? '<span class="vb-ubak" title="Fra Fællesskemaet">🌐 Fælles</span>' : ''}
-                                ${previewAudience !== 'student' && !b.staffOnly && (b.teacherNote || '').trim() ? `<span title="Intern lærernote: ${escapeHtml(b.teacherNote.trim())}" style="font-size:.66rem;">🔒</span>` : ''}
+                                ${effShowStaff && !b.staffOnly && (b.teacherNote || '').trim() ? `<span title="Intern lærernote: ${escapeHtml(b.teacherNote.trim())}" style="font-size:.66rem;">🔒</span>` : ''}
                                 ${!link && !isPause && normalizeLinksArray(b.links).length > 0 ? `<span title="${normalizeLinksArray(b.links).length} link(s) på modulet">🔗${normalizeLinksArray(b.links).length > 1 ? normalizeLinksArray(b.links).length : ''}</span>` : ''}
                                 ${b.type === 'undervisning' ? `<span class="vb-ubak">${b.ubakPct ?? 0}%</span>` : ''}
                               </span>
                             </div>
-                            <div class="vb-title">${isProjSd ? `${escapeHtml(b._fromSpecialDayIcon)} ` : ''}${b.staffOnly && !String(b.title || '').startsWith('🔒') ? '🔒 ' : ''}${escapeHtml(b.title)}</div>
+                            <div class="vb-title">${isProjSd ? `${escapeHtml(b._fromSpecialDayIcon)} ` : ''}${b.tentative ? '💡 ' : ''}${b.staffOnly && !String(b.title || '').startsWith('🔒') ? '🔒 ' : ''}${escapeHtml(b.title)}</div>
                             ${overwritesHtml}
                             ${isProjSd && height > 44 ? `<div class="vb-note" style="opacity:.9;">Fra ${escapeHtml(b._fromSpecialDayTitle.replace(/\s*\([^)]*\)\s*$/g, ''))} ↗</div>` : ''}
-                            ${!isProjSd && !overwritesHtml && b.note && height > 42 ? `<div class="vb-note">${escapeHtml(b.note)}</div>` : ''}
+                            ${!isProjSd && !overwritesHtml && b.note && height > 42 ? `<div class="vb-note">${singleDayMode ? '📍 ' : ''}${escapeHtml(b.note)}</div>` : ''}
+                            ${
+                              singleDayMode && height > 50
+                                ? (
+                                    () => {
+                                      const tInits = Array.isArray(b.teachers)
+                                        ? b.teachers
+                                            .map((id) => teacherMap?.get(id)?.initials || id)
+                                            .filter(Boolean)
+                                            .join(', ')
+                                        : '';
+                                      const desc = String(b.content || '').trim();
+                                      return `${tInits ? `<div class="vb-note">👤 ${escapeHtml(tInits)}</div>` : ''}${desc && height > 60 ? `<div class="vb-note vb-day-desc">${escapeHtml(desc)}</div>` : ''}`;
+                                    }
+                                  )()
+                                : ''
+                            }
                             ${songCount > 0 && height > 42 ? `<div class="vb-note">🎵 ${songCount} sang(e)</div>` : ''}
                           `
                           }

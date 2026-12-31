@@ -21,6 +21,8 @@ import { escapeHtml, showToast } from './utils.js';
 
 let swModAllCollapsed = false;
 /** @type {Map<string, boolean>} */
+const swModulesPlanCardOpenBySwId = new Map();
+/** @type {Map<string, boolean>} */
 const swModExplicitCollapsed = new Map();
 
 /** @param {string} bid */
@@ -76,10 +78,12 @@ export function renderSpecialWeekModulesPlanHtml({
   activeProp = null,
   customDays = null,
   shownSchedule = [],
-  teachersList = []
+  teachersList = [],
+  cardTitle = '',
+  cardSubtitle = ''
 }) {
   const dayColumns = resolveModulePlanDayColumns(sem, sw, customDays);
-  const nonPauseModules = filterEligiblePlanModules(shownSchedule || []);
+  const nonPauseModules = filterEligiblePlanModules((shownSchedule || []).filter((b) => !b?._isStaffOverlay));
   const tMap = new Map((teachersList || []).map((t) => [t.id, t]));
   const primaryLeaders = (sw.leaders || []).map((id) => tMap.get(id)).filter(Boolean);
   const allActiveTeachers = (teachersList || []).filter((t) => !t.archived);
@@ -96,20 +100,16 @@ export function renderSpecialWeekModulesPlanHtml({
             ? ' — 🌐 Fællesskema'
             : '';
 
+  const isCardOpen = swModulesPlanCardOpenBySwId.get(sw.id) ?? true;
+
   return `
-    <section class="card" id="sw-modules-plan-card" style="margin-top:1rem;">
-      <div class="section-head">
-        <div>
-          <h2 style="margin:0;">📋 Indholdsplan for moduler (${nonPauseModules.length} moduler${modSectionSuffix})</h2>
-          <p class="muted small" style="margin:.2rem 0 0;">
-            ${
-              trackCtx.mode === 'track' && trackCtx.activeSubTrack
-                ? `Viser hele forløbet for <strong>${escapeHtml(trackCtx.activeSubTrack.name)}</strong> (nedarvede 🌐 Fælles-moduler + sporets egne redigerbare moduler).`
-                : 'Sæt specifikke lærere på hvert modul, skriv beskrivelse til indholdsplanen og fold kortene ud/sammen.'
-            }
-          </p>
+    <details class="card collapsible-card" id="sw-modules-plan-card" style="margin-top:1rem;" ${isCardOpen ? 'open' : ''}>
+      <summary class="collapsible-summary">
+        <div class="summary-left">
+          <span class="summary-title">${cardTitle ? `${escapeHtml(cardTitle)} (${nonPauseModules.length} moduler${modSectionSuffix})` : `📋 Indholdsplan for moduler (${nonPauseModules.length} moduler${modSectionSuffix})`}</span>
+          <span class="small muted">${cardSubtitle ? escapeHtml(cardSubtitle) : trackCtx.mode === 'track' && trackCtx.activeSubTrack ? `Forløb for ${escapeHtml(trackCtx.activeSubTrack.name)}` : 'Undervisere, beskrivelser & UBAK'}</span>
         </div>
-        <div class="head-actions">
+        <div class="summary-right-tools">
           ${
             nonPauseModules.length > 0
               ? `
@@ -120,8 +120,10 @@ export function renderSpecialWeekModulesPlanHtml({
           `
               : ''
           }
+          <span class="summary-chevron" aria-hidden="true"><svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="5 7.5 10 12.5 15 7.5"></polyline></svg></span>
         </div>
-      </div>
+      </summary>
+      <div class="collapsible-body">
 
       ${
         nonPauseModules.length === 0
@@ -197,6 +199,7 @@ export function renderSpecialWeekModulesPlanHtml({
                           <span class="sum-dt" style="min-width:98px;font-weight:700;">${escapeHtml(m.start)}–${escapeHtml(m.end)}</span>
                           <span class="chip sum-inits sw-sum-inits">${escapeHtml(compactInits)}</span>
                           <span class="sum-title sw-sum-title">${escapeHtml(m.title || '(Uden titel)')}</span>
+                          ${m.tentative ? '<span class="badge badge-warn">💡 Forslag</span>' : ''}
                           <span class="badge sw-sum-links ${mLinks.length > 0 ? '' : 'hidden'}" style="background:var(--color-brand-50);color:var(--color-brand-700);">🔗 ${mLinks.length}</span>
                           ${renderModuleTypeBadgeHtml(m.type, m.ubakPct, m.type === 'undervisning' ? 'sw-sum-ubak' : '')}
                         </div>
@@ -281,7 +284,8 @@ export function renderSpecialWeekModulesPlanHtml({
         </div>
       `
       }
-    </section>
+      </div>
+    </details>
   `;
 }
 
@@ -299,9 +303,16 @@ export function bindSpecialWeekModulesPlanEvents({
   customDays = null,
   resolveTrackContext,
   saveScheduleTarget,
+  readCurrentRawSchedule = null,
   flushKey = 'sw::modules'
 }) {
   if (!zoneEl) return;
+  const planDetails = zoneEl.querySelector('#sw-modules-plan-card');
+  if (planDetails instanceof HTMLDetailsElement) {
+    planDetails.addEventListener('toggle', () => {
+      swModulesPlanCardOpenBySwId.set(sw.id, planDetails.open);
+    });
+  }
   const dayColumns = resolveModulePlanDayColumns(sem, sw, customDays);
   const tMap = new Map((store.state.teachers || []).map((t) => [t.id, t]));
   const editorTitle =
@@ -325,18 +336,24 @@ export function bindSpecialWeekModulesPlanEvents({
   };
 
   const collectModulePlanUpdates = (onlyDirty = true) => {
-    const freshSw = (store.getSemester().specialWeeks || []).find((s) => s.id === sw.id) || sw;
-    const freshProp = activeProp ? (freshSw.proposals || []).find((p) => p.id === activeProp.id) : null;
-    const freshTrack =
-      trackCtx.mode === 'track' && trackCtx.activeSubTrack
-        ? (freshSw.subTracks || []).find((t) => t.id === trackCtx.activeSubTrack.id)
-        : null;
     const curRaw =
-      trackCtx.mode === 'track' && freshTrack
-        ? freshTrack.schedule || []
-        : freshProp && trackCtx.mode === 'common'
-          ? freshProp.schedule || []
-          : freshSw.schedule || [];
+      typeof readCurrentRawSchedule === 'function'
+        ? readCurrentRawSchedule()
+        : (() => {
+            const freshSw = (store.getSemester().specialWeeks || []).find((s) => s.id === sw.id) || sw;
+            const freshProp = activeProp
+              ? (freshSw.proposals || []).find((p) => p.id === activeProp.id)
+              : null;
+            const freshTrack =
+              trackCtx.mode === 'track' && trackCtx.activeSubTrack
+                ? (freshSw.subTracks || []).find((t) => t.id === trackCtx.activeSubTrack.id)
+                : null;
+            return trackCtx.mode === 'track' && freshTrack
+              ? freshTrack.schedule || []
+              : freshProp && trackCtx.mode === 'common'
+                ? freshProp.schedule || []
+                : freshSw.schedule || [];
+          })();
     const curSched = customDays
       ? normalizeScheduleForColumns(
           curRaw.map((b) => ({ ...b })),
@@ -424,6 +441,8 @@ export function bindSpecialWeekModulesPlanEvents({
   });
 
   zoneEl.querySelector('#btn-sw-toggle-fold-all')?.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
     swModAllCollapsed = !swModAllCollapsed;
     swModExplicitCollapsed.clear();
     zoneEl
@@ -685,7 +704,9 @@ export function bindSpecialWeekModulesPlanEvents({
     });
   });
 
-  zoneEl.querySelector('#btn-print-sw-modules')?.addEventListener('click', () => {
+  zoneEl.querySelector('#btn-print-sw-modules')?.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
     flushAllPendingSaves();
     const freshSemNow = store.getSemester();
     const freshSwNow = (freshSemNow.specialWeeks || []).find((s) => s.id === sw.id) || sw;

@@ -28,7 +28,7 @@ function renderSingleCourseMinistryPrintHtml(course, yearDoc, teachersList, incl
   const tMap = new Map((teachersList || []).map((t) => [t.id, t]));
   const leadersTxt =
     (course.leaders || []).map((id) => tMap.get(id)?.name || id).join(', ') || 'Ikke angivet';
-  const subTracks = normalizeSpecialWeekSubTracks(course.subTracks);
+  const subTracks = normalizeSpecialWeekSubTracks(course.subTracks).filter((t) => !t.staffOnly);
   const allBlocks =
     subTracks.length > 0 ? buildCombinedAllTracksSchedule(comp.mergedCommon, subTracks) : comp.mergedCommon;
   const nonPause = allBlocks.filter((b) => b && !b.staffOnly && b.type !== 'pause' && b.type !== 'praktisk');

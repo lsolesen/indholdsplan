@@ -25,20 +25,9 @@ export const ovFlowState = {
 let ovAdvOutsideBound = false;
 
 export function ensureOvAdvOutsideListener() {
-  if (ovAdvOutsideBound || typeof document === 'undefined') return;
+  // Ugeindstillinger på normaluger vises nu som et roligt udklapspanel i selve ugekortet
+  // og lukkes bevidst på knappen i stedet for ved tilfældige klik udenfor.
   ovAdvOutsideBound = true;
-  document.addEventListener('click', (e) => {
-    const t = /** @type {HTMLElement | null} */ (e.target);
-    if (t && typeof t.closest === 'function' && t.closest('.wk-adv-wrap')) return;
-    ovFlowState.wkAdvancedOpenWeek = null;
-    document.querySelectorAll('.wk-adv-popover:not(.hidden)').forEach((el) => {
-      el.classList.add('hidden');
-    });
-    document.querySelectorAll('.wk-adv-trigger.is-open').forEach((btn) => {
-      btn.classList.remove('is-open');
-      btn.setAttribute('aria-expanded', 'false');
-    });
-  });
 }
 
 export function getActivePeriodsForWeek(sem, wk) {

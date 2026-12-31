@@ -105,7 +105,7 @@ function renderSpecialWeekStudentGridHtml(dayColumns, blocks) {
                        style="top:${top}px;height:${height}px;${horiz}background:${escapeHtml(b.color || '#2563eb')};color:${escapeHtml(b.textColor || '#fff')};"
                        title="${escapeHtml(`${b.start}–${b.end} ${dispTitle}${b.note ? ` (${b.note})` : ''}`)}">
                     <div class="sp-gb-time">${escapeHtml(b.start)}–${escapeHtml(b.end)}${b._isInheritedCommon ? ' · 🌐' : ''}</div>
-                    <div class="sp-gb-title">${escapeHtml(dispTitle)}</div>
+                    <div class="sp-gb-title">${b.tentative ? '💡 ' : ''}${escapeHtml(dispTitle)}</div>
                     ${height > 44 && b.note ? `<div class="sp-gb-note">📍 ${escapeHtml(b.note)}</div>` : ''}
                     ${height > 54 && b.teacherNote ? `<div class="sp-gb-note">🔒 ${escapeHtml(b.teacherNote)}</div>` : ''}
                   </div>
@@ -159,7 +159,9 @@ function renderSpecialWeekPortal(root, shareDoc) {
     const activeTrObj = subTracks.find((t) => t.id === selectedTrack) || null;
     const rawEffective =
       selectedTrack === '__all__' && subTracks.length > 0
-        ? buildCombinedAllTracksSchedule(d.commonSchedule || [], subTracks)
+        ? buildCombinedAllTracksSchedule(d.commonSchedule || [], subTracks, {
+            includeStaffTracks: Boolean(d.isStaffEdition)
+          })
         : activeTrObj
           ? buildEffectiveSubTrackSchedule(d.commonSchedule || [], activeTrObj)
           : d.commonSchedule || [];
@@ -337,7 +339,7 @@ function renderSpecialWeekPortal(root, shareDoc) {
                         ${dayMods
                           .map((m) => {
                             const isPause = m.type === 'pause';
-                            const dispTitle = m._fromSubTrackId && m._origTitle ? m._origTitle : m.title;
+                            const dispTitle = `${m.tentative ? '💡 ' : ''}${m._fromSubTrackId && m._origTitle ? m._origTitle : m.title}`;
                             const originTag =
                               m._isInheritedCommon || m._isCommonInCombined
                                 ? '<span class="sp-origin-tag is-common">🌐 Fælles</span>'

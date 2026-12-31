@@ -108,3 +108,14 @@ export function renderTeacherUserOptionsHtml(teachersList, activeUserId = '') {
     })
     .join('');
 }
+
+const SHARE_ICON_SVG =
+  '<svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0;"><circle cx="14.5" cy="4.5" r="2.2"></circle><circle cx="5.5" cy="10" r="2.2"></circle><circle cx="14.5" cy="15.5" r="2.2"></circle><line x1="7.4" y1="11.1" x2="12.6" y2="14.4"></line><line x1="12.6" y1="5.6" x2="7.4" y2="8.9"></line></svg>';
+
+/**
+ * @param {boolean} [isActive=false]
+ * @param {string} [label='Del']
+ */
+export function renderShareButtonInnerHtml(isActive = false, label = 'Del') {
+  return `<span style="display:inline-flex;align-items:center;gap:.36rem;">${SHARE_ICON_SVG}<span>${escapeHtml(label)}${isActive ? ' ✓' : ''}</span></span>`;
+}

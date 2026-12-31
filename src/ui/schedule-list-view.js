@@ -11,7 +11,42 @@ import { timeToMinutes } from '../domain/schedule-time.js';
 import { normalizeLinksArray } from './links-helper.js';
 import { escapeHtml } from './utils.js';
 
+/**
+ * Normaliserer filter-tilstanden for Listevisningen (`☰ Liste`).
+ * @param {any} [rawFilters]
+ * @param {boolean} [fallbackShowPauses=true]
+ * @returns {{ undervisning: boolean, samvaer: boolean, frivillig: boolean, pause: boolean, praktisk: boolean, staff: boolean }}
+ */
+export function normalizeScheduleListFilters(rawFilters = null, fallbackShowPauses = true) {
+  const src = rawFilters && typeof rawFilters === 'object' ? rawFilters : {};
+  return {
+    undervisning: src.undervisning !== false,
+    samvaer: src.samvaer !== false,
+    frivillig: src.frivillig !== false,
+    pause: src.pause !== undefined ? Boolean(src.pause) : fallbackShowPauses !== false,
+    praktisk: src.praktisk !== false,
+    staff: src.staff !== false
+  };
+}
+
+/**
+ * Afgør hvilken filter-kategori en skemabrik tilhører på Listevisningen.
+ * @param {any} b
+ * @returns {'undervisning' | 'samvaer' | 'frivillig' | 'pause' | 'praktisk' | 'staff'}
+ */
+function resolveScheduleListFilterKey(b) {
+  if (b?.staffOnly || b?._isStaffOverlay) return 'staff';
+  if (b?.type === 'pause') return 'pause';
+  if (b?.type === 'praktisk') return 'praktisk';
+  if (b?.type === 'frivillig') return 'frivillig';
+  if (b?.type === 'samvaer') return 'samvaer';
+  return 'undervisning';
+}
+
 function resolveRowOriginBadgeHtml(b) {
+  if (b._isStaffOverlay) {
+    return `<span class="vslist-origin-badge is-track" style="background:#f1f5f9;color:#334155;border:1px dashed #64748b;" title="Baggrunds-booking fra lærerspor">${escapeHtml(b._fromSubTrackIcon || '🔒')} ${escapeHtml(b._fromSubTrackName || 'Booking')} (baggrund)</span>`;
+  }
   if (b._isInheritedCommon || b._isCommonInCombined) {
     return '<span class="vslist-origin-badge is-common" title="Nedarvet fra Fællesskemaet">🌐 Fælles</span>';
   }
@@ -74,7 +109,9 @@ function renderListModuleRowHtml(b, ctx) {
   const { subtitleTxt, inits, linksCount, songsCount, overwriteNames } = resolveRowDetailMeta(b, ctx);
 
   const pillTone = b.type === 'frivillig' ? 'badge-ok' : 'badge-neutral';
-  const typeBadgeHtml = `<span class="badge ${pillTone} vslist-type-pill">${escapeHtml(formatScheduleBlockTypeLabel(b.type, { ubakPct: b.ubakPct ?? 0 }))}</span>`;
+  const typeBadgeHtml = ctx.isPresentation
+    ? ''
+    : `<span class="badge ${pillTone} vslist-type-pill">${escapeHtml(formatScheduleBlockTypeLabel(b.type, { ubakPct: b.ubakPct ?? 0 }))}</span>`;
 
   return `
     <div class="vslist-row ${isPause ? 'is-pause-row' : ''} ${b._isInheritedCommon ? 'is-inherited-row' : ''}"
@@ -97,6 +134,18 @@ function renderListModuleRowHtml(b, ctx) {
         ${overwriteNames ? `<div class="vslist-overwrites">↷ Aflyser i normalskemaet: ${escapeHtml(overwriteNames)}</div>` : ''}
       </div>
       <div class="vslist-right">
+        ${
+          !isPause &&
+          !b._isInheritedCommon &&
+          !b._isStaffOverlay &&
+          !b._fromSpecialDayId &&
+          !ctx.readOnly &&
+          !ctx.isPresentation
+            ? `<button type="button" class="vslist-tentative-btn btn-vslist-toggle-tentative ${b.tentative ? 'is-tentative' : 'is-confirmed'}" data-bid="${escapeHtml(b.id)}" title="${b.tentative ? 'Klik for at markere som ✓ Bekræftet' : 'Klik for at markere som 💡 Forslag (afventer)'}">${b.tentative ? '💡 Forslag' : '✓ Bekræftet'}</button>`
+            : b.tentative
+              ? '<span class="badge badge-warn">💡 Forslag</span>'
+              : ''
+        }
         ${typeBadgeHtml}
       </div>
     </div>
@@ -113,13 +162,17 @@ function renderListDayHeaderBadgesHtml({
   dc,
   vInfo,
   travelMeta,
-  isPresentation
+  isPresentation,
+  isStaffOnlyTrack = false,
+  mode = 'base'
 }) {
   const isHolClosed = dSt?.kind === 'holiday';
   const isOff = dSt?.kind === 'off_day';
   const isAlt = dSt?.kind === 'alt_program';
   const isSpecDay = dSt?.kind === 'special_day';
-  const showMealWarn = !dc.fullDay && !isHolClosed && !isOff;
+  const isOptionalWeekend =
+    (mode === 'week_override' || mode === 'base') && (d.key === 'lor' || d.key === 'son');
+  const showMealWarn = !isStaffOnlyTrack && !isOptionalWeekend && !dc.fullDay && !isHolClosed && !isOff;
 
   const isStartCol =
     travelMeta?.startTime &&
@@ -182,32 +235,131 @@ export function renderScheduleListViewHtml({
   weekNum = null,
   mode = 'base',
   showPauses = true,
+  listFilters = null,
+  showStaffItems = undefined,
+  showBookingOverlay = true,
+  isStaffOnlyTrack = false,
   readOnly = false,
   isPresentation = false,
   showCog = false,
   audience = 'staff'
 }) {
-  const isStaffAudience = audience !== 'student';
-  const visibleAll = annotatedItems.filter(
-    (b) => !b._isOverwritten && !b._underDisruptionMeal && (isStaffAudience || !b.staffOnly)
-  );
-  const pauseCount = visibleAll.filter((b) => b.type === 'pause').length;
-  const shownBlocks = showPauses ? visibleAll : visibleAll.filter((b) => b.type !== 'pause');
+  const effShowStaff =
+    isStaffOnlyTrack || (typeof showStaffItems === 'boolean' ? showStaffItems : audience !== 'student');
+  const isStaffAudience = effShowStaff || Boolean(showBookingOverlay);
+  const effFilters = isStaffOnlyTrack
+    ? normalizeScheduleListFilters(null, true)
+    : normalizeScheduleListFilters(listFilters, showPauses);
+  const visibleAll = annotatedItems.filter((b) => {
+    if (b._isOverwritten || b._underDisruptionMeal) return false;
+    if (b._isStaffOverlay) return Boolean(showBookingOverlay);
+    if (b.staffOnly) return effShowStaff;
+    return true;
+  });
+
+  const counts = {
+    undervisning: 0,
+    samvaer: 0,
+    frivillig: 0,
+    pause: 0,
+    praktisk: 0,
+    staff: 0
+  };
+  for (const b of visibleAll) {
+    counts[resolveScheduleListFilterKey(b)] += 1;
+  }
+
+  const shownBlocks = visibleAll.filter((b) => effFilters[resolveScheduleListFilterKey(b)] !== false);
+
+  const filterDefs = isStaffOnlyTrack
+    ? []
+    : [
+        {
+          key: 'undervisning',
+          label: 'Undervisning',
+          dotColor: '#2563eb',
+          count: counts.undervisning,
+          show: counts.undervisning > 0 || !effFilters.undervisning
+        },
+        {
+          key: 'samvaer',
+          label: 'Pædagogisk tilrettelagt samvær',
+          dotColor: '#7c3aed',
+          count: counts.samvaer,
+          show: counts.samvaer > 0 || !effFilters.samvaer
+        },
+        {
+          key: 'frivillig',
+          label: 'Frivilligt',
+          dotColor: '#22c55e',
+          count: counts.frivillig,
+          show: counts.frivillig > 0 || !effFilters.frivillig
+        },
+        {
+          key: 'pause',
+          label: 'Måltider',
+          dotColor: '#94a3b8',
+          count: counts.pause,
+          show: counts.pause > 0 || !effFilters.pause
+        },
+        {
+          key: 'praktisk',
+          label: 'Praktisk',
+          dotColor: '#64748b',
+          count: counts.praktisk,
+          show: counts.praktisk > 0 || !effFilters.praktisk
+        },
+        {
+          key: 'staff',
+          label: 'Kun for lærere',
+          icon: '🔒',
+          dotColor: '#334155',
+          count: counts.staff,
+          show:
+            typeof showStaffItems !== 'boolean' && isStaffAudience && (counts.staff > 0 || !effFilters.staff)
+        }
+      ].filter((f) => f.show);
+
+  const hasDisabledFilter = filterDefs.some((f) => !effFilters[f.key]);
+  const countSummaryHtml =
+    hasDisabledFilter && shownBlocks.length !== visibleAll.length
+      ? `Viser <strong>${shownBlocks.length}</strong> af <strong>${visibleAll.length}</strong> punkter fordelt på <strong>${days.length}</strong> dage`
+      : `Viser <strong>${shownBlocks.length}</strong> ${shownBlocks.length === 1 ? 'punkt' : 'punkter'} fordelt på <strong>${days.length}</strong> dage`;
 
   return `
     <div class="vslist-wrap ${isPresentation ? 'is-presentation-list' : ''}">
       <div class="vslist-toolbar">
         <span class="small muted">
-          Viser <strong>${shownBlocks.length}</strong> ${shownBlocks.length === 1 ? 'punkt' : 'punkter'} fordelt på <strong>${days.length}</strong> dage
+          ${countSummaryHtml}
           ${!readOnly ? ' · Klik på en række for at redigere' : ''}
         </span>
         ${
-          pauseCount > 0
-            ? `
-          <button type="button" class="chip chip-btn btn-vslist-toggle-pauses ${showPauses ? 'is-on' : ''}" style="margin:0;">
-            ☕ ${showPauses ? `Skjul måltider (${pauseCount})` : `Vis måltider (${pauseCount})`}
-          </button>
-        `
+          filterDefs.length > 0
+            ? `<div class="vslist-filter-group" role="group" aria-label="Filtrér skemapunkter på listen">
+          ${filterDefs
+            .map((f) => {
+              const isOn = effFilters[f.key] !== false;
+              return `
+              <button type="button"
+                      class="vslist-filter-chip ${isOn ? 'is-on' : 'is-off'}"
+                      data-vslist-filter="${escapeHtml(f.key)}"
+                      aria-pressed="${isOn ? 'true' : 'false'}"
+                      title="${isOn ? `Klik for at skjule ${f.label}` : `Klik for at vise ${f.label}`}">
+                ${f.icon ? `<span aria-hidden="true">${f.icon}</span>` : `<span class="vslist-fdot" style="background:${escapeHtml(f.dotColor)};" aria-hidden="true"></span>`}
+                <span>${escapeHtml(f.label)}</span>
+                <span class="vslist-fcnt">${f.count}</span>
+              </button>
+            `;
+            })
+            .join('')}
+          ${
+            hasDisabledFilter
+              ? `
+            <button type="button" class="btn-link-inline btn-vslist-reset-filters" title="Slå alle kategorier til igen">↺ Vis alle</button>
+          `
+              : ''
+          }
+        </div>`
             : ''
         }
       </div>
@@ -243,7 +395,9 @@ export function renderScheduleListViewHtml({
               dc,
               vInfo,
               travelMeta,
-              isPresentation
+              isPresentation,
+              isStaffOnlyTrack,
+              mode
             });
 
             return `
@@ -279,13 +433,15 @@ export function renderScheduleListViewHtml({
                   ${
                     isClosed
                       ? `${dSt.kind === 'holiday' ? '🎉' : '🏖️'} ${escapeHtml(dSt.label)} — Undervisningsfri`
-                      : 'Ingen moduler på denne dag endnu.'
+                      : hasDisabledFilter && visibleAll.some((b) => b.day === d.key)
+                        ? 'Ingen synlige punkter på dagen med de valgte filtre.'
+                        : 'Ingen moduler på denne dag endnu.'
                   }
                 </div>
               `
                   : `
                 <div class="vslist-rows">
-                  ${dayBlocks.map((b) => renderListModuleRowHtml(b, { semester, weekNum, teacherMap, mode })).join('')}
+                  ${dayBlocks.map((b) => renderListModuleRowHtml(b, { semester, weekNum, teacherMap, mode, isStaffAudience: effShowStaff, readOnly, isPresentation })).join('')}
                 </div>
               `
               }
@@ -303,15 +459,24 @@ export function renderScheduleListViewHtml({
  */
 export function renderStaticScheduleListHtml(
   schedule,
-  { days, datesMap = null, semester = null, weekNum = null, showPauses = true, audience = 'staff' }
+  {
+    days,
+    datesMap = null,
+    semester = null,
+    weekNum = null,
+    showPauses = true,
+    listFilters = null,
+    audience = 'staff'
+  }
 ) {
   const isStaffAudience = audience !== 'student';
+  const effFilters = normalizeScheduleListFilters(listFilters, showPauses);
   const visible = (schedule || []).filter(
     (b) =>
       !b._isOverwritten &&
       !b._underDisruptionMeal &&
-      (isStaffAudience || !b.staffOnly) &&
-      (showPauses || b.type !== 'pause')
+      (isStaffAudience || (!b.staffOnly && !b._isStaffOverlay)) &&
+      effFilters[resolveScheduleListFilterKey(b)] !== false
   );
 
   return `
@@ -361,7 +526,8 @@ export function renderStaticScheduleListHtml(
                         : b._fromSubTrackName
                           ? ` (${b._fromSubTrackIcon || ''} ${b._fromSubTrackName})`
                           : '';
-                    const rawDispTitle = b._fromSubTrackId && b._origTitle ? b._origTitle : b.title;
+                    const rawBaseTitle = b._fromSubTrackId && b._origTitle ? b._origTitle : b.title;
+                    const rawDispTitle = b.tentative ? `💡 [Forslag] ${rawBaseTitle}` : rawBaseTitle;
                     const dispTitle =
                       isStaffAudience && b.staffOnly && !String(rawDispTitle || '').startsWith('🔒')
                         ? `🔒 ${rawDispTitle}`

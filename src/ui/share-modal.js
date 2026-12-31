@@ -125,7 +125,8 @@ export async function openSpecialWeekShareModal(store, swId, initialAudience = '
       }
     );
     const cfg = isStaffTab ? staffCfg : studCfg;
-    const subTracks = normalizeSpecialWeekSubTracks(sw.subTracks);
+    const allSubTracks = normalizeSpecialWeekSubTracks(sw.subTracks);
+    const subTracks = isStaffTab ? allSubTracks : allSubTracks.filter((t) => !t.staffOnly);
     const shareUrl = cfg.enabled && cfg.shareId ? buildStudentShareUrl(getCurrentBaseUrl(), cfg.shareId) : '';
     const qrSvg = shareUrl ? renderQrCodeSvg(shareUrl, { sizePx: 154, margin: 2 }) : '';
     const cleanTitle =
@@ -699,7 +700,7 @@ export async function openShortCourseShareModal(store, courseId, initialTab = 's
     /** @type {Record<string, any>} */
     const curCfg = shares[activeProfile];
     const pMeta = PROFILE_META[activeProfile];
-    const subTracks = normalizeSpecialWeekSubTracks(course.subTracks);
+    const subTracks = normalizeSpecialWeekSubTracks(course.subTracks).filter((t) => !t.staffOnly);
     const shareUrl =
       curCfg.enabled && curCfg.shareId ? buildStudentShareUrl(getCurrentBaseUrl(), curCfg.shareId) : '';
     const qrSvg = shareUrl ? renderQrCodeSvg(shareUrl, { sizePx: 192, margin: 2 }) : '';

@@ -26,6 +26,7 @@ export function normalizeSpecialWeekSubTracks(rawTracks) {
       name: String(t.name || `Spor ${idx + 1}`).trim() || `Spor ${idx + 1}`,
       icon: String(t.icon || '🎯').trim() || '🎯',
       color: String(t.color || TRACK_DEFAULT_COLORS[idx % TRACK_DEFAULT_COLORS.length]),
+      staffOnly: Boolean(t.staffOnly),
       leaders: Array.isArray(t.leaders) ? [...t.leaders] : [],
       schedule: Array.isArray(t.schedule) ? t.schedule : [],
       excludedCommonIds: Array.isArray(t.excludedCommonIds)
@@ -68,20 +69,24 @@ export function buildEffectiveSubTrackSchedule(commonSchedule, subTrack) {
   const trackId = String(subTrack.id || 'track');
   const trackName = String(subTrack.name || 'Spor');
   const trackIcon = String(subTrack.icon || '🎯');
+  const isStaffTrack = Boolean(subTrack.staffOnly);
 
-  const inherited = commonList
-    .filter((b) => b && !excludedSet.has(String(b.id)))
-    .map((b) => ({
-      ...b,
-      id: `inh::${trackId}::${b.id}`,
-      _isInheritedCommon: true,
-      _commonBlockId: String(b.id)
-    }));
+  const inherited = isStaffTrack
+    ? []
+    : commonList
+        .filter((b) => b && !excludedSet.has(String(b.id)))
+        .map((b) => ({
+          ...b,
+          id: `inh::${trackId}::${b.id}`,
+          _isInheritedCommon: true,
+          _commonBlockId: String(b.id)
+        }));
 
   const own = (Array.isArray(subTrack.schedule) ? subTrack.schedule : [])
     .filter((b) => b && typeof b === 'object')
     .map((b) => ({
       ...b,
+      ...(isStaffTrack ? { staffOnly: true } : {}),
       _subTrackId: trackId,
       _subTrackName: trackName,
       _subTrackIcon: trackIcon
@@ -98,7 +103,17 @@ export function buildEffectiveSubTrackSchedule(commonSchedule, subTrack) {
  * @param {Array<any>} subTracks
  * @returns {Array<any>}
  */
-export function buildCombinedAllTracksSchedule(commonSchedule, subTracks) {
+/**
+ * @param {Array<any>} commonSchedule
+ * @param {Array<any>} subTracks
+ * @param {{ includeStaffTracks?: boolean }} [opts]
+ * @returns {Array<any>}
+ */
+export function buildCombinedAllTracksSchedule(
+  commonSchedule,
+  subTracks,
+  { includeStaffTracks = false } = {}
+) {
   const commonList = (Array.isArray(commonSchedule) ? commonSchedule : [])
     .filter((b) => b && typeof b === 'object')
     .map((b) => ({
@@ -107,7 +122,7 @@ export function buildCombinedAllTracksSchedule(commonSchedule, subTracks) {
       _commonBlockId: String(b.id)
     }));
 
-  const tracks = normalizeSpecialWeekSubTracks(subTracks);
+  const tracks = normalizeSpecialWeekSubTracks(subTracks).filter((tr) => includeStaffTracks || !tr.staffOnly);
   /** @type {any[]} */
   const trackBlocks = [];
 
@@ -116,6 +131,7 @@ export function buildCombinedAllTracksSchedule(commonSchedule, subTracks) {
       if (!b || b.type === 'pause') continue;
       trackBlocks.push({
         ...b,
+        ...(tr.staffOnly ? { staffOnly: true } : {}),
         id: `trk::${tr.id}::${b.id}`,
         title: `${tr.icon} ${tr.name}: ${b.title || 'Modul'}`,
         _origTitle: b.title || '',
@@ -128,6 +144,39 @@ export function buildCombinedAllTracksSchedule(commonSchedule, subTracks) {
   }
 
   return [...commonList, ...trackBlocks].sort(compareScheduleBlocksChronologically);
+}
+
+/**
+ * Projicerer blokke fra interne booking-/lærerspor (staffOnly: true) som skrivebeskyttede
+ * baggrunds-brikker (ovl::...), så læreren kan se bookingerne ligge direkte under elevprogrammet.
+ *
+ * @param {Array<any> | undefined | null} subTracks
+ * @returns {Array<any>}
+ */
+export function buildProjectedStaffOverlayBlocks(subTracks) {
+  const staffTracks = normalizeSpecialWeekSubTracks(subTracks).filter((t) => t.staffOnly);
+  /** @type {any[]} */
+  const out = [];
+  for (const tr of staffTracks) {
+    for (const b of tr.schedule) {
+      if (!b || typeof b !== 'object') continue;
+      out.push({
+        ...b,
+        id: `ovl::${tr.id}::${b.id}`,
+        title: `${tr.icon || '🔒'} ${b.title || 'Booking'}`,
+        color: b.color || tr.color || '#475569',
+        textColor: b.textColor || '#ffffff',
+        staffOnly: true,
+        _origTitle: b.title || '',
+        _isStaffOverlay: true,
+        _fromSubTrackId: tr.id,
+        _fromSubTrackBlockId: String(b.id),
+        _fromSubTrackName: tr.name,
+        _fromSubTrackIcon: tr.icon || '🔒'
+      });
+    }
+  }
+  return out.sort(compareScheduleBlocksChronologically);
 }
 
 /**
@@ -145,10 +194,12 @@ export function stripInheritedBlocksForTrackSave(blocks) {
       if (
         x._isInheritedCommon ||
         x._isCommonInCombined ||
+        x._isStaffOverlay ||
         x._fromSubTrackId ||
         x._fromSpecialDayId ||
         idStr.startsWith('inh::') ||
         idStr.startsWith('trk::') ||
+        idStr.startsWith('ovl::') ||
         idStr.startsWith('sdproj::')
       ) {
         return false;
@@ -219,8 +270,22 @@ export function summarizeSubTracksHoursAndUbak(commonSchedule, subTracks, evalSt
     };
   });
 
-  const activeEval = trackSummaries.filter((ts) => ts.stats.hours > 0 || ts.ownModuleCount > 0);
-  const pool = activeEval.length > 0 ? activeEval : trackSummaries;
+  const studentTrackSummaries = trackSummaries.filter((ts) => !ts.track.staffOnly);
+  if (studentTrackSummaries.length === 0) {
+    return {
+      hasTracks: true,
+      commonStats,
+      trackSummaries,
+      avgHours: commonStats.hours,
+      avgUbakHours: commonStats.ubakHours,
+      worstUbakHours: commonStats.ubakHours,
+      worstUbakPct: commonStats.ubakPct,
+      maxDays: commonStats.daysCount
+    };
+  }
+
+  const activeEval = studentTrackSummaries.filter((ts) => ts.stats.hours > 0 || ts.ownModuleCount > 0);
+  const pool = activeEval.length > 0 ? activeEval : studentTrackSummaries;
 
   const avgHours = Math.round((pool.reduce((s, x) => s + x.stats.hours, 0) / pool.length) * 10) / 10;
   const avgUbakHours = Math.round((pool.reduce((s, x) => s + x.stats.ubakHours, 0) / pool.length) * 10) / 10;

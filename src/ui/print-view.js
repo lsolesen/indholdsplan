@@ -2,6 +2,7 @@ import {
   analyzeOfferingSchedule,
   buildDateRangeColumns,
   computeVisualScheduleStats,
+  extractNormalWeekStandaloneModules,
   formatSpecialDateTimeSpan,
   isLessonEffectivelyCancelled,
   normalizeScheduleForColumns
@@ -249,6 +250,57 @@ export function renderPrintView(container, store, { hidePageHead = false } = {})
               </tr>
             </tfoot>
           </table>
+          ${(() => {
+            const tpls = sem.scheduleTemplates || [];
+            const dayLbls = {
+              man: 'Man',
+              tir: 'Tir',
+              ons: 'Ons',
+              tor: 'Tor',
+              fre: 'Fre',
+              lor: 'Lør',
+              son: 'Søn'
+            };
+            const rows = [];
+            for (const w of sem.weeks || []) {
+              if (
+                w.kind !== 'normal' ||
+                !Array.isArray(w.overrideSchedule) ||
+                w.overrideSchedule.length === 0
+              )
+                continue;
+              const wTpl = tpls.find((t) => t.id === w.scheduleTemplateId) || tpls[0] || null;
+              const standalone = extractNormalWeekStandaloneModules(
+                sem,
+                w.week,
+                w.overrideSchedule,
+                wTpl?.schedule || sem.baseSchedule || []
+              ).filter((m) => (m.content || '').trim() || normalizeLinksArray(m.links).length > 0);
+              for (const m of standalone) {
+                rows.push({ week: w.week, weekTitle: w.title, m });
+              }
+            }
+            if (rows.length === 0) return '';
+            return `
+              <h3 style="margin-top:.85rem;">Særlige undervisnings- &amp; samværsindslag på normaluger (${rows.length})</h3>
+              <table>
+                <thead><tr><th>Uge / Dag</th><th>Indslag / Aktivitet</th><th>Indholdsbeskrivelse &amp; UBAK-perspektiv</th><th>Type / UBAK</th></tr></thead>
+                <tbody>
+                  ${rows
+                    .map(({ week, weekTitle, m }) => {
+                      const ml = normalizeLinksArray(m.links);
+                      return `<tr>
+                        <td style="white-space:nowrap;"><strong>U${week}</strong> · ${escapeHtml(dayLbls[m.day] || m.day)} ${escapeHtml(m.start)}–${escapeHtml(m.end)}<br/><span class="small muted">${escapeHtml(weekTitle || '')}</span></td>
+                        <td><strong>${escapeHtml(m.title)}</strong>${m.note ? `<br/><span class="small muted">${escapeHtml(m.note)}</span>` : ''}</td>
+                        <td>${escapeHtml(m.content || '')}${ml.length ? `<br/><span class="small muted">🔗 ${ml.map((x) => escapeHtml(x.label)).join(' · ')}</span>` : ''}</td>
+                        <td>${escapeHtml(formatScheduleBlockTypeLabel(m.type, { short: true, ubakPct: m.ubakPct ?? 0 }))}</td>
+                      </tr>`;
+                    })
+                    .join('')}
+                </tbody>
+              </table>
+            `;
+          })()}
         </section>
       `
           : ''
@@ -262,7 +314,7 @@ export function renderPrintView(container, store, { hidePageHead = false } = {})
           ${(sem.specialWeeks || [])
             .map((sw) => {
               const cDays = buildDateRangeColumns(sw.startDate, sw.endDate);
-              const subTracks = normalizeSpecialWeekSubTracks(sw.subTracks);
+              const subTracks = normalizeSpecialWeekSubTracks(sw.subTracks).filter((t) => !t.staffOnly);
               const trkSum = summarizeSubTracksHoursAndUbak(sw.schedule || [], subTracks, (sched) =>
                 computeVisualScheduleStats(sched, undefined, null, cDays)
               );

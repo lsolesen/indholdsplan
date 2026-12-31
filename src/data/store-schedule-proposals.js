@@ -186,6 +186,25 @@ export const scheduleProposalsStoreSlice = {
     await this.updateSpecialWeek(swId, { schedule: cloned }, false);
   },
 
+  async renameActiveLiveSchedule({ targetKind = 'week', targetId, name = '' }) {
+    const sem = this.getSemester();
+    const host = this._getProposalHost(sem, targetKind, targetId);
+    if (!host) return '';
+    const cleanName = String(name || '').trim();
+    host.liveScheduleName = cleanName;
+    host.updatedAt = new Date().toISOString();
+    if (targetKind === 'short_course') {
+      await this.updateShortCourse(host.id, { liveScheduleName: cleanName }, false);
+    } else if (targetKind === 'special') {
+      await this.updateSpecialWeek(host.id, { liveScheduleName: cleanName }, false);
+    } else {
+      this._persistLocal({ kind: 'week', entityId: String(host.week) });
+      this._markSaved();
+      this._notify();
+    }
+    return cleanName;
+  },
+
   async applyScheduleProposalAsActive({
     targetKind = 'week',
     targetId,
@@ -215,7 +234,9 @@ export const scheduleProposalsStoreSlice = {
         if (!alreadySaved) {
           host.proposals.push({
             id: `prop-prev-${Date.now().toString(36)}`,
-            name: `Tidligere gældende (${new Date().toLocaleDateString('da-DK')})`,
+            name: host.liveScheduleName
+              ? `Tidligere gældende: ${host.liveScheduleName}`
+              : `Tidligere gældende (${new Date().toLocaleDateString('da-DK')})`,
             basis: 'backup',
             createdAt: nowIso,
             updatedAt: nowIso,
@@ -227,9 +248,19 @@ export const scheduleProposalsStoreSlice = {
           });
         }
       }
+      host.liveScheduleName = prop.name;
       if (targetKind === 'short_course')
-        await this.updateShortCourse(host.id, { schedule: chosenSchedule }, true);
-      else await this.updateSpecialWeek(host.id, { schedule: chosenSchedule }, true);
+        await this.updateShortCourse(
+          host.id,
+          { schedule: chosenSchedule, liveScheduleName: prop.name },
+          true
+        );
+      else
+        await this.updateSpecialWeek(
+          host.id,
+          { schedule: chosenSchedule, liveScheduleName: prop.name },
+          true
+        );
     } else {
       const tpl = this.getTemplateForWeek(sem, host);
       const prevSched = host.overrideSchedule || [];
@@ -244,7 +275,9 @@ export const scheduleProposalsStoreSlice = {
         if (!alreadySaved) {
           host.proposals.push({
             id: `prop-prev-${Date.now().toString(36)}`,
-            name: `Tidligere gældende (${new Date().toLocaleDateString('da-DK')})`,
+            name: host.liveScheduleName
+              ? `Tidligere gældende: ${host.liveScheduleName}`
+              : `Tidligere gældende (${new Date().toLocaleDateString('da-DK')})`,
             basis: 'backup',
             createdAt: nowIso,
             updatedAt: nowIso,
@@ -256,6 +289,7 @@ export const scheduleProposalsStoreSlice = {
           });
         }
       }
+      host.liveScheduleName = prop.name;
       host.overrideSchedule = chosenSchedule;
       const stats = calcScheduleStats(chosenSchedule, tpl?.schedule || null, sem, host);
       host.teachingHours = stats.hours;

@@ -10,11 +10,15 @@ import {
 } from '../domain/calendar-engine.js';
 import { summarizeSpecialWeekCalendarSync } from '../domain/calendar-plan-bridge.js';
 import { CALENDAR_STATUS_META, inferSemesterCalendarRange } from '../domain/calendar-status.js';
+import { createUniqueScheduleBlockId } from '../domain/schedule-block-id.js';
 import {
   inferPrimaryWeekForDateRange,
   resolveSpecialWeekNumberOnMetaEdit
 } from '../domain/special-week-dates.js';
-import { summarizeSubTracksHoursAndUbak } from '../domain/special-week-tracks.js';
+import {
+  stripInheritedBlocksForTrackSave,
+  summarizeSubTracksHoursAndUbak
+} from '../domain/special-week-tracks.js';
 import { flushAllPendingSaves, registerPendingFlush } from './flush-queue.js';
 import { deriveLinkLabel, normalizeLinksArray, renderLinksChipsHtml } from './links-helper.js';
 import { renderLivePresenceHostHtml } from './presence-bar.js';
@@ -23,6 +27,7 @@ import {
   createProposalFromImportedSchedule,
   getSelectedProposalId,
   promptAndCreateScheduleProposal,
+  promptAndRenameLiveSchedule,
   renderProposalsBarHtml
 } from './proposals-bar.js';
 import { bindRichEditors, createRichEditorHtml } from './rich-editor.js';
@@ -33,6 +38,7 @@ import {
 } from './special-week-modules-plan.js';
 import {
   bindSpecialWeekSubTracksEvents,
+  buildPresentationSubTrackOptions,
   promptAndCreateSubTrack,
   renderSpecialWeekSubTracksBarHtml,
   resolveActiveSpecialWeekTrackContext,
@@ -40,7 +46,14 @@ import {
 } from './special-week-tracks-bar.js';
 import { bindTeacherMultiSelects, renderTeacherMultiSelectHtml } from './teacher-multiselect.js';
 import { bindTouchpointsWidget, renderTouchpointsCardHtml } from './touchpoints-widget.js';
-import { escapeHtml, fdStr, showToast, showUndoToast, teacherNames } from './utils.js';
+import {
+  escapeHtml,
+  fdStr,
+  renderShareButtonInnerHtml,
+  showToast,
+  showUndoToast,
+  teacherNames
+} from './utils.js';
 import { mountVisualScheduleEditor } from './visual-schedule.js';
 
 let selectedSwId = null;
@@ -596,8 +609,8 @@ function renderActiveSw(rootContainer, host, store, sem, sw) {
             <button type="button"
                     class="btn btn-sm ${sw.studentShare?.enabled || sw.staffShare?.enabled ? 'btn-primary' : 'btn-outline'} sw-share-top-btn"
                     id="btn-sw-open-student-share"
-                    title="Del skemaet med eleverne via QR-kode og direkte mobil-link (uden login)">
-              📱 ${sw.studentShare?.enabled && sw.staffShare?.enabled ? 'QR: Elev + Lærer ✓' : sw.studentShare?.enabled ? 'Elev-QR ✓' : sw.staffShare?.enabled ? 'Lærer-QR ✓' : 'QR & Del (Elev / Lærer)'}
+                    title="Del skemaet med elever eller lærere via link og QR-kode (uden login)">
+              ${renderShareButtonInnerHtml(Boolean(sw.studentShare?.enabled || sw.staffShare?.enabled), 'Del')}
             </button>
             <div class="more-menu-wrap" id="sw-meta-more-wrap">
               <button type="button" class="summary-more-btn" id="btn-sw-meta-more" title="Semesterkalender & flere valg for forløbet" aria-label="Flere valg for forløbet">⋯</button>
@@ -740,7 +753,34 @@ function renderActiveSw(rootContainer, host, store, sem, sw) {
         </form>
       </details>
 
-      <!-- 1B. UGENS DOKUMENTER & LINKS -->
+      <!-- 2. INTERAKTIV SKEMA-ZONE -->
+      <div id="sw-interactive-plan-zone" class="course-page"></div>
+
+      <!-- 3. INTERNE ARBEJDSNOTER (Åben som standard & udvider sig automatisk i fuld længde) -->
+      <details class="card collapsible-card internal-notes-card" id="sw-internal-notes-details" open>
+        <summary class="collapsible-summary">
+          <div class="summary-left">
+            <span class="summary-title">🔒 Interne arbejdsnoter &amp; praktisk info</span>
+            <span class="badge badge-neutral">Kun for lærere · kommer ikke i PDF</span>
+            <span class="small muted">${sw.internalNotes ? 'Auto-gemmes løbende' : 'Fx hotel, busselskab, bookinger, kontaktpersoner, evaluering'}</span>
+          </div>
+          <span class="summary-chevron" aria-hidden="true"><svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="5 7.5 10 12.5 15 7.5"></polyline></svg></span>
+        </summary>
+        <div class="collapsible-body">
+          <textarea id="sw-internal-notes" rows="4" class="full-w sw-autogrow-notes" placeholder="Skriv praktiske noter, kontaktinfo, aftaler, pakkelister eller erfaringer til næste år (feltet udvider sig automatisk)...">${escapeHtml(sw.internalNotes || '')}</textarea>
+        </div>
+      </details>
+
+      <!-- 4. TOUCHPOINTS & OPTAKT PÅ KALENDERTJEKLISTEN -->
+      ${renderTouchpointsCardHtml(sem, {
+        sourceType: 'special',
+        sourceId: sw.id,
+        sourceLabel: sw.title.replace(/^Uge\s*\d+\s*[—–-]\s*/i, ''),
+        defaultWeek: Math.max(1, Number(sw.week || 2) - 2),
+        anchorWeek: Number(sw.week || 2)
+      })}
+
+      <!-- 5. UGENS DOKUMENTER & LINKS -->
       <div class="card sw-week-links-bar" id="sw-week-links-card">
         <div class="sw-wlb-row">
           <span class="sw-wlb-label">🔗 Dokumenter &amp; links til ugen:</span>
@@ -761,37 +801,22 @@ function renderActiveSw(rootContainer, host, store, sem, sw) {
         </div>
       </div>
 
-      <!-- 2. TOUCHPOINTS & OPTAKT PÅ KALENDERTJEKLISTEN -->
-      ${renderTouchpointsCardHtml(sem, {
-        sourceType: 'special',
-        sourceId: sw.id,
-        sourceLabel: sw.title.replace(/^Uge\s*\d+\s*[—–-]\s*/i, ''),
-        defaultWeek: Math.max(1, Number(sw.week || 2) - 2),
-        anchorWeek: Number(sw.week || 2)
-      })}
-
-      <!-- 3 & 4. INTERAKTIV SKEMA- & MODUL-ZONE (Opdateres isoleret på < 4ms ved klik på Spor eller Skemaeksempel!) -->
-      <div id="sw-interactive-plan-zone" class="course-page"></div>
-
-      <!-- 5. OVERORDNET FORMÅL & UBAK -->
-      <section class="card">
-        ${createRichEditorHtml('rte-sw-purpose', 'Overordnet formål, beskrivelse & UBAK-overvejelser for ugen', 'Auto-gemmes løbende og kommer med i den samlede PDF', sw.purpose)}
-      </section>
-
-      <!-- 6. INTERNE ARBEJDSNOTER -->
-      <details class="card collapsible-card internal-notes-card">
+      <!-- 6. OVERORDNET FORMÅL & UBAK (Åben i fuld længde som standard & kan lukkes ned med ^) -->
+      <details class="card collapsible-card" id="sw-purpose-details" open>
         <summary class="collapsible-summary">
           <div class="summary-left">
-            <span class="summary-title">🔒 Interne arbejdsnoter &amp; praktisk info</span>
-            <span class="badge badge-neutral">Kommer ikke med i officiel PDF</span>
-            <span class="small muted">${sw.internalNotes ? 'Indeholder noter' : 'Fx hotel, busselskab, alarmnumre, pakkeliste, evaluering'}</span>
+            <span class="summary-title">🎯 Overordnet formål, beskrivelse &amp; UBAK-overvejelser</span>
+            <span class="small muted">Auto-gemmes løbende og kommer med i officiel PDF</span>
           </div>
           <span class="summary-chevron" aria-hidden="true"><svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="5 7.5 10 12.5 15 7.5"></polyline></svg></span>
         </summary>
         <div class="collapsible-body">
-          <textarea id="sw-internal-notes" rows="5" class="full-w" placeholder="Skriv praktiske noter, kontaktinfo, pakkelister eller erfaringer til næste år (udelades fra officiel PDF)...">${escapeHtml(sw.internalNotes || '')}</textarea>
+          ${createRichEditorHtml('rte-sw-purpose', 'Formål & beskrivelse af forløbet', '', sw.purpose)}
         </div>
       </details>
+
+      <!-- 7. INDHOLDSPLAN FOR UGENS ENKELTE MODULER (Kan lukkes helt ned med ^) -->
+      <div id="sw-interactive-modules-zone" class="course-page"></div>
     </div>
   `;
 
@@ -891,8 +916,17 @@ function renderActiveSw(rootContainer, host, store, sem, sw) {
     notesDirty = false;
     store.updateSpecialWeek(sw.id, { internalNotes: notesEl.value }, true);
   };
+  const syncNotesHeight = () => {
+    if (!notesEl) return;
+    notesEl.style.height = 'auto';
+    notesEl.style.height = `${Math.max(115, notesEl.scrollHeight + 4)}px`;
+  };
+  syncNotesHeight();
+  requestAnimationFrame(syncNotesHeight);
+  host.querySelector('#sw-internal-notes-details')?.addEventListener('toggle', syncNotesHeight);
   registerPendingFlush(flushNotes, 'sw::notes');
   notesEl?.addEventListener('input', () => {
+    syncNotesHeight();
     notesDirty = true;
     clearTimeout(notesTimer);
     notesTimer = setTimeout(flushNotes, 550);
@@ -1124,33 +1158,45 @@ function mountSwInteractivePlanZone(_rootContainer, zoneEl, store, sem, swId) {
   const shownSchedule = trackCtx.editorSchedule;
   const rerenderZoneFast = () => mountSwInteractivePlanZone(_rootContainer, zoneEl, store, freshSem, sw.id);
 
+  const isOnStaffOnlyTrack = Boolean(trackCtx.mode === 'track' && trackCtx.activeSubTrack?.staffOnly);
+
   zoneEl.innerHTML = `
-    <!-- 3. VISUEL SKEMAEDITOR MED FAST STRUKTUR, SKEMAEKSEMPLER & SPOR -->
+    <!-- 3. VISUEL SKEMAEDITOR MED FAST STRUKTUR, SPOR & SKEMAFORSLAG -->
     <div class="card vsched-card-tight" id="sw-schedule-card">
-      <div id="sw-proposals-host">${renderProposalsBarHtml({
-        targetKind: 'special',
-        targetId: sw.id,
-        proposals: swProposals,
-        activeProposalId: activePropId,
-        liveLabel: trackCtx.hasTracks ? 'Gældende Fællesskema' : 'Gældende',
-        scopePrefix: trackCtx.hasTracks ? '🌐 Fællesskema:' : '',
-        hideWhenEmpty: true
-      })}</div>
       <div id="sw-subtracks-host">${renderSpecialWeekSubTracksBarHtml(sw, trackCtx, store.state.teachers, dayColumns, activeProp ? activeProp.name : '')}</div>
+      <div id="sw-proposals-host">${
+        trackCtx.mode === 'common'
+          ? renderProposalsBarHtml({
+              targetKind: 'special',
+              targetId: sw.id,
+              proposals: swProposals,
+              activeProposalId: activePropId,
+              liveLabel: trackCtx.hasTracks ? 'Fællesskema' : 'Hovedskema',
+              liveScheduleName: sw.liveScheduleName || '',
+              scopePrefix: trackCtx.hasTracks ? '🌐 Fællesskema:' : '📋 Skema:',
+              hideWhenEmpty: true
+            })
+          : ''
+      }</div>
       <div id="sw-vsched-host"></div>
     </div>
-
-    <!-- 4. INDHOLDSPLAN FOR UGENS ENKELTE MODULER -->
-    ${renderSpecialWeekModulesPlanHtml({
-      sem: freshSem,
-      sw,
-      trackCtx,
-      activeProp,
-      customDays,
-      shownSchedule,
-      teachersList: store.state.teachers
-    })}
   `;
+  const modZoneEl = /** @type {HTMLElement | null} */ (
+    zoneEl.parentElement?.querySelector('#sw-interactive-modules-zone') || null
+  );
+  if (modZoneEl) {
+    modZoneEl.innerHTML = isOnStaffOnlyTrack
+      ? ''
+      : renderSpecialWeekModulesPlanHtml({
+          sem: freshSem,
+          sw,
+          trackCtx,
+          activeProp,
+          customDays,
+          shownSchedule,
+          teachersList: store.state.teachers
+        });
+  }
 
   // Bind Skemaeksempler + Spor med den lynhurtige lokale zone-rerender!
   const bindPropsAndTracks = () => {
@@ -1158,6 +1204,8 @@ function mountSwInteractivePlanZone(_rootContainer, zoneEl, store, sem, swId) {
       targetKind: 'special',
       targetId: sw.id,
       proposals: swProposals,
+      liveScheduleName: sw.liveScheduleName || '',
+      defaultLiveLabel: trackCtx.hasTracks ? 'Fællesskema' : 'Gældende skema',
       onRerender: rerenderZoneFast
     });
     bindSpecialWeekSubTracksEvents(zoneEl, store, sw, trackCtx, {
@@ -1173,6 +1221,31 @@ function mountSwInteractivePlanZone(_rootContainer, zoneEl, store, sem, swId) {
       !c.targetOfferingId &&
       (checklistItemMatchesWeek(c, sw.week) || (c.sourceType === 'special' && c.sourceId === sw.id))
   );
+
+  const buildSwTrackTransferTargets = () => {
+    if (!trackCtx.hasTracks || trackCtx.mode === 'all') return [];
+    const fmtTrk = (tr) => ({
+      id: tr.id,
+      name: tr.name,
+      label: `${tr.staffOnly && !String(tr.icon || '').includes('🔒') ? '🔒 ' : ''}${tr.icon} ${tr.name}`,
+      isStaffOnly: Boolean(tr.staffOnly)
+    });
+    if (trackCtx.mode === 'common') {
+      return trackCtx.subTracks.map(fmtTrk);
+    }
+    if (trackCtx.mode === 'track' && trackCtx.activeSubTrack) {
+      return [
+        {
+          id: '__common__',
+          name: 'Fællesskema',
+          label: activeProp ? `🌐 Fællesskema (${activeProp.name})` : '🌐 Fællesskema',
+          isStaffOnly: false
+        },
+        ...trackCtx.subTracks.filter((tr) => tr.id !== trackCtx.activeSubTrack.id).map(fmtTrk)
+      ];
+    }
+    return [];
+  };
 
   const saveScheduleTarget = async (newSched, silent = false) => {
     if (activeProp && trackCtx.mode === 'common') {
@@ -1342,7 +1415,7 @@ function mountSwInteractivePlanZone(_rootContainer, zoneEl, store, sem, swId) {
       : trackCtx.mode === 'all'
         ? '👁️ Alle spor samlet'
         : activeProp
-          ? `💡 Eksempel: ${activeProp.name}`
+          ? `💡 Forslag: ${activeProp.name}`
           : trackCtx.hasTracks
             ? '🌐 Fællesskema'
             : '✓ Gældende skema';
@@ -1365,34 +1438,60 @@ function mountSwInteractivePlanZone(_rootContainer, zoneEl, store, sem, swId) {
 
   const scheduleMoreMenuItems = [
     {
-      label: '📱 QR-koder & Mobil-skema (Elev & Lærer)...',
+      label: '🔗 Del skema (Link & QR til elever / lærere)...',
       sub: sw.studentShare?.enabled
-        ? '🟢 Aktivt elev-link — tilpas visning eller hent QR'
+        ? '🟢 Aktivt delingslink — tilpas visning eller hent QR'
         : 'Opret mobil-venligt link og QR uden login',
       onClick: () => {
         flushAllPendingSaves();
         openSpecialWeekShareModal(store, sw.id);
       }
     },
-    {
-      dividerBefore: true,
-      label: '💡 + Nyt skemaeksempel / udkast...',
-      sub: trackCtx.hasTracks
-        ? 'Lav et alternativt eksempel på 🌐 Fællesskemaet'
-        : 'Afprøv en variant uden at ændre det gældende skema',
-      onClick: () =>
-        promptAndCreateScheduleProposal(store, {
-          targetKind: 'special',
-          targetId: sw.id,
-          proposals: swProposals,
-          basis: 'current',
-          onRerender: rerenderZoneFast
-        })
-    },
+    ...(trackCtx.mode === 'common'
+      ? [
+          {
+            dividerBefore: true,
+            label: '✏️ Omdøb det gældende skema...',
+            sub: sw.liveScheduleName
+              ? `Nuværende navn: "${sw.liveScheduleName}"`
+              : 'Giv det gældende skema et tydeligt navn',
+            onClick: () =>
+              promptAndRenameLiveSchedule(store, {
+                targetKind: 'special',
+                targetId: sw.id,
+                currentName: sw.liveScheduleName || '',
+                defaultLabel: trackCtx.hasTracks ? 'Fællesskema' : 'Gældende skema',
+                onRerender: rerenderZoneFast
+              })
+          },
+          {
+            label: '💡 + Nyt skemaforslag...',
+            sub: trackCtx.hasTracks
+              ? 'Lav et alternativt forslag på 🌐 Fællesskemaet'
+              : 'Afprøv et forslag uden at ændre det gældende skema',
+            onClick: () =>
+              promptAndCreateScheduleProposal(store, {
+                targetKind: 'special',
+                targetId: sw.id,
+                proposals: swProposals,
+                basis: 'current',
+                onRerender: rerenderZoneFast
+              })
+          }
+        ]
+      : []),
     {
       label: '🔀 + Tilføj spor (nedarver fra Fællesskema)...',
       sub: 'Fx Boldspil og Cykling med fælles morgen-/aftensamling',
       onClick: () => promptAndCreateSubTrack(store, sw, trackCtx, rerenderZoneFast)
+    },
+    {
+      label: '🔒 + Tilføj internt booking- / lærerspor...',
+      sub: 'Kun for lærere (fx banetider på La Santa) — kan lægges som baggrundslag',
+      onClick: () =>
+        promptAndCreateSubTrack(store, sw, trackCtx, rerenderZoneFast, 'special', {
+          defaultStaffOnly: true
+        })
     },
     ...(trackCtx.mode === 'common'
       ? [
@@ -1459,6 +1558,28 @@ function mountSwInteractivePlanZone(_rootContainer, zoneEl, store, sem, swId) {
     moreMenuItems: scheduleMoreMenuItems,
     emptyStarterActions,
     allowClearSchedule: trackCtx.mode !== 'all',
+    isStaffOnlyTrack: isOnStaffOnlyTrack,
+    staffOverlayBlocks: trackCtx.staffOverlayBlocks || [],
+    governanceState:
+      trackCtx.mode === 'common' && (swProposals.length > 0 || Boolean((sw.liveScheduleName || '').trim()))
+        ? activeProp
+          ? 'proposal'
+          : 'live'
+        : '',
+    governanceLabel: activeProp
+      ? activeProp.name
+      : sw.liveScheduleName || (trackCtx.hasTracks ? 'Fællesskema' : sw.title),
+    onRenameLiveSchedule:
+      trackCtx.mode === 'common'
+        ? () =>
+            promptAndRenameLiveSchedule(store, {
+              targetKind: 'special',
+              targetId: sw.id,
+              currentName: sw.liveScheduleName || '',
+              defaultLabel: trackCtx.hasTracks ? 'Fællesskema' : 'Gældende skema',
+              onRerender: rerenderZoneFast
+            })
+        : null,
     subTracksForExport: trackCtx.subTracks || [],
     onCreateProposalFromImport: (blocks, propLabel) =>
       createProposalFromImportedSchedule(store, {
@@ -1528,6 +1649,79 @@ function mountSwInteractivePlanZone(_rootContainer, zoneEl, store, sem, swId) {
     inheritedTrackLabel: trackCtx.activeSubTrack
       ? `${trackCtx.activeSubTrack.icon} ${trackCtx.activeSubTrack.name}`
       : '',
+    trackTransferTargets: buildSwTrackTransferTargets(),
+    onTransferBlockToTrack: async ({
+      block,
+      targetTrackId,
+      transferMode,
+      remainingSourceBlocks,
+      wasUnsavedDraft
+    }) => {
+      flushAllPendingSaves();
+      const latestSem = store.getSemester() || freshSem;
+      const latestSw = (latestSem.specialWeeks || []).find((s) => s.id === sw.id) || sw;
+      const prevSourceSnapshot = stripInheritedBlocksForTrackSave(shownSchedule).map((x) => ({ ...x }));
+      const targetTrk =
+        targetTrackId === '__common__'
+          ? null
+          : (latestSw.subTracks || []).find((t) => t.id === targetTrackId) || null;
+      if (targetTrackId !== '__common__' && !targetTrk) return;
+
+      const prevTargetSnapshot =
+        targetTrackId === '__common__'
+          ? (activeProp ? activeProp.schedule || [] : latestSw.schedule || []).map((x) => ({ ...x }))
+          : (targetTrk?.schedule || []).map((x) => ({ ...x }));
+
+      const cleanBase = stripInheritedBlocksForTrackSave([{ ...block, id: 'tmp-xfer' }])[0] || { ...block };
+      const clonedForTarget = {
+        ...cleanBase,
+        id: createUniqueScheduleBlockId('blk'),
+        ...(targetTrk?.staffOnly ? { staffOnly: true } : {})
+      };
+
+      if (transferMode === 'move' && !wasUnsavedDraft) {
+        await saveScheduleTarget(remainingSourceBlocks, true);
+      }
+
+      const saveToTarget = async (schedArr, silent = false) => {
+        if (targetTrackId === '__common__') {
+          if (activeProp) {
+            await store.updateScheduleProposal(
+              {
+                targetKind: 'special',
+                targetId: sw.id,
+                proposalId: activeProp.id,
+                updates: { schedule: schedArr }
+              },
+              silent
+            );
+          } else {
+            await store.updateSpecialWeek(sw.id, { schedule: schedArr }, silent);
+          }
+        } else {
+          await store.updateSpecialWeekSubTrack(sw.id, targetTrackId, { schedule: schedArr }, silent);
+        }
+      };
+
+      await saveToTarget([...prevTargetSnapshot, clonedForTarget], false);
+      const targetLabel =
+        targetTrackId === '__common__'
+          ? '🌐 Fællesskema'
+          : `${targetTrk?.icon || '🎯'} ${targetTrk?.name || 'Spor'}`;
+      showUndoToast(
+        transferMode === 'move'
+          ? `↗ Flyttede "${clonedForTarget.title}" til ${targetLabel}`
+          : `📋 Kopierede "${clonedForTarget.title}" til ${targetLabel}`,
+        async () => {
+          if (transferMode === 'move' && !wasUnsavedDraft) {
+            await saveScheduleTarget(prevSourceSnapshot, true);
+          }
+          await saveToTarget(prevTargetSnapshot, false);
+          rerenderZoneFast();
+        }
+      );
+      rerenderZoneFast();
+    },
     onEditInCommonSchedule: (cbid) => {
       flushAllPendingSaves();
       setSelectedSpecialWeekSubTrack(sw.id, '__common__', cbid);
@@ -1546,6 +1740,14 @@ function mountSwInteractivePlanZone(_rootContainer, zoneEl, store, sem, swId) {
       flushAllPendingSaves();
       await store.excludeCommonBlockOnSubTrack(sw.id, trackCtx.activeSubTrack.id, cbid);
       showToast(`🚫 Undtog fællesmodulet på ${trackCtx.activeSubTrack.name}`);
+    },
+    presentationTrackGroups: trackCtx.hasTracks
+      ? [{ ariaLabel: 'Vælg spor', options: buildPresentationSubTrackOptions(trackCtx) }]
+      : [],
+    onSelectPresentationTrack: (targetTrackId) => {
+      flushAllPendingSaves();
+      setSelectedSpecialWeekSubTrack(sw.id, targetTrackId);
+      rerenderZoneFast();
     },
     onSelectCombinedBlock: (blk) => {
       flushAllPendingSaves();
@@ -1575,7 +1777,7 @@ function mountSwInteractivePlanZone(_rootContainer, zoneEl, store, sem, swId) {
   });
 
   bindSpecialWeekModulesPlanEvents({
-    zoneEl,
+    zoneEl: modZoneEl || zoneEl,
     store,
     sem: freshSem,
     sw,

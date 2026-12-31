@@ -273,6 +273,7 @@
  * @property {string} name
  * @property {string} icon
  * @property {string} color
+ * @property {boolean} [staffOnly]
  * @property {string[]} leaders
  * @property {Array<any>} schedule
  * @property {string[]} excludedCommonIds

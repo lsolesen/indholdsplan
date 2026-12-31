@@ -321,6 +321,74 @@ export const weeksAndTemplatesStoreSlice = {
     if (!silent) this._notify();
   },
 
+  async convertNormalWeekToSpecialWeek(weekNum, { category = 'temauge' } = {}) {
+    const sem = this.getSemester();
+    const wk = (sem?.weeks || []).find((w) => Number(w.week) === Number(weekNum));
+    if (!sem || !wk) return null;
+    const tpl = this.getTemplateForWeek(sem, wk);
+    const datesMap = getWeekDatesMap(sem, wk.week);
+    const rawSched =
+      Array.isArray(wk.overrideSchedule) && wk.overrideSchedule.length > 0
+        ? wk.overrideSchedule
+        : tpl?.schedule || [];
+    const hasWeekendBlocks = rawSched.some((b) => b && (b.day === 'lor' || b.day === 'son'));
+    const startDate = datesMap.man || '';
+    const endDate = (hasWeekendBlocks ? datesMap.son : datesMap.fre) || startDate;
+    const customCols = startDate && endDate ? buildDateRangeColumns(startDate, endDate) : null;
+    const dayKeyToIso = customCols ? Object.fromEntries(customCols.map((c) => [c.weekdayKey, c.key])) : {};
+
+    const mapBlocks = (arr) =>
+      (Array.isArray(arr) ? arr : [])
+        .filter((b) => b && (hasWeekendBlocks || (b.day !== 'lor' && b.day !== 'son')))
+        .map((b) => {
+          const clean = structuredCloneSafe(b);
+          delete clean.isDisruption;
+          delete clean.parallelWithNormal;
+          delete clean.keepOnOffDay;
+          if (dayKeyToIso[clean.day]) clean.day = dayKeyToIso[clean.day];
+          return clean;
+        });
+
+    const mappedProposals = (Array.isArray(wk.proposals) ? wk.proposals : []).map((p) => ({
+      ...structuredCloneSafe(p),
+      schedule: mapBlocks(p.schedule)
+    }));
+
+    const cleanTitleBase = String(wk.title || '')
+      .replace(/^NORMAL\s*\+?\s*/i, '')
+      .trim();
+    const swTitle = cleanTitleBase ? `Uge ${wk.week} — ${cleanTitleBase}` : `Uge ${wk.week} — Temauge`;
+
+    const created = await this.addSpecialWeek({
+      week: wk.week,
+      category: category === 'rejseuge' ? 'rejseuge' : 'temauge',
+      icon: category === 'rejseuge' ? '✈️' : '🎭',
+      title: swTitle,
+      startDate,
+      endDate,
+      startTime: '08:00',
+      endTime: '16:00',
+      dayCount: hasWeekendBlocks ? 7 : 5,
+      overnightNights: Number(wk.overnightNights || 0),
+      leaders: this.currentUser && !this.isCalendarOnlyUser() ? [this.currentUser.id] : [],
+      purpose: '',
+      scheduleNotes: wk.scheduleNotes || '',
+      internalNotes: wk.notes || '',
+      liveScheduleName: wk.liveScheduleName || '',
+      schedule: mapBlocks(rawSched),
+      proposals: mappedProposals
+    });
+
+    wk.overrideSchedule = null;
+    wk.proposals = [];
+    wk.liveScheduleName = '';
+    this._recalcWeekFromSpecialWeeks(sem, wk.week);
+    this._persistLocal({ kind: 'special_week', entityId: created.id, alsoSyncSemMeta: true });
+    this._markSaved();
+    this._notify('local');
+    return created;
+  },
+
   async resetWeekOverride(weekNum) {
     const sem = this.getSemester();
     const w = (sem.weeks || []).find((x) => x.week === weekNum);

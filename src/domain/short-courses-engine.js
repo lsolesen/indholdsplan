@@ -657,7 +657,7 @@ export function evaluateShortCourseCompliance(course, yearDoc, teachersList = []
   const { mergedCommon, sharedWeekBlocks, excludedSharedBlocks, weekKey, weekFrames, activeFrameIds } =
     buildCourseCommonWithSharedWeekFrame(course, yearDoc, customDays);
 
-  const subTracks = normalizeSpecialWeekSubTracks(course?.subTracks);
+  const subTracks = normalizeSpecialWeekSubTracks(course?.subTracks).filter((t) => !t.staffOnly);
   const trackReports =
     subTracks.length > 0
       ? subTracks.map((tr) => {

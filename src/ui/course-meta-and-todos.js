@@ -8,7 +8,14 @@ import { flushAllPendingSaves } from './flush-queue.js';
 import { renderLivePresenceHostHtml } from './presence-bar.js';
 import { openCourseShareModal } from './share-modal.js';
 import { bindTeacherMultiSelects, renderTeacherMultiSelectHtml } from './teacher-multiselect.js';
-import { escapeHtml, fdStr, showToast, showUndoToast, teacherNames } from './utils.js';
+import {
+  escapeHtml,
+  fdStr,
+  renderShareButtonInnerHtml,
+  showToast,
+  showUndoToast,
+  teacherNames
+} from './utils.js';
 
 /**
  * @param {{
@@ -63,8 +70,8 @@ export function renderCoursePageHeadAndMetaHtml({
           <button type="button"
                   class="btn ${offering.studentShare?.enabled ? 'btn-primary' : 'btn-outline'} btn-sm"
                   id="btn-share-course-students"
-                  title="Del fagets lektionsplan med eleverne via QR-kode og direkte mobil-link (uden login)">
-            📱 ${offering.studentShare?.enabled ? 'Delt med elever ✓' : 'Del med elever'}
+                  title="Del fagets lektionsplan med eleverne via link og QR-kode (uden login)">
+            ${renderShareButtonInnerHtml(Boolean(offering.studentShare?.enabled), 'Del')}
           </button>
           <button type="button" class="btn btn-outline btn-sm btn-print-course-trigger" id="btn-print-course">🖨 Udskriv</button>
 

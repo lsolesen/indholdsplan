@@ -507,4 +507,108 @@ describe('Rejse-/temabrikker, UBAK-nulstilling på ikke-UV & Elev-/Lærer-QR ads
     expect(JSON.stringify(staffDoc)).toContain('Lærermøde');
     expect(JSON.stringify(staffDoc)).toContain('køber rekvisitter');
   });
+
+  it('håndterer interne booking-/lærerspor (staffOnly) med baggrunds-overlay uden elev-lækage eller UBAK-forvrængning', async () => {
+    const {
+      buildEffectiveSubTrackSchedule,
+      buildProjectedStaffOverlayBlocks,
+      stripInheritedBlocksForTrackSave,
+      summarizeSubTracksHoursAndUbak
+    } = await import('../src/domain/special-week-tracks.js');
+    const { buildPublicSpecialWeekShareDoc } = await import('../src/domain/student-share.js');
+    const { computeVisualScheduleStats } = await import('../src/domain/calendar-engine.js');
+
+    const commonSchedule = [
+      {
+        id: 'c1',
+        day: 'man',
+        start: '08:00',
+        end: '09:00',
+        title: 'Morgensamling',
+        type: 'undervisning',
+        ubakPct: 100
+      },
+      { id: 'c2', day: 'man', start: '12:00', end: '12:45', title: 'Frokost', type: 'pause', ubakPct: 0 }
+    ];
+    const subTracks = [
+      {
+        id: 'trk-bold',
+        name: 'Boldspil',
+        icon: '🏐',
+        color: '#0284c7',
+        staffOnly: false,
+        leaders: [],
+        excludedCommonIds: [],
+        schedule: [
+          {
+            id: 'b1',
+            day: 'man',
+            start: '10:00',
+            end: '12:00',
+            title: 'Beachvolley',
+            type: 'undervisning',
+            ubakPct: 50
+          }
+        ]
+      },
+      {
+        id: 'trk-book',
+        name: 'Bookinger',
+        icon: '🔒',
+        color: '#475569',
+        staffOnly: true,
+        leaders: [],
+        excludedCommonIds: [],
+        schedule: [
+          {
+            id: 'bk1',
+            day: 'man',
+            start: '10:00',
+            end: '12:00',
+            title: 'Padelbaner 1-4 (La Santa)',
+            type: 'praktisk',
+            note: 'Lagoon'
+          }
+        ]
+      }
+    ];
+
+    const effBooking = buildEffectiveSubTrackSchedule(commonSchedule, subTracks[1]);
+    expect(effBooking).toHaveLength(1);
+    expect(effBooking[0].id).toBe('bk1');
+    expect(effBooking[0].staffOnly).toBe(true);
+
+    const summary = summarizeSubTracksHoursAndUbak(commonSchedule, subTracks, (s) =>
+      computeVisualScheduleStats(s)
+    );
+    expect(summary.avgHours).toBe(3);
+    expect(summary.worstUbakPct).toBe(67);
+
+    const overlays = buildProjectedStaffOverlayBlocks(subTracks);
+    expect(overlays).toHaveLength(1);
+    expect(overlays[0].id).toBe('ovl::trk-book::bk1');
+    expect(overlays[0]._isStaffOverlay).toBe(true);
+
+    const mixedWithOverlay = [...buildEffectiveSubTrackSchedule(commonSchedule, subTracks[0]), ...overlays];
+    const strippedForSave = stripInheritedBlocksForTrackSave(mixedWithOverlay);
+    expect(strippedForSave.map((x) => x.id)).toEqual(['b1']);
+
+    const fakeSem = { id: 'F2027', title: 'Forår 2027', startDate: '2027-01-04', weeks: [{ week: 10 }] };
+    const sw = {
+      id: 'sw-lasanta',
+      week: 10,
+      category: 'rejseuge',
+      title: 'La Santa Sport',
+      schedule: commonSchedule,
+      subTracks,
+      studentShare: { enabled: true, shareId: 'sh_stud12345', trackMode: 'student_choice' },
+      staffShare: { enabled: true, shareId: 'sh_staf12345', trackMode: 'student_choice' }
+    };
+
+    const studDoc = buildPublicSpecialWeekShareDoc(fakeSem, sw, [], {}, { audience: 'student' });
+    const staffDoc = buildPublicSpecialWeekShareDoc(fakeSem, sw, [], {}, { audience: 'staff' });
+
+    expect(studDoc.data.subTracks.map((t) => t.id)).toEqual(['trk-bold']);
+    expect(staffDoc.data.subTracks.map((t) => t.id)).toEqual(['trk-bold', 'trk-book']);
+  });
 });

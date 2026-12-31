@@ -2011,3 +2011,33 @@ export function computeVisualScheduleStats(
     dayStatusMap
   };
 }
+
+/**
+ * Udtrækker frie undervisnings-/samværs-/frivillige indslag på en normaluge,
+ * som IKKE er koblet til et fag i fagkataloget (fx "Fest & Festkultur", "Teammøde" eller weekendprogram),
+ * så de kan beskrives med UBAK og medtages i den officielle PDF-indholdsplan.
+ *
+ * @param {any} semester
+ * @param {number} weekNum
+ * @param {Array<any> | null | undefined} schedule
+ * @param {Array<any> | null | undefined} [baseSchedule]
+ * @returns {Array<any>}
+ */
+export function extractNormalWeekStandaloneModules(semester, weekNum, schedule, baseSchedule = null) {
+  if (!Array.isArray(schedule) || schedule.length === 0) return [];
+  const weekObj = (semester?.weeks || []).find((w) => Number(w.week) === Number(weekNum)) || null;
+  const eff =
+    semester && weekObj && weekObj.kind === 'normal'
+      ? buildEffectiveNormalWeekSchedule(semester, weekObj, schedule, baseSchedule).blocks
+      : baseSchedule
+        ? annotateWeekDisruptions(schedule, baseSchedule)
+        : schedule;
+
+  return eff.filter((b) => {
+    if (!b || b._isOverwritten || b._underDisruptionMeal || b._fromSpecialDayId) return false;
+    if (b.staffOnly || b._isStaffOverlay || b.type === 'pause' || b.type === 'praktisk') return false;
+    if (b._isDisruption) return true;
+    const link = semester && weekNum ? resolveScheduleBlockLink(semester, weekNum, b, eff) : null;
+    return !link;
+  });
+}

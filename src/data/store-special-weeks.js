@@ -194,6 +194,7 @@ export const specialWeeksStoreSlice = {
     }
     if (
       'title' in updates ||
+      'liveScheduleName' in updates ||
       'startDate' in updates ||
       'endDate' in updates ||
       'category' in updates ||
@@ -331,9 +332,12 @@ export const specialWeeksStoreSlice = {
 
   /**
    * @param {string} swId
-   * @param {{ name?: string, icon?: string, color?: string, leaders?: string[] }} [opts]
+   * @param {{ name?: string, icon?: string, color?: string, staffOnly?: boolean, leaders?: string[] }} [opts]
    */
-  async addSpecialWeekSubTrack(swId, { name = '', icon = '🎯', color = '#0284c7', leaders = [] } = {}) {
+  async addSpecialWeekSubTrack(
+    swId,
+    { name = '', icon = '🎯', color = '#0284c7', staffOnly = false, leaders = [] } = {}
+  ) {
     leaders = Array.isArray(leaders) ? this._sanitizeTeacherEmails(leaders) : [];
     const sem = this.getSemester();
     const sw = (sem?.specialWeeks || []).find((s) => s.id === swId);
@@ -343,8 +347,9 @@ export const specialWeeksStoreSlice = {
     const created = {
       id: `swtrk-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
       name: String(name || `Spor ${curTracks.length + 1}`).trim() || `Spor ${curTracks.length + 1}`,
-      icon: String(icon || '🎯').trim() || '🎯',
-      color: String(color || '#0284c7'),
+      icon: String(icon || (staffOnly ? '🔒' : '🎯')).trim() || '🎯',
+      color: String(color || (staffOnly ? '#475569' : '#0284c7')),
+      staffOnly: Boolean(staffOnly),
       leaders: Array.isArray(leaders) ? [...leaders] : [],
       schedule: [],
       excludedCommonIds: [],

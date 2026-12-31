@@ -185,7 +185,7 @@ export function renderDayCheckInfoModal({ dKey, daysList, dayChecksMap, dStatusM
 function renderPresentationColHeadHtml(
   d,
   dIdx,
-  { stats, datesMap, dStatusMap, viggoByDay, travelMeta, totalDays }
+  { stats, datesMap, dStatusMap, viggoByDay, travelMeta, totalDays, mode = 'base' }
 ) {
   const dc = stats.dayChecks[d.key] || { fullDay: false };
   const iso = datesMap ? datesMap[d.key] : '';
@@ -200,7 +200,9 @@ function renderPresentationColHeadHtml(
     travelMeta?.endTime &&
     ((travelMeta.endDate && iso === travelMeta.endDate) || (!travelMeta.endDate && dIdx === totalDays - 1));
   const viggoHtml = renderViggoDotHtml(viggoByDay[d.key]);
-  const showWarn = !dc.fullDay && !isClosed;
+  const isOptionalWeekend =
+    (mode === 'week_override' || mode === 'base') && (d.key === 'lor' || d.key === 'son');
+  const showWarn = !isOptionalWeekend && !dc.fullDay && !isClosed;
 
   return `
     <div class="vpresent-col-head ${isClosed ? 'is-holiday-col' : ''} ${isSpec || isAlt ? 'is-specday-col' : ''}">
@@ -251,12 +253,14 @@ function renderPresentationBlockHtml(
       ? resolveScheduleBlockLink(semester, weekNum, b, dayBlocks)
       : null;
   const detailTxt = resolvePresentationDetailText(b, link);
+  const tentPrefix = b.tentative ? '💡 ' : '';
   const prefixIcon =
-    b._isInheritedCommon || b._isCommonInCombined
+    tentPrefix +
+    (b._isInheritedCommon || b._isCommonInCombined
       ? '🌐 '
       : b._fromSpecialDayIcon
         ? `${escapeHtml(b._fromSpecialDayIcon)} `
-        : '';
+        : '');
 
   return `
     <div class="vpresent-block ${isPause ? 'is-pause' : ''} ${isShort ? 'is-short-pres' : ''} ${isUltraShort ? 'is-ultra-short-pres' : ''} ${pLayout?.isSideBySide ? 'is-side-by-side' : ''}"
@@ -270,13 +274,11 @@ function renderPresentationBlockHtml(
           <span class="vpb-time">${escapeHtml(b.start)}–${escapeHtml(b.end)}</span>
           <strong class="vpb-title">${prefixIcon}${escapeHtml(b.title)}</strong>
           ${detailTxt ? `<span class="vpb-sub-inline">— ${escapeHtml(detailTxt)}</span>` : ''}
-          ${b.type === 'undervisning' ? `<span class="vb-ubak" style="margin-left:auto;">${b.ubakPct ?? 0}%</span>` : ''}
         </div>
       `
           : `
         <div class="vpb-head">
           <span class="vpb-time">${escapeHtml(b.start)}–${escapeHtml(b.end)}</span>
-          ${b.type === 'undervisning' ? `<span class="vb-ubak">${b.ubakPct ?? 0}%</span>` : ''}
         </div>
         <div class="vpb-title">${prefixIcon}${escapeHtml(b.title)}</div>
         ${detailTxt ? `<div class="vpb-detail">${escapeHtml(detailTxt)}</div>` : ''}
@@ -290,6 +292,43 @@ function renderPresentationBlockHtml(
 /**
  * Fuldskærms-præsentationsvisning af ugens skema (til lærermøder & storskærm).
  */
+const FS_ENTER_ICON_SVG =
+  '<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4"/></svg>';
+const FS_EXIT_WINDOW_ICON_SVG =
+  '<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3v4H3M17 7h-4V3M13 17v-4h4M3 13h4v4"/></svg>';
+
+function renderPresentationTrackGroupsHtml(trackGroups = []) {
+  if (!Array.isArray(trackGroups) || trackGroups.length === 0) return '';
+  return trackGroups
+    .filter((grp) => grp && Array.isArray(grp.options) && grp.options.length > 1)
+    .map((grp) => {
+      const ariaLbl = grp.ariaLabel || 'Vælg spor';
+      if (grp.options.length > 5) {
+        return `
+          <select class="vp-track-select" aria-label="${escapeHtml(ariaLbl)}" title="${escapeHtml(ariaLbl)}">
+            ${grp.options
+              .map(
+                (opt) =>
+                  `<option value="${escapeHtml(opt.id)}" ${opt.active ? 'selected' : ''}>${escapeHtml(opt.label)}</option>`
+              )
+              .join('')}
+          </select>
+        `;
+      }
+      return `
+        <div class="seg-group vp-track-seg" role="group" aria-label="${escapeHtml(ariaLbl)}">
+          ${grp.options
+            .map(
+              (opt) =>
+                `<button type="button" class="seg-btn vp-track-btn ${opt.active ? 'active' : ''}" data-vptrack="${escapeHtml(opt.id)}" title="Skift visning til ${escapeHtml(opt.label)}">${escapeHtml(opt.label)}</button>`
+            )
+            .join('')}
+        </div>
+      `;
+    })
+    .join('');
+}
+
 export function renderPresentationOverlayHtml({
   annotatedItems,
   daysList,
@@ -307,12 +346,33 @@ export function renderPresentationOverlayHtml({
   mode = 'base',
   hasWeekNav = false,
   presentationLayout = 'grid',
+  supportsWeekdaysToggle = false,
+  selectedDayKey = '',
   showListPauses = true,
+  listFilters = null,
+  showStaffItems = undefined,
+  showBookingOverlay = true,
+  isStaffOnlyTrack = false,
+  presentationTracks = [],
+  presentationTrackGroups = [],
   availableBodyHeightPx = 0,
   isNativeFullscreen = false,
   canUseNativeFullscreen = false
 }) {
-  const visibleBlocks = annotatedItems.filter((b) => !b._isOverwritten && !b._underDisruptionMeal);
+  const effShowStaff = isStaffOnlyTrack || (typeof showStaffItems === 'boolean' ? showStaffItems : true);
+  const visibleBlocks = annotatedItems.filter((b) => {
+    if (b._isOverwritten || b._underDisruptionMeal) return false;
+    if (b._isStaffOverlay) return Boolean(showBookingOverlay);
+    if (b.staffOnly) return effShowStaff;
+    return true;
+  });
+  const normalizedTrackGroups =
+    Array.isArray(presentationTrackGroups) && presentationTrackGroups.length > 0
+      ? presentationTrackGroups
+      : Array.isArray(presentationTracks) && presentationTracks.length > 1
+        ? [{ ariaLabel: 'Vælg spor', options: presentationTracks }]
+        : [];
+  const trackSwitcherHtml = renderPresentationTrackGroupsHtml(normalizedTrackGroups);
   let minM = 7 * 60 + 15;
   let maxM = 21 * 60 + 30;
   if (visibleBlocks.length > 0) {
@@ -330,7 +390,21 @@ export function renderPresentationOverlayHtml({
     viewportHeight: winH
   });
 
-  const isFitGrid = presentationLayout === 'grid' && presentationZoom === 'fit';
+  const isSingleDayPres = presentationLayout === 'day';
+  const isWeekdaysPres = supportsWeekdaysToggle && presentationLayout === 'weekdays';
+  const activePresDayIdx = isSingleDayPres
+    ? Math.max(
+        0,
+        daysList.findIndex((d) => d.key === selectedDayKey)
+      )
+    : -1;
+  const shownDaysList =
+    isSingleDayPres && daysList.length > 0
+      ? [daysList[activePresDayIdx] || daysList[0]]
+      : isWeekdaysPres
+        ? daysList.filter((d) => d.key !== 'lor' && d.key !== 'son')
+        : daysList;
+  const isFitGrid = presentationLayout !== 'list' && presentationZoom === 'fit';
   const pPx = presentationZoom === 'xlarge' ? 112 : presentationZoom === 'large' ? 90 : fitMetrics.fitPx;
   const pTotalH = isFitGrid ? fitMetrics.totalHeight : Math.round(spanH * pPx);
 
@@ -344,24 +418,25 @@ export function renderPresentationOverlayHtml({
           ${hasWeekNav ? '<button type="button" class="btn btn-sm btn-outline" id="vp-prev-wk" title="Forrige uge">←</button>' : ''}
           <div>
             <h2 class="vpresent-h2">📺 ${escapeHtml(title)}</h2>
-            <div class="vpresent-sub">
-              <span><strong>${stats.hours}</strong> UV-timer</span> ·
-              <span><strong>${stats.samvaerHours}</strong> t. pæd. samvær</span> ·
-              <span><strong>${stats.ubakPct}%</strong> UBAK</span> ·
-              <span><strong>${stats.daysCount}</strong> hele dage</span>
-              ${subtitle ? ` · <span>${escapeHtml(subtitle)}</span>` : ''}
-            </div>
+            ${subtitle ? `<div class="vpresent-sub"><span>${escapeHtml(subtitle)}</span></div>` : ''}
           </div>
           ${hasWeekNav ? '<button type="button" class="btn btn-sm btn-outline" id="vp-next-wk" title="Næste uge">→</button>' : ''}
         </div>
 
         <div class="vpresent-actions">
+          ${trackSwitcherHtml}
           <div class="seg-group">
-            <button type="button" class="seg-btn vp-layout-btn ${presentationLayout === 'grid' ? 'active' : ''}" data-vplayout="grid">▦ Skema</button>
-            <button type="button" class="seg-btn vp-layout-btn ${presentationLayout === 'list' ? 'active' : ''}" data-vplayout="list">☰ Liste</button>
+            <button type="button" class="seg-btn vp-layout-btn ${presentationLayout === 'day' ? 'active' : ''}" data-vplayout="day">1 dag</button>
+            ${
+              supportsWeekdaysToggle
+                ? `<button type="button" class="seg-btn vp-layout-btn ${presentationLayout === 'weekdays' ? 'active' : ''}" data-vplayout="weekdays">Hverdage</button>`
+                : ''
+            }
+            <button type="button" class="seg-btn vp-layout-btn ${presentationLayout === 'grid' ? 'active' : ''}" data-vplayout="grid">Hele ugen</button>
+            <button type="button" class="seg-btn vp-layout-btn ${presentationLayout === 'list' ? 'active' : ''}" data-vplayout="list">Liste</button>
           </div>
           ${
-            presentationLayout === 'grid'
+            presentationLayout !== 'list'
               ? `
             <div class="seg-group">
               <button type="button" class="seg-btn vp-zoom-btn ${presentationZoom === 'fit' ? 'active' : ''}" data-zoom="fit">Tilpas skærm</button>
@@ -371,18 +446,20 @@ export function renderPresentationOverlayHtml({
           `
               : ''
           }
-          <button type="button" class="btn btn-sm btn-outline" id="vp-open-hp">🏠 Hvad sker der i huset?</button>
-          <button type="button" class="btn btn-sm btn-outline" id="vp-print">🖨 Print A4</button>
           ${
             canUseNativeFullscreen
               ? `
-            <button type="button" class="btn btn-sm btn-outline" id="vp-native-fs" title="${isNativeFullscreen ? 'Vis i browservindue (forlad ægte fuldskærm)' : 'Gå i ægte fuldskærm uden browserens faner og adressefelt'}">
-              ${isNativeFullscreen ? '🗗 Vindue' : '⛶ Fuldskærm'}
+            <button type="button"
+                    class="vp-icon-corner-btn"
+                    id="vp-native-fs"
+                    aria-label="${isNativeFullscreen ? 'Vis i vindue' : 'Fuldskærm'}"
+                    title="${isNativeFullscreen ? 'Vis i browservindue (forlad fuldskærm)' : 'Gå i fuldskærm'}">
+              ${isNativeFullscreen ? FS_EXIT_WINDOW_ICON_SVG : FS_ENTER_ICON_SVG}
             </button>
           `
               : ''
           }
-          <button type="button" class="modal-close-corner" id="vp-close" title="Luk fuldskærm (Esc)">✕</button>
+          <button type="button" class="modal-close-corner" id="vp-close" aria-label="Luk" title="Luk fuldskærm (Esc)">✕</button>
         </div>
       </div>
 
@@ -402,26 +479,46 @@ export function renderPresentationOverlayHtml({
                 weekNum,
                 mode,
                 showPauses: showListPauses,
+                listFilters,
+                showStaffItems: effShowStaff,
+                showBookingOverlay,
+                isStaffOnlyTrack,
                 readOnly: true,
                 isPresentation: true
               })
-            : `<div class="vpresent-grid-head" style="grid-template-columns: 58px repeat(${daysList.length}, minmax(160px, 1fr));">
+            : `${
+                isSingleDayPres && daysList.length > 0
+                  ? `<div class="vsched-dayview-bar" style="margin-bottom:.45rem;">
+                      <button type="button" class="btn btn-sm btn-outline btn-vsched-day-prev" ${activePresDayIdx <= 0 ? 'disabled' : ''}>←</button>
+                      <div class="vsched-dayview-pills">
+                        ${daysList
+                          .map((d, idx) => {
+                            const iso = datesMap ? datesMap[d.key] : '';
+                            return `<button type="button" class="vsched-day-pill ${idx === activePresDayIdx ? 'active' : ''}" data-vday="${escapeHtml(d.key)}"><span>${escapeHtml(d.label)}</span>${iso ? `<span class="vdp-date">${escapeHtml(formatShortDayMonth(iso))}</span>` : ''}</button>`;
+                          })
+                          .join('')}
+                      </div>
+                      <button type="button" class="btn btn-sm btn-outline btn-vsched-day-next" ${activePresDayIdx >= daysList.length - 1 ? 'disabled' : ''}>→</button>
+                    </div>`
+                  : ''
+              }<div class="vpresent-grid-head" style="grid-template-columns: 58px repeat(${shownDaysList.length}, minmax(160px, 1fr));">
           <div class="vsched-corner">Tid</div>
-          ${daysList
-            .map((d, dIdx) =>
-              renderPresentationColHeadHtml(d, dIdx, {
+          ${shownDaysList
+            .map((d) =>
+              renderPresentationColHeadHtml(d, daysList.indexOf(d), {
                 stats,
                 datesMap,
                 dStatusMap,
                 viggoByDay,
                 travelMeta,
-                totalDays: daysList.length
+                totalDays: daysList.length,
+                mode
               })
             )
             .join('')}
         </div>
 
-        <div class="vpresent-grid-body" data-fit-total-h="${pTotalH}" style="grid-template-columns: 58px repeat(${daysList.length}, minmax(160px, 1fr)); height:${pTotalH + 1}px;">
+        <div class="vpresent-grid-body" data-fit-total-h="${pTotalH}" style="grid-template-columns: 58px repeat(${shownDaysList.length}, minmax(160px, 1fr)); height:${pTotalH + 1}px;">
           <div class="vsched-time-axis">
             ${pHours
               .slice(0, -1)
@@ -431,7 +528,7 @@ export function renderPresentationOverlayHtml({
               )
               .join('')}
           </div>
-          ${daysList
+          ${shownDaysList
             .map((d) => {
               const dayBlocks = visibleBlocks.filter((b) => b.day === d.key);
               const presLayoutMap = computeDayBlocksSideBySideLayout(dayBlocks);

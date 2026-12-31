@@ -14,8 +14,9 @@ import { normalizeCalendarStatus } from '../domain/calendar-status.js';
 import { normalizeLinksArray } from './links-helper.js';
 import { jumpToMasterCalendarRange } from './master-calendar.js';
 import { ovFlowState, WK_MCAL_PREF_KEY } from './overview-state.js';
+import { openSpecialWeekShareModal } from './share-modal.js';
 import { selectSpecialWeekInView } from './special-weeks.js';
-import { escapeHtml, showToast } from './utils.js';
+import { escapeHtml, renderShareButtonInnerHtml, showToast } from './utils.js';
 
 /**
  * @param {{
@@ -228,52 +229,87 @@ export function renderOverviewWeekHeaderAndModal({
                   : ''
               }
 
-              <div class="wk-adv-wrap">
+              ${
+                isSpecialWeek && matchingSpecials.length === 1
+                  ? (
+                      () => {
+                        const singleSw = matchingSpecials[0];
+                        const shareActive = Boolean(
+                          singleSw.studentShare?.enabled || singleSw.staffShare?.enabled
+                        );
+                        return `
+                        <button type="button"
+                                class="btn btn-sm ${shareActive ? 'btn-primary' : 'btn-outline'}"
+                                id="btn-hero-single-sw-share"
+                                data-swid="${escapeHtml(singleSw.id)}"
+                                title="Del skemaet med elever eller lærere via link og QR-kode">
+                          ${renderShareButtonInnerHtml(shareActive, 'Del')}
+                        </button>
+                        <button type="button"
+                                class="btn btn-sm btn-outline btn-open-special-day"
+                                data-swid="${escapeHtml(singleSw.id)}"
+                                title="Åbn forløbssiden med stamdata, datoer, links og formål">
+                          Forløbsside →
+                        </button>
+                      `;
+                      }
+                    )()
+                  : ''
+              }
+              ${
+                !isSpecialWeek
+                  ? `
                 <button type="button"
                         class="btn btn-sm btn-outline wk-adv-trigger ${hasActiveAdvanced ? 'has-active-meta' : ''} ${isAdvOpen ? 'is-open' : ''}"
                         id="btn-wk-adv-trigger"
                         aria-expanded="${isAdvOpen ? 'true' : 'false'}"
-                        title="Grundskema, flyttedag, overnatninger og nulstilling">
-                  ⚙️ Avanceret${hasActiveAdvanced ? '<span class="wk-adv-dot" aria-hidden="true"></span>' : ''}
+                        title="Fold ugeindstillinger ud (grundskema, flyttedag, overnatninger og nulstilling)">
+                  ⚙️ Ugeindstillinger${hasActiveAdvanced ? '<span class="wk-adv-dot" aria-hidden="true"></span>' : ''} <span class="wk-mcal-chev">${isAdvOpen ? '▴' : '▾'}</span>
                 </button>
-                <div class="wk-adv-popover ${isAdvOpen ? '' : 'hidden'}" id="wk-adv-popover">
-                  <div class="wk-adv-head">
-                    <strong>Ugeindstillinger · Uge ${activeWeek.week}</strong>
-                  </div>
-                  ${
-                    activeWeek.kind === 'normal'
-                      ? `
-                    <label class="wk-adv-field">
-                      <span class="wk-adv-lbl">Grundskema</span>
-                      <select id="sel-wk-tpl" class="wk-adv-select" title="Vælg grundskema for Uge ${activeWeek.week}">
-                        ${templates.map((t) => `<option value="${escapeHtml(t.id)}" ${t.id === tpl.id ? 'selected' : ''}>🗓️ ${escapeHtml(t.name)}</option>`).join('')}
-                      </select>
-                    </label>
-                  `
-                      : ''
-                  }
-                  <label class="wk-adv-row" title="Markér som flyttedag (Tilskudsbekendtgørelsen § 12 stk. 4)">
-                    <span class="wk-adv-row-lbl">
-                      <input type="checkbox" id="wk-edit-flyt" ${activeWeek.flyttedag ? 'checked' : ''} />
-                      <span>⇄ Flyttedag <small>(§ 12 stk. 4)</small></span>
-                    </span>
-                  </label>
-                  <label class="wk-adv-row" title="${escapeHtml(overnightTitleAttr)}">
-                    <span>🌙 Overnatninger ude</span>
-                    <input type="number" id="wk-edit-nights" class="wk-nights-inp" value="${displayedOvernightNights}" min="0" max="16" />
-                  </label>
-                  ${
-                    activeWeek.kind === 'normal' && activeWeek.overrideSchedule
-                      ? `
-                    <button type="button" class="btn btn-sm btn-danger-outline wk-adv-reset-btn" id="btn-reset-override" title="Fjern manuelle skematilpasninger på ugen">↺ Nulstil til ${escapeHtml(tpl.name)}</button>
-                  `
-                      : ''
-                  }
-                  <p class="wk-adv-help">${escapeHtml(helpTip)}</p>
-                </div>
-              </div>
+              `
+                  : ''
+              }
             </div>
           </div>
+
+          ${
+            !isSpecialWeek
+              ? `
+            <div class="wk-settings-drawer wk-adv-popover ${isAdvOpen ? '' : 'hidden'}" id="wk-adv-popover">
+              <div class="wk-settings-grid">
+                <label class="wk-settings-item">
+                  <span class="wk-settings-lbl">Grundskema for Uge ${activeWeek.week}</span>
+                  <select id="sel-wk-tpl" title="Vælg grundskema for Uge ${activeWeek.week}">
+                    ${templates.map((t) => `<option value="${escapeHtml(t.id)}" ${t.id === tpl.id ? 'selected' : ''}>🗓️ ${escapeHtml(t.name)}</option>`).join('')}
+                  </select>
+                </label>
+
+                <label class="wk-settings-item" title="${escapeHtml(overnightTitleAttr)}">
+                  <span class="wk-settings-lbl">🌙 Overnatninger ude</span>
+                  <input type="number" id="wk-edit-nights" value="${displayedOvernightNights}" min="0" max="16" style="max-width:110px;" />
+                </label>
+
+                <label class="checkbox-line wk-settings-chk" title="Markér som flyttedag (Tilskudsbekendtgørelsen § 12 stk. 4)">
+                  <input type="checkbox" id="wk-edit-flyt" ${activeWeek.flyttedag ? 'checked' : ''} />
+                  <span>⇄ Flyttedag <small class="muted">(§ 12 stk. 4)</small></span>
+                </label>
+
+                <div class="wk-settings-actions" style="display:flex;gap:.45rem;flex-wrap:wrap;">
+                  <button type="button" class="btn btn-sm btn-outline" id="btn-convert-wk-to-special" title="Opret en Temauge ud fra denne uges nuværende skemabrikker (inkl. evt. weekend og særindslag), så den får sin egen forløbsside, Del-link og spor">
+                    🎭 Omdan til Temauge...
+                  </button>
+                  ${
+                    activeWeek.overrideSchedule
+                      ? `<button type="button" class="btn btn-sm btn-danger-outline" id="btn-reset-override" title="Fjern manuelle skematilpasninger på ugen">↺ Nulstil til ${escapeHtml(tpl.name)}</button>`
+                      : ''
+                  }
+                </div>
+              </div>
+              <div class="small muted" style="margin-top:.4rem;">${escapeHtml(helpTip)}</div>
+            </div>
+          `
+              : ''
+          }
 
           ${(() => {
             if (digestCount === 0) return '';
@@ -414,21 +450,22 @@ export function renderOverviewWeekHeaderAndModal({
     if (chev) chev.textContent = ovFlowState.showWeekMcalStrip ? '▴' : '▾';
   });
 
+  body.querySelector('#btn-hero-single-sw-share')?.addEventListener('click', (e) => {
+    const swId = /** @type {HTMLElement} */ (e.currentTarget).dataset.swid;
+    if (swId) openSpecialWeekShareModal(store, swId);
+  });
+
   const advTrigger = body.querySelector('#btn-wk-adv-trigger');
   const advPopover = body.querySelector('#wk-adv-popover');
   advTrigger?.addEventListener('click', (e) => {
     e.stopPropagation();
-    document.querySelectorAll('.more-menu-dropdown:not(.hidden)').forEach((dd) => {
-      dd.classList.add('hidden');
-    });
     const nextOpen = ovFlowState.wkAdvancedOpenWeek !== activeWeek.week;
     ovFlowState.wkAdvancedOpenWeek = nextOpen ? activeWeek.week : null;
     advPopover?.classList.toggle('hidden', !nextOpen);
     advTrigger.classList.toggle('is-open', nextOpen);
     advTrigger.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
-  });
-  advPopover?.addEventListener('click', (e) => {
-    e.stopPropagation();
+    const chev = advTrigger.querySelector('.wk-mcal-chev');
+    if (chev) chev.textContent = nextOpen ? '▴' : '▾';
   });
 
   body
@@ -462,6 +499,19 @@ export function renderOverviewWeekHeaderAndModal({
       }
     }
     store.updateWeek(activeWeek.week, { scheduleTemplateId: e.target.value, overrideSchedule: null });
+  });
+
+  body.querySelector('#btn-convert-wk-to-special')?.addEventListener('click', async () => {
+    const ok = confirm(
+      `Vil du omdanne Uge ${activeWeek.week} ("${activeWeek.title}") til en Temauge?\n\nAlle ugens nuværende skemabrikker, noter og forslag flyttes med over på det nye forløb, så du får fuld forløbsside, Del-link/QR og mulighed for spor.`
+    );
+    if (!ok) return;
+    ovFlowState.wkAdvancedOpenWeek = null;
+    const created = await store.convertNormalWeekToSpecialWeek(activeWeek.week, { category: 'temauge' });
+    if (created) {
+      ovFlowState.selectedTrackByWeek[activeWeek.week] = created.id;
+      showToast(`🎭 Uge ${activeWeek.week} er nu omdannet til "${created.title}"`);
+    }
   });
 
   // Bekræftelse ("Accepter") på "Nulstil til grundskema" så man aldrig mister arbejde ved fejlklik!

@@ -5,7 +5,13 @@ import { createUniqueScheduleBlockId } from '../domain/schedule-block-id.js';
 import { minutesToTime, snap5, timeToMinutes } from '../domain/schedule-time.js';
 import { stripInheritedBlocksForTrackSave } from '../domain/special-week-tracks.js';
 import { bindPaletteEditorLogic } from './palette-editor.js';
+import {
+  clearScheduleBlockClipboard,
+  getScheduleBlockClipboard,
+  instantiateClipboardBlockForSchedule
+} from './schedule-clipboard.js';
 import { bindScheduleImportModalLogic } from './schedule-import-modal.js';
+import { normalizeScheduleListFilters } from './schedule-list-view.js';
 import { openBrandedWeekPrint } from './schedule-print.js';
 import { showToast, showUndoToast } from './utils.js';
 import { bindVisualScheduleBlockModalEvents } from './visual-schedule-block-modal.js';
@@ -39,10 +45,12 @@ const GROUP_TO_VIEW = {
  *   teachersList: any,
  *   mode: any,
  *   readOnly: any,
+ *   isStaffOnlyTrack?: boolean,
  *   allowClearSchedule: any,
  *   moreMenuItems: any,
  *   emptyStarterActions: any,
  *   subTracksForExport: any,
+ *   viggoEntriesForWeek?: any,
  *   annotatedItems: any,
  *   onRecordScheduleTrash: any,
  *   onCreateProposalFromImport: any,
@@ -50,6 +58,8 @@ const GROUP_TO_VIEW = {
  *   onNavigateWeek: any,
  *   onOpenSpecialDay: any,
  *   onSelectCombinedBlock: any,
+ *   onSelectPresentationTrack?: any,
+ *   preservePresentationAcrossRemount?: any,
  *   onToggleViggoDay: any,
  *   onBatchViggoWeek: any,
  *   onSaveDisruptionPalette: any,
@@ -57,6 +67,7 @@ const GROUP_TO_VIEW = {
  *   onEditInCommonSchedule: any,
  *   onCustomizeCommonBlockOnTrack: any,
  *   onExcludeCommonBlockOnTrack: any,
+ *   onTransferBlockToTrack?: any,
  *   onMoveBlockToIsoDate: any,
  *   onSaveLinkedLesson: any,
  *   onBlockMoved: any,
@@ -89,10 +100,12 @@ export function bindVisualScheduleToolbarAndModalEvents({
   teachersList,
   mode,
   readOnly,
+  isStaffOnlyTrack = false,
   allowClearSchedule,
   moreMenuItems,
   emptyStarterActions,
   subTracksForExport,
+  viggoEntriesForWeek = [],
   annotatedItems,
   onRecordScheduleTrash,
   onCreateProposalFromImport,
@@ -100,6 +113,8 @@ export function bindVisualScheduleToolbarAndModalEvents({
   onNavigateWeek,
   onOpenSpecialDay,
   onSelectCombinedBlock,
+  onSelectPresentationTrack = null,
+  preservePresentationAcrossRemount = null,
   onToggleViggoDay,
   onBatchViggoWeek,
   onSaveDisruptionPalette,
@@ -107,6 +122,7 @@ export function bindVisualScheduleToolbarAndModalEvents({
   onEditInCommonSchedule,
   onCustomizeCommonBlockOnTrack,
   onExcludeCommonBlockOnTrack,
+  onTransferBlockToTrack = null,
   onMoveBlockToIsoDate,
   onSaveLinkedLesson,
   onBlockMoved,
@@ -129,8 +145,13 @@ export function bindVisualScheduleToolbarAndModalEvents({
       title,
       subtitle,
       semesterTitle,
-      schedule: state.items,
-      dayCount,
+      schedule: [
+        ...state.items.filter((b) => (state.showStaffItems !== false ? true : !b.staffOnly)),
+        ...(state.showBookingOverlay && Array.isArray(state.availableOverlayBlocks)
+          ? state.availableOverlayBlocks
+          : [])
+      ],
+      dayCount: state.supportsWeekdaysToggle ? (state.viewLayout === 'weekdays' ? 5 : 7) : dayCount,
       customDays,
       travelMeta,
       scheduleNotesHtml: effNotesHtml,
@@ -138,19 +159,24 @@ export function bindVisualScheduleToolbarAndModalEvents({
       weekNum,
       baseSchedule: effBase,
       layout: state.viewLayout,
-      showListPauses: state.showListPauses,
+      selectedDayKey: state.selectedDayKey,
+      showListPauses: state.listFilters?.pause ?? state.showListPauses,
+      listFilters: state.listFilters,
       audience: state.previewAudience
     });
   };
-  container.querySelectorAll('.btn-vsched-aud').forEach((btn) => {
+  container.querySelectorAll('.btn-vsched-toggle-layer').forEach((btn) => {
     btn.addEventListener('click', () => {
-      state.previewAudience =
-        /** @type {HTMLElement} */ (btn).dataset.vaud === 'student' ? 'student' : 'staff';
+      const layer = /** @type {HTMLElement} */ (btn).dataset.vlayer;
+      if (layer === 'bookings') {
+        state.showBookingOverlay = !state.showBookingOverlay;
+      } else if (layer === 'staff') {
+        state.showStaffItems = !state.showStaffItems;
+      }
       render();
     });
   });
   container.querySelector('#btn-vsched-print')?.addEventListener('click', doPrint);
-  container.querySelector('#vp-print')?.addEventListener('click', doPrint);
 
   // Palet-sektioner: husk åben/lukket tilstand når brugeren folder sektioner sammen
   container.querySelectorAll('details.pal-sec[data-pal-sec]').forEach((det) => {
@@ -170,9 +196,41 @@ export function bindVisualScheduleToolbarAndModalEvents({
   });
 
   const ownNow = stripInheritedBlocksForTrackSave(state.items);
+  const pasteClipboardNow = () => {
+    if (readOnly) return;
+    const clip = getScheduleBlockClipboard();
+    if (!clip) return;
+    const visibleDaysForPaste =
+      state.supportsWeekdaysToggle && state.viewLayout === 'weekdays'
+        ? days.filter((d) => d.key !== 'lor' && d.key !== 'son')
+        : days;
+    const pasted = instantiateClipboardBlockForSchedule(clip, {
+      days: visibleDaysForPaste.length > 0 ? visibleDaysForPaste : days,
+      datesMap,
+      preferredDayKey: state.viewLayout === 'day' ? state.selectedDayKey : '',
+      mode,
+      isStaffOnlyTrack
+    });
+    if (!pasted) return;
+    const prevBackup = ownNow.map((x) => ({ ...x }));
+    commit([...state.items, pasted]);
+    const dayLbl = days.find((d) => d.key === pasted.day)?.label || pasted.day;
+    showUndoToast(`📥 Indsatte "${pasted.title}" på ${dayLbl} (${pasted.start}–${pasted.end})`, () =>
+      commit(prevBackup)
+    );
+  };
+
+  container.querySelector('#btn-vsched-paste-clip')?.addEventListener('click', pasteClipboardNow);
+  container.querySelector('#btn-vsched-clear-clip')?.addEventListener('click', () => {
+    clearScheduleBlockClipboard();
+    render();
+    showToast('Rydde kopieret skemabrik fra udklipsholderen');
+  });
+
   const runtimeMenuItems = [
     { id: '__print_schedule__' },
     ...(Array.isArray(moreMenuItems) ? moreMenuItems.filter(Boolean) : []),
+    ...(!readOnly && getScheduleBlockClipboard() ? [{ id: '__paste_clipboard_block__' }] : []),
     ...(!readOnly ? [{ id: '__open_text_import__' }] : []),
     ...(!readOnly && allowClearSchedule && ownNow.length > 0 ? [{ id: '__clear_schedule__' }] : [])
   ];
@@ -185,6 +243,10 @@ export function bindVisualScheduleToolbarAndModalEvents({
       if (!chosen) return;
       if (chosen.id === '__print_schedule__') {
         doPrint();
+        return;
+      }
+      if (chosen.id === '__paste_clipboard_block__') {
+        pasteClipboardNow();
         return;
       }
       if (chosen.id === '__open_text_import__') {
@@ -306,26 +368,106 @@ export function bindVisualScheduleToolbarAndModalEvents({
     closePresentationOverlay();
     render();
   });
-  container.querySelector('#vp-open-hp')?.addEventListener('click', () => {
-    state.showHousePulseModal = true;
-    render();
+  container.querySelectorAll('.vp-track-btn').forEach((tb) => {
+    tb.addEventListener('click', () => {
+      const targetId = /** @type {HTMLElement} */ (tb).dataset.vptrack;
+      if (!targetId || typeof onSelectPresentationTrack !== 'function') return;
+      if (typeof preservePresentationAcrossRemount === 'function') preservePresentationAcrossRemount();
+      onSelectPresentationTrack(targetId);
+    });
   });
+  container.querySelectorAll('.vp-track-select').forEach((sel) => {
+    sel.addEventListener('change', () => {
+      const targetId = /** @type {HTMLSelectElement} */ (sel).value;
+      if (!targetId || typeof onSelectPresentationTrack !== 'function') return;
+      if (typeof preservePresentationAcrossRemount === 'function') preservePresentationAcrossRemount();
+      onSelectPresentationTrack(targetId);
+    });
+  });
+  const resolveNextLayout = (rawVal) =>
+    rawVal === 'list'
+      ? 'list'
+      : rawVal === 'day'
+        ? 'day'
+        : rawVal === 'weekdays' && state.supportsWeekdaysToggle
+          ? 'weekdays'
+          : 'grid';
+
+  const applyLayoutChoice = (rawVal) => {
+    const next = resolveNextLayout(rawVal);
+    if (state.supportsWeekdaysToggle && (next === 'weekdays' || next === 'grid')) {
+      state.recordExplicitWeekSpan?.(next);
+    }
+    state.viewLayout = next;
+    state.measuredPresentBodyH = 0;
+    render();
+  };
+
   container.querySelectorAll('.btn-vsched-layout').forEach((lb) => {
     lb.addEventListener('click', () => {
-      state.viewLayout = /** @type {HTMLElement} */ (lb).dataset.vlayout === 'list' ? 'list' : 'grid';
-      render();
+      applyLayoutChoice(/** @type {HTMLElement} */ (lb).dataset.vlayout);
     });
   });
   container.querySelectorAll('.vp-layout-btn').forEach((lb) => {
     lb.addEventListener('click', () => {
-      state.viewLayout = /** @type {HTMLElement} */ (lb).dataset.vplayout === 'list' ? 'list' : 'grid';
+      applyLayoutChoice(/** @type {HTMLElement} */ (lb).dataset.vplayout);
+    });
+  });
+
+  // Dag-navigation i `▢ 1 dag`-visning + klik på ugedags-titel i `▦ Hele ugen`
+  container.querySelectorAll('.vsched-day-pill, .btn-vcol-zoom-day').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const dKey = /** @type {HTMLElement} */ (btn).dataset.vday;
+      if (!dKey) return;
+      state.selectedDayKey = dKey;
+      if (btn.classList.contains('btn-vcol-zoom-day')) {
+        state.viewLayout = 'day';
+      }
+      state.measuredPresentBodyH = 0;
       render();
     });
   });
-  container.querySelectorAll('.btn-vslist-toggle-pauses').forEach((pb) => {
-    pb.addEventListener('click', () => {
-      state.showListPauses = !state.showListPauses;
-      updatePersistedVschedPrefs({ showListPauses: state.showListPauses });
+  container.querySelectorAll('.btn-vsched-day-prev').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const idx = days.findIndex((d) => d.key === state.selectedDayKey);
+      if (idx > 0) {
+        state.selectedDayKey = days[idx - 1].key;
+        state.measuredPresentBodyH = 0;
+        render();
+      }
+    });
+  });
+  container.querySelectorAll('.btn-vsched-day-next').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const idx = days.findIndex((d) => d.key === state.selectedDayKey);
+      if (idx >= 0 && idx < days.length - 1) {
+        state.selectedDayKey = days[idx + 1].key;
+        state.measuredPresentBodyH = 0;
+        render();
+      }
+    });
+  });
+
+  // Multi-toggle filter-knapper på `☰ Liste`
+  container.querySelectorAll('.vslist-filter-chip').forEach((chipBtn) => {
+    chipBtn.addEventListener('click', () => {
+      const fKey = /** @type {HTMLElement} */ (chipBtn).dataset.vslistFilter;
+      if (!fKey) return;
+      const cur = normalizeScheduleListFilters(state.listFilters, state.showListPauses);
+      cur[fKey] = !cur[fKey];
+      state.listFilters = cur;
+      state.showListPauses = cur.pause;
+      updatePersistedVschedPrefs({ listFilters: cur, showListPauses: cur.pause });
+      render();
+    });
+  });
+  container.querySelectorAll('.btn-vslist-reset-filters').forEach((rBtn) => {
+    rBtn.addEventListener('click', () => {
+      const reset = normalizeScheduleListFilters(null, true);
+      state.listFilters = reset;
+      state.showListPauses = true;
+      updatePersistedVschedPrefs({ listFilters: reset, showListPauses: true });
       render();
     });
   });
@@ -362,6 +504,22 @@ export function bindVisualScheduleToolbarAndModalEvents({
       focusModalTitleInput();
     });
   });
+  container.querySelectorAll('.btn-vslist-toggle-tentative').forEach((tBtn) => {
+    tBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (readOnly) return;
+      const bid = /** @type {HTMLElement} */ (tBtn).dataset.bid;
+      if (!bid) return;
+      const idx = state.items.findIndex((x) => x.id === bid);
+      if (idx === -1) return;
+      const nextTent = !state.items[idx].tentative;
+      const nextItems = [...state.items];
+      nextItems[idx] = { ...nextItems[idx], tentative: nextTent };
+      commit(nextItems);
+      showToast(nextTent ? '💡 Markeret som forslag (afventer bekræftelse)' : '✓ Markeret som bekræftet');
+    });
+  });
+
   container.querySelectorAll('.vslist-row').forEach((rowEl) => {
     rowEl.addEventListener('click', (e) => {
       if (/** @type {HTMLElement} */ (e.target).closest('button, a')) return;
@@ -372,7 +530,7 @@ export function bindVisualScheduleToolbarAndModalEvents({
         return;
       }
       const blkObj = annotatedItems.find((x) => x.id === r.dataset.bid);
-      if (readOnly) {
+      if (readOnly || blkObj?._isStaffOverlay) {
         if (blkObj && typeof onSelectCombinedBlock === 'function') {
           closePresentationOverlay();
           onSelectCombinedBlock(blkObj);
@@ -396,10 +554,14 @@ export function bindVisualScheduleToolbarAndModalEvents({
     });
   });
   container.querySelector('#vp-prev-wk')?.addEventListener('click', () => {
-    if (typeof onNavigateWeek === 'function') onNavigateWeek(-1);
+    if (typeof onNavigateWeek !== 'function') return;
+    if (typeof preservePresentationAcrossRemount === 'function') preservePresentationAcrossRemount();
+    onNavigateWeek(-1);
   });
   container.querySelector('#vp-next-wk')?.addEventListener('click', () => {
-    if (typeof onNavigateWeek === 'function') onNavigateWeek(1);
+    if (typeof onNavigateWeek !== 'function') return;
+    if (typeof preservePresentationAcrossRemount === 'function') preservePresentationAcrossRemount();
+    onNavigateWeek(1);
   });
   container.querySelectorAll('.vpresent-block').forEach((pBlk) => {
     pBlk.addEventListener('click', () => {
@@ -408,8 +570,9 @@ export function bindVisualScheduleToolbarAndModalEvents({
         onOpenSpecialDay(pBlk.dataset.sdid);
         return;
       }
-      if (readOnly) {
-        const found = annotatedItems.find((x) => x.id === pBlk.dataset.bid);
+      const foundPres = annotatedItems.find((x) => x.id === pBlk.dataset.bid);
+      if (readOnly || foundPres?._isStaffOverlay) {
+        const found = foundPres;
         if (found && typeof onSelectCombinedBlock === 'function') {
           closePresentationOverlay();
           onSelectCombinedBlock(found);
@@ -433,7 +596,12 @@ export function bindVisualScheduleToolbarAndModalEvents({
 
   container.querySelector('#btn-viggo-week-batch')?.addEventListener('click', () => {
     if (typeof onBatchViggoWeek !== 'function') return;
-    // Find de synlige viggo-prikker i denne uge
+    if (Array.isArray(viggoEntriesForWeek) && viggoEntriesForWeek.length > 0) {
+      const entries = viggoEntriesForWeek.map((e) => ({ viggoKey: e.viggoKey, sig: e.sig || '' }));
+      const allAlreadySynced = viggoEntriesForWeek.every((e) => e.status === 'synced');
+      onBatchViggoWeek(entries, !allAlreadySynced);
+      return;
+    }
     const dots = [...container.querySelectorAll('.vsched-grid-head .viggo-day-dot')];
     const entries = dots.map((d) => ({ viggoKey: d.dataset.vkey, sig: d.dataset.vsig || '' }));
     const allAlreadySynced = dots.every((d) => d.classList.contains('is-synced'));
@@ -571,6 +739,9 @@ export function bindVisualScheduleToolbarAndModalEvents({
       onEditInCommonSchedule,
       onCustomizeCommonBlockOnTrack,
       onExcludeCommonBlockOnTrack,
+      onTransferBlockToTrack,
+      onBlockCopiedToClipboard: () => render(),
+      scheduleTitle: title,
       onRecordScheduleTrash,
       onMoveBlockToIsoDate,
       onSaveLinkedLesson,

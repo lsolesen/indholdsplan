@@ -184,6 +184,7 @@ function sanitizeStudentScheduleBlock(blk, cfg, teachersList, { includeStaff = f
     color: String(blk.color || '#2563eb'),
     textColor: String(blk.textColor || '#ffffff'),
     note: String(blk.note || '').trim(),
+    ...(blk.tentative ? { tentative: true } : {}),
     ...(includeStaff && blk.staffOnly ? { staffOnly: true } : {}),
     ...(includeStaff && (blk.teacherNote || '').trim()
       ? { teacherNote: String(blk.teacherNote).trim() }
@@ -236,12 +237,13 @@ export function buildPublicSpecialWeekShareDoc(
     .filter(Boolean);
 
   const allSubTracks = normalizeSpecialWeekSubTracks(sw.subTracks);
+  const visibleSubTracks = isStaff ? allSubTracks : allSubTracks.filter((t) => !t.staffOnly);
   const filteredTracks =
     cfg.trackMode === 'common_only'
       ? []
-      : cfg.trackMode !== 'student_choice' && allSubTracks.some((t) => t.id === cfg.trackMode)
-        ? allSubTracks.filter((t) => t.id === cfg.trackMode)
-        : allSubTracks;
+      : cfg.trackMode !== 'student_choice' && visibleSubTracks.some((t) => t.id === cfg.trackMode)
+        ? visibleSubTracks.filter((t) => t.id === cfg.trackMode)
+        : visibleSubTracks;
 
   const subTracks = filteredTracks.map((tr) => {
     const normTrSched = customDays
@@ -256,6 +258,7 @@ export function buildPublicSpecialWeekShareDoc(
       icon: tr.icon,
       color: tr.color,
       leaderLabels: cfg.showTeachers ? resolveDisplayTeacherNames(tr.leaders, teachersList, 'short') : [],
+      ...(isStaff && tr.staffOnly ? { staffOnly: true } : {}),
       excludedCommonIds: [...tr.excludedCommonIds],
       schedule: normTrSched
         .map((b) => sanitizeStudentScheduleBlock(b, cfg, teachersList, { includeStaff: isStaff }))
@@ -501,7 +504,7 @@ export function buildPublicShortCourseShareDoc(
     );
   }
 
-  const subTracks = normalizeSpecialWeekSubTracks(course.subTracks);
+  const subTracks = normalizeSpecialWeekSubTracks(course.subTracks).filter((t) => !t.staffOnly);
   const combinedBlocks =
     subTracks.length > 0 ? buildCombinedAllTracksSchedule(mergedCommon, subTracks) : mergedCommon;
 

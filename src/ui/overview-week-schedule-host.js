@@ -5,17 +5,23 @@ import {
   buildDateRangeColumns,
   checklistItemMatchesWeek,
   computeVisualScheduleStats,
+  extractNormalWeekStandaloneModules,
   formatDanishDate,
   getWeekDatesMap,
   normalizeWeekDayModeEntry
 } from '../domain/calendar-engine.js';
-import { summarizeSubTracksHoursAndUbak } from '../domain/special-week-tracks.js';
+import { createUniqueScheduleBlockId } from '../domain/schedule-block-id.js';
+import {
+  stripInheritedBlocksForTrackSave,
+  summarizeSubTracksHoursAndUbak
+} from '../domain/special-week-tracks.js';
 import { ovFlowState } from './overview-state.js';
 import {
   bindProposalsBar,
   createProposalFromImportedSchedule,
   getSelectedProposalId,
   promptAndCreateScheduleProposal,
+  promptAndRenameLiveSchedule,
   renderProposalsBarHtml
 } from './proposals-bar.js';
 import { openSpecialWeekShareModal } from './share-modal.js';
@@ -25,13 +31,14 @@ import {
 } from './special-week-modules-plan.js';
 import {
   bindSpecialWeekSubTracksEvents,
+  buildPresentationSubTrackOptions,
   promptAndCreateSubTrack,
   renderSpecialWeekSubTracksBarHtml,
   resolveActiveSpecialWeekTrackContext,
   setSelectedSpecialWeekSubTrack
 } from './special-week-tracks-bar.js';
 import { selectSpecialWeekInView } from './special-weeks.js';
-import { escapeHtml, showToast, showUndoToast } from './utils.js';
+import { escapeHtml, renderShareButtonInnerHtml, showToast, showUndoToast } from './utils.js';
 import { preserveViewportDuring } from './viewport-anchor.js';
 import { mountVisualScheduleEditor } from './visual-schedule.js';
 
@@ -278,87 +285,7 @@ export function mountOverviewWeekScheduleHost({
       showToast('🗓️ Kopierede normalugens fagskema ind');
     };
 
-    host.innerHTML = `
-      <div class="wk-embedded-vsched">
-        <div class="parallel-tracks-bar compact">
-          <div class="ptb-tabs">
-            ${matchingSpecials
-              .map((sw) => {
-                const swCols = buildDateRangeColumns(sw.startDate, sw.endDate);
-                const trkSum = summarizeSubTracksHoursAndUbak(sw.schedule || [], sw.subTracks, (sched) =>
-                  computeVisualScheduleStats(sched, undefined, null, swCols)
-                );
-                const hasSched = trkSum.avgHours > 0 || (sw.schedule || []).length > 0;
-                const pCnt = (sw.proposals || []).length;
-                const cleanName = sw.title
-                  .replace(/^Uge\s*\d+\s*[—–-]\s*/i, '')
-                  .replace(/\s*\((Rejseuge|Hjemmespor|Temauge)\)\s*$/i, '');
-                return `
-                <button type="button" class="ptb-tab ${sw.id === chosenSw.id ? 'active' : ''}" data-swid="${escapeHtml(sw.id)}">
-                  <span>${escapeHtml(sw.icon || '✈️')} ${escapeHtml(cleanName)}</span>
-                  <span class="ptb-meta ${hasSched ? 'is-ok' : 'is-warn'}">${hasSched ? `✓ ${trkSum.avgHours} t.` : '⚠ Tomt'}${pCnt ? ` · 💡${pCnt}` : ''}</span>
-                </button>
-              `;
-              })
-              .join('')}
-            <button type="button" class="prop-add-pill" id="btn-add-parallel-track" title="Tilføj parallelt forløb i Uge ${activeWeek.week} (fx Hjemmespor)">+ Forløb</button>
-          </div>
-          <div class="head-actions">
-            <button type="button" class="btn btn-sm ${chosenSw.studentShare?.enabled || chosenSw.staffShare?.enabled ? 'btn-primary' : 'btn-outline'}" id="btn-inline-sw-share" title="Del skemaet med eleverne via QR-kode og direkte link">
-              📱 ${chosenSw.studentShare?.enabled || chosenSw.staffShare?.enabled ? 'QR aktiv ✓' : 'QR & Del'}
-            </button>
-            <button type="button" class="btn btn-sm btn-outline" id="btn-goto-special-tab">Åbn forløbsside (formål &amp; stamdata) →</button>
-          </div>
-        </div>
-
-        ${renderProposalsBarHtml({
-          targetKind: 'special',
-          targetId: chosenSw.id,
-          proposals: swProposals,
-          activeProposalId: activePropId,
-          liveLabel: trackCtx.hasTracks ? 'Gældende Fællesskema' : 'Gældende',
-          scopePrefix: trackCtx.hasTracks ? '🌐 Fællesskema:' : '',
-          hideWhenEmpty: true
-        })}
-
-        ${renderSpecialWeekSubTracksBarHtml(chosenSw, trackCtx, store.state.teachers, dayColsForBar, activeProp ? activeProp.name : '')}
-
-        <div id="sw-single-host"></div>
-      </div>
-    `;
-    if (belowHost) {
-      belowHost.innerHTML = renderSpecialWeekModulesPlanHtml({
-        sem,
-        sw: chosenSw,
-        trackCtx,
-        activeProp,
-        customDays: chosenCustomDays,
-        shownSchedule,
-        teachersList: store.state.teachers
-      });
-    }
-
-    const bindSwPropsAndTracks = () => {
-      bindProposalsBar(host, store, {
-        targetKind: 'special',
-        targetId: chosenSw.id,
-        proposals: swProposals,
-        onRerender: rerenderOvWeek
-      });
-      bindSpecialWeekSubTracksEvents(host, store, chosenSw, trackCtx, {
-        onRerender: rerenderOvWeek
-      });
-    };
-    bindSwPropsAndTracks();
-
-    host.querySelectorAll('.ptb-tab').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        ovFlowState.selectedTrackByWeek[activeWeek.week] = /** @type {HTMLElement} */ (btn).dataset.swid;
-        rerenderOvWeek();
-      });
-    });
-
-    host.querySelector('#btn-add-parallel-track')?.addEventListener('click', async () => {
+    const promptAddParallelSw = async () => {
       const name = prompt(
         `Navn på nyt parallelt forløb i Uge ${activeWeek.week} (fx "Hjemme på VIH" eller "Kulturrejse"):`
       );
@@ -377,7 +304,108 @@ export function mountOverviewWeekScheduleHost({
       });
       ovFlowState.selectedTrackByWeek[activeWeek.week] = created.id;
       showToast(`Tilføjede "${created.title}"`);
+    };
+
+    const isOnStaffOnlyTrack = Boolean(trackCtx.mode === 'track' && trackCtx.activeSubTrack?.staffOnly);
+    const isShareActive = Boolean(chosenSw.studentShare?.enabled || chosenSw.staffShare?.enabled);
+
+    host.innerHTML = `
+      <div class="wk-embedded-vsched">
+        ${
+          matchingSpecials.length > 1
+            ? `
+          <div class="parallel-tracks-bar compact">
+            <div class="ptb-tabs">
+              ${matchingSpecials
+                .map((sw) => {
+                  const swCols = buildDateRangeColumns(sw.startDate, sw.endDate);
+                  const trkSum = summarizeSubTracksHoursAndUbak(sw.schedule || [], sw.subTracks, (sched) =>
+                    computeVisualScheduleStats(sched, undefined, null, swCols)
+                  );
+                  const hasSched = trkSum.avgHours > 0 || (sw.schedule || []).length > 0;
+                  const cleanName = sw.title
+                    .replace(/^Uge\s*\d+\s*[—–-]\s*/i, '')
+                    .replace(/\s*\((Rejseuge|Hjemmespor|Temauge)\)\s*$/i, '');
+                  return `
+                  <button type="button"
+                          class="ptb-tab ${sw.id === chosenSw.id ? 'active' : ''}"
+                          data-swid="${escapeHtml(sw.id)}"
+                          title="${escapeHtml(cleanName)} (${hasSched ? `${trkSum.avgHours} UV-timer` : 'Tomt skema'})">
+                    <span>${escapeHtml(sw.icon || '✈️')} ${escapeHtml(cleanName)}</span>
+                  </button>
+                `;
+                })
+                .join('')}
+              <button type="button" class="prop-add-pill" id="btn-add-parallel-track" title="Tilføj parallelt forløb i Uge ${activeWeek.week} (fx Hjemmespor)">+ Forløb</button>
+            </div>
+            <div class="head-actions">
+              <button type="button" class="btn btn-sm ${isShareActive ? 'btn-primary' : 'btn-outline'}" id="btn-inline-sw-share" title="Del skemaet med elever eller lærere via link og QR-kode">
+                ${renderShareButtonInnerHtml(isShareActive, 'Del')}
+              </button>
+              <button type="button" class="btn btn-sm btn-outline" id="btn-goto-special-tab">Forløbsside →</button>
+            </div>
+          </div>
+        `
+            : ''
+        }
+
+        ${renderSpecialWeekSubTracksBarHtml(chosenSw, trackCtx, store.state.teachers, dayColsForBar, activeProp ? activeProp.name : '')}
+
+        ${
+          trackCtx.mode === 'common'
+            ? renderProposalsBarHtml({
+                targetKind: 'special',
+                targetId: chosenSw.id,
+                proposals: swProposals,
+                activeProposalId: activePropId,
+                liveLabel: trackCtx.hasTracks ? 'Fællesskema' : 'Hovedskema',
+                liveScheduleName: chosenSw.liveScheduleName || '',
+                scopePrefix: trackCtx.hasTracks ? '🌐 Fællesskema:' : '📋 Skema:',
+                hideWhenEmpty: true
+              })
+            : ''
+        }
+
+        <div id="sw-single-host"></div>
+      </div>
+    `;
+    if (belowHost) {
+      belowHost.innerHTML = isOnStaffOnlyTrack
+        ? ''
+        : renderSpecialWeekModulesPlanHtml({
+            sem,
+            sw: chosenSw,
+            trackCtx,
+            activeProp,
+            customDays: chosenCustomDays,
+            shownSchedule,
+            teachersList: store.state.teachers
+          });
+    }
+
+    const bindSwPropsAndTracks = () => {
+      bindProposalsBar(host, store, {
+        targetKind: 'special',
+        targetId: chosenSw.id,
+        proposals: swProposals,
+        liveScheduleName: chosenSw.liveScheduleName || '',
+        defaultLiveLabel: trackCtx.hasTracks ? 'Fællesskema' : 'Gældende skema',
+        onRerender: rerenderOvWeek
+      });
+      bindSpecialWeekSubTracksEvents(host, store, chosenSw, trackCtx, {
+        onRerender: rerenderOvWeek
+      });
+    };
+    bindSwPropsAndTracks();
+
+    host.querySelectorAll('.ptb-tab').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        ovFlowState.selectedTrackByWeek[activeWeek.week] = /** @type {HTMLElement} */ (btn).dataset.swid;
+        rerenderOvWeek();
+      });
     });
+
+    host.querySelector('#btn-add-parallel-track')?.addEventListener('click', promptAddParallelSw);
 
     host.querySelector('#btn-inline-sw-share')?.addEventListener('click', () => {
       openSpecialWeekShareModal(store, chosenSw.id);
@@ -394,7 +422,7 @@ export function mountOverviewWeekScheduleHost({
         : trackCtx.mode === 'all'
           ? '👁️ Alle spor samlet'
           : activeProp
-            ? `💡 Eksempel: ${activeProp.name}`
+            ? `💡 Forslag: ${activeProp.name}`
             : trackCtx.hasTracks
               ? '🌐 Fællesskema'
               : '✓ Gældende skema';
@@ -409,25 +437,46 @@ export function mountOverviewWeekScheduleHost({
             : 'live';
 
     const swMoreItems = [
-      {
-        label: '💡 + Nyt skemaeksempel / udkast...',
-        sub: trackCtx.hasTracks
-          ? 'Lav alternativt udkast til 🌐 Fællesskemaet'
-          : 'Afprøv en variant uden at røre det gældende skema',
-        onClick: () =>
-          promptAndCreateScheduleProposal(store, {
-            targetKind: 'special',
-            targetId: chosenSw.id,
-            proposals: swProposals,
-            basis: 'current',
-            onRerender: rerenderOvWeek
-          })
-      },
+      ...(trackCtx.mode === 'common'
+        ? [
+            {
+              label: '💡 + Nyt skemaforslag...',
+              sub: trackCtx.hasTracks
+                ? 'Lav et alternativt forslag til 🌐 Fællesskemaet'
+                : 'Afprøv et forslag uden at røre det gældende skema',
+              onClick: () =>
+                promptAndCreateScheduleProposal(store, {
+                  targetKind: 'special',
+                  targetId: chosenSw.id,
+                  proposals: swProposals,
+                  basis: 'current',
+                  onRerender: rerenderOvWeek
+                })
+            }
+          ]
+        : []),
       {
         label: '🔀 + Tilføj spor (nedarver fra Fællesskema)...',
         sub: 'Fx Boldspil og Cykling med fælles morgen-/aftensamling',
         onClick: () => promptAndCreateSubTrack(store, chosenSw, trackCtx, rerenderOvWeek)
       },
+      {
+        label: '🔒 + Tilføj internt booking- / lærerspor...',
+        sub: 'Kun for lærere (fx banetider på La Santa) — kan lægges som baggrundslag',
+        onClick: () =>
+          promptAndCreateSubTrack(store, chosenSw, trackCtx, rerenderOvWeek, 'special', {
+            defaultStaffOnly: true
+          })
+      },
+      ...(matchingSpecials.length <= 1
+        ? [
+            {
+              label: '✈️ + Tilføj parallelt forløb i samme uge...',
+              sub: `Fx Hjemmespor eller anden rejse i Uge ${activeWeek.week}`,
+              onClick: promptAddParallelSw
+            }
+          ]
+        : []),
       ...(trackCtx.mode === 'common'
         ? [
             {
@@ -480,6 +529,31 @@ export function mountOverviewWeekScheduleHost({
           ]
         : [];
 
+    const buildSwTrackTransferTargets = () => {
+      if (!trackCtx.hasTracks || trackCtx.mode === 'all') return [];
+      const fmtTrk = (tr) => ({
+        id: tr.id,
+        name: tr.name,
+        label: `${tr.staffOnly && !String(tr.icon || '').includes('🔒') ? '🔒 ' : ''}${tr.icon} ${tr.name}`,
+        isStaffOnly: Boolean(tr.staffOnly)
+      });
+      if (trackCtx.mode === 'common') {
+        return trackCtx.subTracks.map(fmtTrk);
+      }
+      if (trackCtx.mode === 'track' && trackCtx.activeSubTrack) {
+        return [
+          {
+            id: '__common__',
+            name: 'Fællesskema',
+            label: activeProp ? `🌐 Fællesskema (${activeProp.name})` : '🌐 Fællesskema',
+            isStaffOnly: false
+          },
+          ...trackCtx.subTracks.filter((tr) => tr.id !== trackCtx.activeSubTrack.id).map(fmtTrk)
+        ];
+      }
+      return [];
+    };
+
     const saveInlineSwScheduleTarget = (newSched, silent = false) => {
       if (activeProp && trackCtx.mode === 'common') {
         return store.updateScheduleProposal(
@@ -514,7 +588,12 @@ export function mountOverviewWeekScheduleHost({
         endDate: chosenSw.endDate,
         endTime: chosenSw.endTime
       },
-      title: chosenSw.title,
+      title:
+        trackCtx.mode === 'track' && trackCtx.activeSubTrack
+          ? `${chosenSw.title} — ${trackCtx.activeSubTrack.name}`
+          : activeProp && trackCtx.mode === 'common'
+            ? `${chosenSw.title} — ${activeProp.name}`
+            : chosenSw.title,
       subtitle: chosenSw.subtitle || `Uge ${chosenSw.week}`,
       semesterTitle: sem.title,
       semester: sem,
@@ -525,6 +604,29 @@ export function mountOverviewWeekScheduleHost({
       moreMenuItems: swMoreItems,
       emptyStarterActions: swEmptyStarters,
       allowClearSchedule: trackCtx.mode !== 'all',
+      isStaffOnlyTrack: isOnStaffOnlyTrack,
+      staffOverlayBlocks: trackCtx.staffOverlayBlocks || [],
+      governanceState:
+        trackCtx.mode === 'common' &&
+        (swProposals.length > 0 || Boolean((chosenSw.liveScheduleName || '').trim()))
+          ? activeProp
+            ? 'proposal'
+            : 'live'
+          : '',
+      governanceLabel: activeProp
+        ? activeProp.name
+        : chosenSw.liveScheduleName || (trackCtx.hasTracks ? 'Fællesskema' : chosenSw.title),
+      onRenameLiveSchedule:
+        trackCtx.mode === 'common'
+          ? () =>
+              promptAndRenameLiveSchedule(store, {
+                targetKind: 'special',
+                targetId: chosenSw.id,
+                currentName: chosenSw.liveScheduleName || '',
+                defaultLabel: trackCtx.hasTracks ? 'Fællesskema' : 'Gældende skema',
+                onRerender: rerenderOvWeek
+              })
+          : null,
       subTracksForExport: trackCtx.subTracks || [],
       onCreateProposalFromImport: (blocks, propLabel) =>
         createProposalFromImportedSchedule(store, {
@@ -596,6 +698,78 @@ export function mountOverviewWeekScheduleHost({
       inheritedTrackLabel: trackCtx.activeSubTrack
         ? `${trackCtx.activeSubTrack.icon} ${trackCtx.activeSubTrack.name}`
         : '',
+      trackTransferTargets: buildSwTrackTransferTargets(),
+      onTransferBlockToTrack: async ({
+        block,
+        targetTrackId,
+        transferMode,
+        remainingSourceBlocks,
+        wasUnsavedDraft
+      }) => {
+        const latestSem = store.getSemester() || sem;
+        const latestSw = (latestSem.specialWeeks || []).find((s) => s.id === chosenSw.id) || chosenSw;
+        const prevSourceSnapshot = stripInheritedBlocksForTrackSave(shownSchedule).map((x) => ({ ...x }));
+        const targetTrk =
+          targetTrackId === '__common__'
+            ? null
+            : (latestSw.subTracks || []).find((t) => t.id === targetTrackId) || null;
+        if (targetTrackId !== '__common__' && !targetTrk) return;
+
+        const prevTargetSnapshot =
+          targetTrackId === '__common__'
+            ? (activeProp ? activeProp.schedule || [] : latestSw.schedule || []).map((x) => ({ ...x }))
+            : (targetTrk?.schedule || []).map((x) => ({ ...x }));
+
+        const cleanBase = stripInheritedBlocksForTrackSave([{ ...block, id: 'tmp-xfer' }])[0] || { ...block };
+        const clonedForTarget = {
+          ...cleanBase,
+          id: createUniqueScheduleBlockId('blk'),
+          ...(targetTrk?.staffOnly ? { staffOnly: true } : {})
+        };
+
+        if (transferMode === 'move' && !wasUnsavedDraft) {
+          await saveInlineSwScheduleTarget(remainingSourceBlocks, true);
+        }
+
+        const saveToTarget = async (schedArr, silent = false) => {
+          if (targetTrackId === '__common__') {
+            if (activeProp) {
+              await store.updateScheduleProposal(
+                {
+                  targetKind: 'special',
+                  targetId: chosenSw.id,
+                  proposalId: activeProp.id,
+                  updates: { schedule: schedArr }
+                },
+                silent
+              );
+            } else {
+              await store.updateSpecialWeek(chosenSw.id, { schedule: schedArr }, silent);
+            }
+          } else {
+            await store.updateSpecialWeekSubTrack(chosenSw.id, targetTrackId, { schedule: schedArr }, silent);
+          }
+        };
+
+        await saveToTarget([...prevTargetSnapshot, clonedForTarget], false);
+        const targetLabel =
+          targetTrackId === '__common__'
+            ? '🌐 Fællesskema'
+            : `${targetTrk?.icon || '🎯'} ${targetTrk?.name || 'Spor'}`;
+        showUndoToast(
+          transferMode === 'move'
+            ? `↗ Flyttede "${clonedForTarget.title}" til ${targetLabel}`
+            : `📋 Kopierede "${clonedForTarget.title}" til ${targetLabel}`,
+          async () => {
+            if (transferMode === 'move' && !wasUnsavedDraft) {
+              await saveInlineSwScheduleTarget(prevSourceSnapshot, true);
+            }
+            await saveToTarget(prevTargetSnapshot, false);
+            rerenderOvWeek();
+          }
+        );
+        rerenderOvWeek();
+      },
       onEditInCommonSchedule: (cbid) => {
         setSelectedSpecialWeekSubTrack(chosenSw.id, '__common__', cbid);
         rerenderOvWeek();
@@ -615,6 +789,44 @@ export function mountOverviewWeekScheduleHost({
         if (!trackCtx.activeSubTrack) return;
         await store.excludeCommonBlockOnSubTrack(chosenSw.id, trackCtx.activeSubTrack.id, cbid);
         showToast(`🚫 Undtog fællesmodulet på ${trackCtx.activeSubTrack.name}`);
+      },
+      presentationTrackGroups: [
+        ...(matchingSpecials.length > 1
+          ? [
+              {
+                ariaLabel: 'Vælg forløb i ugen',
+                options: matchingSpecials.map((swItem) => {
+                  const cleanSwName = swItem.title
+                    .replace(/^Uge\s*\d+\s*[—–-]\s*/i, '')
+                    .replace(/\s*\((Rejseuge|Hjemmespor|Temauge)\)\s*$/i, '');
+                  return {
+                    id: `sw::${swItem.id}`,
+                    label: `${swItem.icon || '✈️'} ${cleanSwName}`,
+                    active: swItem.id === chosenSw.id
+                  };
+                })
+              }
+            ]
+          : []),
+        ...(trackCtx.hasTracks
+          ? [
+              {
+                ariaLabel: 'Vælg spor',
+                options: buildPresentationSubTrackOptions(trackCtx).map((opt) => ({
+                  ...opt,
+                  id: `trk::${opt.id}`
+                }))
+              }
+            ]
+          : [])
+      ],
+      onSelectPresentationTrack: (token) => {
+        if (String(token).startsWith('sw::')) {
+          ovFlowState.selectedTrackByWeek[activeWeek.week] = String(token).slice(4);
+        } else {
+          setSelectedSpecialWeekSubTrack(chosenSw.id, String(token).replace(/^trk::/, ''));
+        }
+        rerenderOvWeek();
       },
       onSelectCombinedBlock: (blk) => {
         if (blk._fromSubTrackId)
@@ -636,7 +848,7 @@ export function mountOverviewWeekScheduleHost({
           store.markChecklistPlacedOnSchedule(chkId, activeWeek.week, dayKey);
           showToast(`👌 Krydsede punktet af på Kalendertjeklisten (lagt i Uge ${activeWeek.week})`);
         } else {
-          showToast('📌 Punkt lagt ind i eksemplet (krydses af på tjeklisten, når eksemplet gøres gældende)');
+          showToast('📌 Punkt lagt ind i forslaget (krydses af på tjeklisten, når forslaget gøres gældende)');
         }
       },
       onMoveBlockToIsoDate: (updatedBlk, targetIso) =>
@@ -670,7 +882,93 @@ export function mountOverviewWeekScheduleHost({
       ? activeProp.schedule || []
       : activeWeek.overrideSchedule || tpl.schedule || [];
 
-    if (belowHost) belowHost.innerHTML = '';
+    const virtualWeekSw = {
+      id: `normal-wk-${activeWeek.week}`,
+      week: activeWeek.week,
+      dayCount: 7,
+      title: `Uge ${activeWeek.week} — ${activeWeek.title}`,
+      leaders: [],
+      links: [],
+      scheduleNotes: activeWeek.scheduleNotes || ''
+    };
+    const virtualWeekTrackCtx = {
+      mode: 'common',
+      hasTracks: false,
+      activeSubTrack: null,
+      editorSchedule: []
+    };
+    const saveNormalWeekScheduleTarget = (newBlocks, silent = false) => {
+      if (activeProp) {
+        return store.updateScheduleProposal(
+          {
+            targetKind: 'week',
+            targetId: activeWeek.week,
+            proposalId: activeProp.id,
+            updates: { schedule: newBlocks }
+          },
+          silent
+        );
+      }
+      return store.saveWeekOverrideSchedule(activeWeek.week, newBlocks, silent);
+    };
+    const mountOrRefreshNormalWeekModulesPlan = () => {
+      if (!belowHost) return;
+      const freshSemNow = store.getSemester() || sem;
+      const freshWkNow = (freshSemNow.weeks || []).find((w) => w.week === activeWeek.week) || activeWeek;
+      const freshPropNow = activeProp
+        ? (freshWkNow.proposals || []).find((p) => p.id === activeProp.id)
+        : null;
+      const freshSchedNow = freshPropNow
+        ? freshPropNow.schedule || []
+        : freshWkNow.overrideSchedule || tpl.schedule || [];
+      const freshStandalone = extractNormalWeekStandaloneModules(
+        freshSemNow,
+        activeWeek.week,
+        freshSchedNow,
+        tpl.schedule || []
+      );
+      if (freshStandalone.length === 0) {
+        belowHost.innerHTML = '';
+        return;
+      }
+      const hasWknd = freshSchedNow.some((b) => b && (b.day === 'lor' || b.day === 'son'));
+      virtualWeekSw.dayCount = hasWknd ? 7 : 5;
+      virtualWeekTrackCtx.editorSchedule = freshStandalone;
+      belowHost.innerHTML = renderSpecialWeekModulesPlanHtml({
+        sem: freshSemNow,
+        sw: virtualWeekSw,
+        trackCtx: virtualWeekTrackCtx,
+        activeProp: freshPropNow,
+        customDays: null,
+        shownSchedule: freshStandalone,
+        teachersList: store.state.teachers,
+        cardTitle: '📋 Indholdsplan & UBAK for ugens særindslag',
+        cardSubtitle:
+          'Beskriv indhold og UBAK for aktiviteter i denne uge, som ligger ud over de almindelige fag'
+      });
+      bindSpecialWeekModulesPlanEvents({
+        zoneEl: belowHost,
+        store,
+        sem: freshSemNow,
+        sw: virtualWeekSw,
+        trackCtx: virtualWeekTrackCtx,
+        activeProp: freshPropNow,
+        customDays: null,
+        resolveTrackContext: () => ({
+          ...virtualWeekTrackCtx,
+          editorSchedule: freshStandalone
+        }),
+        readCurrentRawSchedule: () => {
+          const sNow = store.getSemester() || sem;
+          const wNow = (sNow.weeks || []).find((w) => w.week === activeWeek.week) || activeWeek;
+          const pNow = activeProp ? (wNow.proposals || []).find((p) => p.id === activeProp.id) : null;
+          return pNow ? pNow.schedule || [] : wNow.overrideSchedule || tpl.schedule || [];
+        },
+        saveScheduleTarget: saveNormalWeekScheduleTarget,
+        flushKey: `ov::normal_wk_modules_${activeWeek.week}`
+      });
+    };
+    mountOrRefreshNormalWeekModulesPlan();
     host.innerHTML = `
       <div class="wk-embedded-vsched">
         ${renderProposalsBarHtml({
@@ -678,6 +976,8 @@ export function mountOverviewWeekScheduleHost({
           targetId: activeWeek.week,
           proposals: wkProposals,
           activeProposalId: activePropId,
+          liveLabel: 'Ugeskema',
+          liveScheduleName: activeWeek.liveScheduleName || '',
           hideWhenEmpty: true
         })}
         <div id="normal-wk-editor"></div>
@@ -689,6 +989,8 @@ export function mountOverviewWeekScheduleHost({
         targetKind: 'week',
         targetId: activeWeek.week,
         proposals: wkProposals,
+        liveScheduleName: activeWeek.liveScheduleName || '',
+        defaultLiveLabel: 'Ugeskema',
         onRerender: () => preserveViewportDuring(body, () => rerenderWeekView())
       });
     bindWkProps();
@@ -716,12 +1018,27 @@ export function mountOverviewWeekScheduleHost({
         onSave: (val) => store.updateWeek(activeWeek.week, { scheduleNotes: val }, true)
       },
       contextBadge: activeProp
-        ? `💡 Eksempel: ${activeProp.name}`
+        ? `💡 Forslag: ${activeProp.name}`
         : activeWeek.overrideSchedule
           ? '⚡ Tilpasset ugeskema'
           : `🗓️ ${tpl.name}`,
       contextTone: activeProp ? 'draft' : 'live',
       compactHeader: true,
+      governanceState:
+        wkProposals.length > 0 || (activeWeek.liveScheduleName || '').trim()
+          ? activeProp
+            ? 'proposal'
+            : 'live'
+          : '',
+      governanceLabel: activeProp ? activeProp.name : activeWeek.liveScheduleName || `Uge ${activeWeek.week}`,
+      onRenameLiveSchedule: () =>
+        promptAndRenameLiveSchedule(store, {
+          targetKind: 'week',
+          targetId: activeWeek.week,
+          currentName: activeWeek.liveScheduleName || '',
+          defaultLabel: 'Ugeskema',
+          onRerender: () => preserveViewportDuring(body, () => rerenderWeekView())
+        }),
       onCreateProposalFromImport: (blocks, propLabel) =>
         createProposalFromImportedSchedule(store, {
           targetKind: 'week',
@@ -733,7 +1050,7 @@ export function mountOverviewWeekScheduleHost({
         }),
       moreMenuItems: [
         {
-          label: '💡 + Nyt skemaeksempel / udkast...',
+          label: '💡 + Nyt skemaforslag...',
           sub: 'Afprøv en variant af ugeskemaet uden at ændre det gældende',
           onClick: () =>
             promptAndCreateScheduleProposal(store, {
@@ -743,6 +1060,23 @@ export function mountOverviewWeekScheduleHost({
               basis: 'current',
               onRerender: () => rerenderWeekView()
             })
+        },
+        {
+          label: `🎭 Omdan Uge ${activeWeek.week} til Temauge...`,
+          sub: 'Flytter alle ugens nuværende skemabrikker over på sin egen forløbsside med Del-link & spor',
+          onClick: async () => {
+            const ok = confirm(
+              `Vil du omdanne Uge ${activeWeek.week} ("${activeWeek.title}") til en Temauge?\n\nAlle ugens nuværende skemabrikker, noter og forslag bevares.`
+            );
+            if (!ok) return;
+            const created = await store.convertNormalWeekToSpecialWeek(activeWeek.week, {
+              category: 'temauge'
+            });
+            if (created) {
+              ovFlowState.selectedTrackByWeek[activeWeek.week] = created.id;
+              showToast(`🎭 Uge ${activeWeek.week} er nu omdannet til "${created.title}"`);
+            }
+          }
         },
         ...(activeWeek.overrideSchedule && !activeProp
           ? [
@@ -763,7 +1097,10 @@ export function mountOverviewWeekScheduleHost({
             ]
           : [])
       ],
-      onAfterRender: () => bindWkProps(),
+      onAfterRender: () => {
+        bindWkProps();
+        mountOrRefreshNormalWeekModulesPlan();
+      },
       teachersList: store.state.teachers,
       weekChecklistItems: weekChecklist,
       disruptionPalette: store.getDisruptionPalette(),
@@ -792,7 +1129,15 @@ export function mountOverviewWeekScheduleHost({
         }
       },
       onToggleOffDay: (dayKey) => {
-        const dayTitleMap = { man: 'Mandag', tir: 'Tirsdag', ons: 'Onsdag', tor: 'Torsdag', fre: 'Fredag' };
+        const dayTitleMap = {
+          man: 'Mandag',
+          tir: 'Tirsdag',
+          ons: 'Onsdag',
+          tor: 'Torsdag',
+          fre: 'Fredag',
+          lor: 'Lørdag',
+          son: 'Søndag'
+        };
         const wkDatesMap = getWeekDatesMap(sem, activeWeek.week);
         const iso = wkDatesMap[dayKey] || '';
         const holObj = (sem.holidays || []).find((h) => h.date === iso);
