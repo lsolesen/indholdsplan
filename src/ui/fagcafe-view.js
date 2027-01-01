@@ -115,6 +115,15 @@ function renderSchoolSlideLogoHtml(settings) {
  * @param {any} store
  * @param {{ initialPeriodId?: string }} [opts]
  */
+const FAGCAFE_GROUP_TOGGLES = [
+  { key: 'inspiration', label: 'Inspirationsfag' },
+  { key: 'kompetence', label: 'Kompetencefag' },
+  { key: 'idraet_b1', label: 'Idræt 1' },
+  { key: 'idraet_b2', label: 'Idræt 2' },
+  { key: 'dgl', label: 'DGL' },
+  { key: 'faelles', label: 'Fællesfag' }
+];
+
 export function openFagcafeModal(store, opts = {}) {
   const sem = store.getSemester();
   if (!sem) return;
@@ -738,6 +747,38 @@ export function openFagcafeModal(store, opts = {}) {
       cafeState.mode = 'studio';
       render();
     });
+
+    const persistEnabledGroups = async (nextGroups) => {
+      const unique = FAGCAFE_GROUP_TOGGLES.map((g) => g.key).filter((k) => nextGroups.includes(k));
+      cafeState.enabledGroups = unique;
+      const prevShare = sem.fagcafeShare && typeof sem.fagcafeShare === 'object' ? sem.fagcafeShare : {};
+      sem.fagcafeShare = { ...prevShare, enabledGroups: unique };
+      if (typeof store.saveSemesterFagcafeShare === 'function') {
+        await store.saveSemesterFagcafeShare(sem.id, sem.fagcafeShare);
+      } else if (typeof store.updateSemesterMeta === 'function') {
+        await store.updateSemesterMeta({ fagcafeShare: sem.fagcafeShare }, false);
+      } else {
+        store._persistLocal?.({ kind: 'semester', entityId: sem.id });
+        store._markSaved?.();
+      }
+      if (normalizeFagcafeShareConfig(sem.fagcafeShare, sem).enabled) {
+        store._syncPublicShareForFagcafe?.(sem);
+      }
+      render();
+    };
+
+    overlay.querySelectorAll('.fc-toggle-group').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const grp = /** @type {HTMLElement} */ (btn).dataset.grp || '';
+        if (!grp) return;
+        const current = Array.isArray(cafeState.enabledGroups)
+          ? cafeState.enabledGroups
+          : normalizeFagcafeShareConfig(sem.fagcafeShare, sem).enabledGroups;
+        const next = current.includes(grp) ? current.filter((x) => x !== grp) : [...current, grp];
+        await persistEnabledGroups(next);
+      });
+    });
+
     overlay.querySelector('#fc-tab-student')?.addEventListener('click', () => {
       cafeState.mode = 'student';
       if (normalizeFagcafeShareConfig(sem.fagcafeShare, sem).enabled) {

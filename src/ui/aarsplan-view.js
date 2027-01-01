@@ -8,6 +8,7 @@
 import { evaluateSchoolYearPlan } from '../domain/aarsplan-engine.js';
 import { ANNUAL_COURSE_TYPES } from '../domain/aarsplan-types.js';
 import { formatDanishDate, formatIsoDate, getIsoWeekNumber } from '../domain/calendar-engine.js';
+import { sanitizePublicWebsiteUrl } from '../domain/website-compliance.js';
 import { flushAllPendingSaves } from './flush-queue.js';
 import { escapeHtml, fdStr, showToast } from './utils.js';
 
@@ -681,6 +682,29 @@ export function renderAnnualPlanSubView(container, store, { onJumpToSheetsRange 
             <label>Bemærkninger på årsplanen
               <textarea name="notes" rows="2" ${isReadOnly ? 'disabled' : ''}>${escapeHtml(activeYear.notes || '')}</textarea>
             </label>
+            <div style="display:flex;align-items:flex-end;gap:.5rem;flex-wrap:wrap;padding-top:.4rem;border-top:1px dashed var(--border);">
+              <label style="flex:1;min-width:240px;margin:0;">
+                <span class="small muted" style="font-weight:700;">🌐 Link til offentliggjort årsplan på vih.dk (Højskoleloven § 17, stk. 2)</span>
+                <input type="url" name="websiteUrl" value="${escapeHtml(sanitizePublicWebsiteUrl(activeYear.websiteUrl))}" placeholder="https://vih.dk/..." ${isReadOnly ? 'disabled' : ''} />
+              </label>
+              ${(() => {
+                const u = sanitizePublicWebsiteUrl(activeYear.websiteUrl);
+                if (!u)
+                  return '<span class="badge badge-warn" style="margin-bottom:4px;">Mangler link til vih.dk</span>';
+                const whenStr = activeYear.websiteCheckedAt
+                  ? new Date(activeYear.websiteCheckedAt).toLocaleDateString('da-DK', {
+                      day: '2-digit',
+                      month: '2-digit',
+                      year: '2-digit'
+                    })
+                  : '';
+                return `
+                  <a class="btn btn-sm btn-outline" href="${escapeHtml(u)}" target="_blank" rel="noopener noreferrer" style="margin-bottom:1px;">🌐 Åbn på vih.dk ↗</a>
+                  ${activeYear.websiteCheckedAt ? `<span class="badge badge-ok" style="margin-bottom:4px;">✓ Tjekket${activeYear.websiteCheckedBy || whenStr ? ` (${escapeHtml([activeYear.websiteCheckedBy, whenStr].filter(Boolean).join(' · '))})` : ''}</span>` : ''}
+                  ${!isReadOnly ? `<button type="button" class="btn btn-sm ${activeYear.websiteCheckedAt ? 'btn-outline' : 'btn-primary'}" id="btn-ap-web-confirm" style="margin-bottom:1px;">${activeYear.websiteCheckedAt ? '↺ Bekræft igen' : '✓ Bekræft opdateret'}</button>` : ''}
+                `;
+              })()}
+            </div>
           </form>
         </section>
       </div>
@@ -984,10 +1008,25 @@ function bindAnnualPlanEvents(
         amendmentDate: fd.get('amendmentDate') || '',
         principalName: fdStr(fd, 'principalName').trim(),
         boardChair: fdStr(fd, 'boardChair').trim(),
-        notes: fdStr(fd, 'notes').trim()
+        notes: fdStr(fd, 'notes').trim(),
+        websiteUrl: sanitizePublicWebsiteUrl(fdStr(fd, 'websiteUrl'))
       },
       false
     );
+  });
+
+  container.querySelector('#btn-ap-web-confirm')?.addEventListener('click', async () => {
+    const u = store.currentUser;
+    const inits = (u?.initials || (u?.name || '??').slice(0, 2)).toUpperCase();
+    await store.updateAnnualPlanMeta(
+      activeYear.id,
+      {
+        websiteCheckedAt: new Date().toISOString(),
+        websiteCheckedBy: inits
+      },
+      false
+    );
+    showToast('✓ Årsplanen på vih.dk er markeret som opdateret');
   });
 
   // Skyd kurser i Årskalenderen

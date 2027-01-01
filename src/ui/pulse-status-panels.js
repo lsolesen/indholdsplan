@@ -511,6 +511,71 @@ export function renderPulseEditorTabHtml({
         `
         }
       </section>
+
+      <!-- C. HJEMMESIDE-TJEK (VIH.DK) -->
+      ${(() => {
+        const withWeb = (sem?.offerings || []).filter(
+          (o) => o && !o.archived && String(o.websiteUrl || '').trim()
+        );
+        const pendingWeb = withWeb
+          .filter((o) => o.websiteStatus !== 'ok')
+          .sort((a, b) => {
+            const pa = a.websiteStatus === 'needs_update' ? 0 : 1;
+            const pb = b.websiteStatus === 'needs_update' ? 0 : 1;
+            return pa - pb || String(a.title || '').localeCompare(String(b.title || ''), 'da');
+          });
+        const needsCount = pendingWeb.filter((o) => o.websiteStatus === 'needs_update').length;
+        return `
+          <details class="card collapsible-card" id="pulse-website-audit-sec" ${needsCount > 0 ? 'open' : ''}>
+            <summary class="collapsible-summary">
+              <div class="summary-left">
+                <span class="summary-title">🌐 Hjemmeside-tjek på vih.dk (${pendingWeb.length} af ${withWeb.length} mangler opdatering)</span>
+                ${needsCount > 0 ? `<span class="badge badge-warn">⚠ ${needsCount} trænger til rettelse</span>` : withWeb.length > 0 && pendingWeb.length === 0 ? '<span class="badge badge-ok">✓ Alle sider er tjekket</span>' : ''}
+              </div>
+              <span class="summary-chevron" aria-hidden="true"><svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="5 7.5 10 12.5 15 7.5"></polyline></svg></span>
+            </summary>
+            <div class="collapsible-body">
+              ${
+                withWeb.length === 0
+                  ? '<div class="empty-box" style="padding:.85rem;">Ingen fag har endnu et hjemmeside-link. Tilføj URL under <em>Stamdata &amp; Lærere</em> inde på faget.</div>'
+                  : pendingWeb.length === 0
+                    ? '<div class="empty-box" style="padding:.85rem;">✓ Alle fag med link til vih.dk er bekræftet opdateret i dette semester.</div>'
+                    : `
+                  <div class="pac-list">
+                    ${pendingWeb
+                      .map((o) => {
+                        const isNeeds = o.websiteStatus === 'needs_update';
+                        const grp = FAGGRUPPER[o.group] || { label: o.group, color: '#64748b' };
+                        return `
+                          <div class="pac-item" style="display:flex;justify-content:space-between;align-items:center;gap:.75rem;flex-wrap:wrap;padding:.55rem .75rem;border:1px solid var(--border);border-left:4px solid ${isNeeds ? '#f59e0b' : '#94a3b8'};border-radius:8px;background:var(--color-surface-0);">
+                            <div style="min-width:200px;flex:1;">
+                              <div style="display:flex;align-items:center;gap:.45rem;flex-wrap:wrap;">
+                                <strong>${escapeHtml(o.title)}</strong>
+                                <span class="badge badge-neutral">${escapeHtml(grp.label)} · ${escapeHtml(o.periodId || '')}</span>
+                                ${
+                                  isNeeds
+                                    ? `<span class="badge badge-warn">⚠ Trænger til rettelse${o.websiteCheckedBy ? ` (${escapeHtml(o.websiteCheckedBy)})` : ''}</span>`
+                                    : '<span class="badge badge-neutral">Ikke tjekket endnu</span>'
+                                }
+                              </div>
+                              ${o.websiteNote ? `<div class="small" style="margin-top:.25rem;color:#92400e;">💬 ${escapeHtml(o.websiteNote)}</div>` : ''}
+                            </div>
+                            <div style="display:flex;gap:.35rem;flex-wrap:wrap;align-items:center;">
+                              <a class="btn btn-sm btn-outline" href="${escapeHtml(o.websiteUrl)}" target="_blank" rel="noopener noreferrer">🌐 vih.dk ↗</a>
+                              <button type="button" class="btn btn-sm btn-outline btn-web-open-course" data-oid="${escapeHtml(o.id)}">Åbn fag</button>
+                              <button type="button" class="btn btn-sm btn-primary btn-web-mark-done" data-oid="${escapeHtml(o.id)}">✓ Opdateret</button>
+                            </div>
+                          </div>
+                        `;
+                      })
+                      .join('')}
+                  </div>
+                `
+              }
+            </div>
+          </details>
+        `;
+      })()}
     </div>
   `;
 }
@@ -606,6 +671,35 @@ export function bindPulseStatusPanelsEvents(
         `Oprettede ${gen.length} datoer fra Min hverdag`
       );
       showToast(`⚡ Oprettede ${gen.length} undervisningsdatoer på ${off.title}!`);
+    });
+  });
+
+  container.querySelectorAll('.btn-web-open-course').forEach((el) => {
+    el.addEventListener('click', () => {
+      const oid = /** @type {HTMLElement} */ (el).dataset.oid || '';
+      if (!oid) return;
+      window.dispatchEvent(new CustomEvent('vih:navigate', { detail: { view: 'fag', sub: oid } }));
+    });
+  });
+
+  container.querySelectorAll('.btn-web-mark-done').forEach((el) => {
+    el.addEventListener('click', async () => {
+      const oid = /** @type {HTMLElement} */ (el).dataset.oid || '';
+      if (!oid) return;
+      const u = store.currentUser;
+      const inits = (u?.initials || (u?.name || '??').slice(0, 2)).toUpperCase();
+      await store.autoSaveOffering(
+        oid,
+        {
+          websiteStatus: 'ok',
+          websiteNote: '',
+          websiteCheckedAt: new Date().toISOString(),
+          websiteCheckedBy: inits
+        },
+        'Redaktør markerede hjemmesiden som opdateret',
+        false
+      );
+      showToast('✓ Hjemmesiden er markeret som opdateret');
     });
   });
 

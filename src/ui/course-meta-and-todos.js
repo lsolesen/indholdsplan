@@ -18,6 +18,14 @@ import {
   teacherNames
 } from './utils.js';
 
+function sanitizeWebsiteUrl(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  if (/^https?:\/\//i.test(s)) return s;
+  if (/^[a-z0-9.-]+\.[a-z]{2,}(\/|$)/i.test(s)) return `https://${s}`;
+  return '';
+}
+
 /**
  * @param {{
  *   sem: any,
@@ -62,6 +70,12 @@ export function renderCoursePageHeadAndMetaHtml({
             <span class="chip">${escapeHtml(periodObj ? `${periodObj.name} (U${periodObj.startWeek}–${periodObj.endWeek})` : offering.periodId)}</span>
             <span class="badge ${underMin ? 'badge-bad' : 'badge-ok'}">UBAK: ${effUbak}% (min. ${grp.minUbak}%)</span>
             ${offering.archived ? '<span class="badge badge-warn">Arkiveret</span>' : ''}
+            ${(() => {
+              const safeUrl = sanitizeWebsiteUrl(offering.websiteUrl);
+              return safeUrl
+                ? `<a class="chip" href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(safeUrl)}" style="text-decoration:none;color:var(--color-brand-700);border-color:var(--color-brand-200,#bfdbfe);background:var(--color-brand-50,#eff6ff);font-weight:700;">🌐 Se på vih.dk ↗</a>`
+                : '';
+            })()}
           </div>
           <p class="subtitle">Auto-gem er aktivt · Faget sidst opdateret ${new Date(offering.updatedAt).toLocaleString('da-DK', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })} af <strong>${escapeHtml(formatUserDisplay(offering.updatedBy, offering.updatedByName, offering.updatedByInitials, tMap))}</strong></p>
         </div>
@@ -212,6 +226,76 @@ export function renderCoursePageHeadAndMetaHtml({
  *   isCompactMobile: any
  * }} ctx
  */
+
+/**
+ * Sammenklappeligt Hjemmeside-tjek kort (vih.dk) nederst på fagsiden.
+ * Åben som standard hvis faget har et link, der endnu ikke er tjekket i dette semester.
+ * @param {{ store: any, offering: any }} ctx
+ */
+export function renderCourseWebsiteSectionHtml({ store, offering }) {
+  const safeUrl = sanitizeWebsiteUrl(offering.websiteUrl);
+  const st = offering.websiteStatus || '';
+  const defaultOpen = Boolean(safeUrl && st !== 'ok');
+  const isOpen = getCourseSectionOpenPref(store?.currentUser?.id, offering.id, 'website', defaultOpen);
+  const chkWhen = offering.websiteCheckedAt
+    ? new Date(offering.websiteCheckedAt).toLocaleDateString('da-DK', { day: '2-digit', month: '2-digit' })
+    : '';
+  const chkWho = offering.websiteCheckedBy || '';
+
+  const statusBadge = !safeUrl
+    ? '<span class="badge badge-neutral">Intet link endnu</span>'
+    : st === 'ok'
+      ? `<span class="badge badge-ok">✓ Tjekket${chkWho || chkWhen ? ` (${escapeHtml([chkWho, chkWhen].filter(Boolean).join(' · '))})` : ''}</span>`
+      : st === 'needs_update'
+        ? `<span class="badge badge-warn">⚠ Trænger til rettelse${chkWho ? ` (${escapeHtml(chkWho)})` : ''}</span>`
+        : '<span class="badge badge-warn">Ikke tjekket endnu</span>';
+
+  return `
+    <details class="card collapsible-card course-prose-section" id="course-website-details" data-course-sec="website" ${isOpen ? 'open' : ''}>
+      <summary class="collapsible-summary course-prose-summary">
+        <div class="summary-left">
+          <span class="summary-title">🌐 Hjemmeside (vih.dk)</span>
+          ${statusBadge}
+        </div>
+        <span class="summary-chevron" aria-hidden="true"><svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="5 7.5 10 12.5 15 7.5"></polyline></svg></span>
+      </summary>
+      <div class="collapsible-body">
+        <div style="display:flex;gap:.55rem;align-items:flex-end;flex-wrap:wrap;">
+          <label style="flex:1;min-width:240px;margin:0;">
+            <span class="small" style="font-weight:700;">Link til fagbeskrivelse på hjemmesiden (URL)</span>
+            <input type="url" id="cw-website-url" value="${escapeHtml(offering.websiteUrl || '')}" placeholder="https://vih.dk/..." />
+          </label>
+          ${
+            safeUrl
+              ? `<a class="btn btn-sm btn-outline" href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer" style="margin-bottom:2px;">🌐 Åbn på vih.dk ↗</a>`
+              : ''
+          }
+        </div>
+        ${
+          safeUrl
+            ? `
+          <div style="display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;margin-top:.85rem;padding-top:.75rem;border-top:1px solid var(--border);">
+            ${
+              st === 'ok'
+                ? `<span class="small" style="color:#166534;font-weight:600;">✓ Bekræftet opdateret på vih.dk${chkWho || chkWhen ? ` (${escapeHtml([chkWho, chkWhen].filter(Boolean).join(' · '))})` : ''}</span>
+                   <button type="button" class="btn btn-sm btn-outline" id="btn-web-needs-update">⚠ Meld rettelse til redaktør</button>`
+                : st === 'needs_update'
+                  ? `<span class="small" style="color:#92400e;font-weight:600;">⚠ Meldt til redaktør${offering.websiteNote ? `: ${escapeHtml(offering.websiteNote)}` : ''}</span>
+                     <button type="button" class="btn btn-sm btn-primary" id="btn-web-confirm-ok">✓ Markér opdateret</button>
+                     <button type="button" class="btn btn-sm btn-outline" id="btn-web-needs-update">✏️ Ret besked</button>`
+                  : `<span class="small muted">Har du tjekket, at beskrivelsen på hjemmesiden passer til faget?</span>
+                     <button type="button" class="btn btn-sm btn-primary" id="btn-web-confirm-ok">✓ Passer med vih.dk</button>
+                     <button type="button" class="btn btn-sm btn-outline" id="btn-web-needs-update">⚠ Trænger til rettelse</button>`
+            }
+          </div>
+        `
+            : '<p class="small muted" style="margin:.55rem 0 0;">Når et link til vih.dk er indsat, kan underviseren tjekke og bekræfte beskrivelsen her.</p>'
+        }
+      </div>
+    </details>
+  `;
+}
+
 export function renderCourseTodosSectionHtml({ store, offering, tMap, isCompactMobile }) {
   const todos = Array.isArray(offering.todos) ? offering.todos : [];
   const openTodos = todos.filter((t) => !t.done).length;
@@ -355,6 +439,55 @@ export function bindCourseHeaderMetaAndTodosEvents({ container, store, sem, offe
       `🗑 "${offering.title}" flyttet til papirkurven`,
       trash ? () => store.restoreTrashItem(trash.id) : null
     );
+  });
+
+  // Hjemmeside-tjek (vih.dk): Gem URL, bekræft opdateret eller meld rettelsesbehov til redaktør
+  container.querySelector('#cw-website-url')?.addEventListener('change', async (e) => {
+    flushAllPendingSaves();
+    const raw = /** @type {HTMLInputElement} */ (e.target).value;
+    const clean = sanitizeWebsiteUrl(raw);
+    await store.autoSaveOffering(offering.id, { websiteUrl: clean }, 'Opdaterede hjemmeside-link', false);
+    showToast(clean ? '🌐 Hjemmeside-link gemt' : 'Hjemmeside-link fjernet');
+  });
+  container.querySelector('#btn-web-confirm-ok')?.addEventListener('click', async () => {
+    flushAllPendingSaves();
+    const u = store.currentUser;
+    const inits = (u?.initials || (u?.name || '??').slice(0, 2)).toUpperCase();
+    await store.autoSaveOffering(
+      offering.id,
+      {
+        websiteStatus: 'ok',
+        websiteNote: '',
+        websiteCheckedAt: new Date().toISOString(),
+        websiteCheckedBy: inits
+      },
+      'Bekræftede hjemmesidebeskrivelse på vih.dk',
+      false
+    );
+    showToast('✓ Hjemmesidebeskrivelsen er markeret som opdateret');
+  });
+
+  container.querySelector('#btn-web-needs-update')?.addEventListener('click', async () => {
+    flushAllPendingSaves();
+    const note = prompt(
+      'Hvad skal redaktøren opdatere på hjemmesiden (vih.dk)? (kort stikord):',
+      offering.websiteNote || ''
+    );
+    if (note === null) return;
+    const u = store.currentUser;
+    const inits = (u?.initials || (u?.name || '??').slice(0, 2)).toUpperCase();
+    await store.autoSaveOffering(
+      offering.id,
+      {
+        websiteStatus: 'needs_update',
+        websiteNote: note.trim(),
+        websiteCheckedAt: new Date().toISOString(),
+        websiteCheckedBy: inits
+      },
+      'Meldte rettelsesbehov på hjemmesiden',
+      false
+    );
+    showToast('⚠ Sendt til redaktørens hjemmeside-liste');
   });
 
   // Bekræft gennemgået for semesteret

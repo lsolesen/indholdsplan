@@ -123,7 +123,7 @@ export function normalizeFagcafeShareConfig(raw, sem = null) {
     : defaultPeriods;
   const enabledGroups = Array.isArray(src.enabledGroups)
     ? src.enabledGroups.map(String).filter(Boolean)
-    : ['idraet_b1', 'idraet_b2', 'kompetence', 'inspiration'];
+    : [...DEFAULT_FAGCAFE_ENABLED_GROUPS];
 
   return {
     enabled: Boolean(src.enabled),
@@ -195,9 +195,24 @@ export function truncateCafePitch(text, maxChars = 460) {
  * @param {string[]} activePeriodIds
  * @param {string[]} enabledGroups
  */
+export const DEFAULT_FAGCAFE_ENABLED_GROUPS = ['inspiration'];
+
+/**
+ * Returnerer true hvis et fag hører under en aktiv Fagcafe-faggruppe.
+ * @param {any} offering
+ * @param {string[] | undefined | null} enabledGroups
+ */
+export function isOfferingInFagcafeGroups(offering, enabledGroups) {
+  if (!offering || offering.archived) return false;
+  const groups = Array.isArray(enabledGroups) ? enabledGroups : DEFAULT_FAGCAFE_ENABLED_GROUPS;
+  return groups.includes(String(offering.group || ''));
+}
+
 export function getFagcafeOfferingsForPeriods(sem, activePeriodIds = [], enabledGroups = []) {
   const pSet = new Set((activePeriodIds || []).filter(Boolean));
-  const gSet = new Set((enabledGroups || []).filter(Boolean));
+  const gSet = new Set(
+    (Array.isArray(enabledGroups) ? enabledGroups : DEFAULT_FAGCAFE_ENABLED_GROUPS).filter(Boolean)
+  );
   return (sem?.offerings || [])
     .filter((o) => {
       if (!o || o.archived) return false;

@@ -9,6 +9,7 @@ import {
   getLawOrDocOpenPref,
   setLawOrDocOpenPref
 } from './doc-focus-bridge.js';
+import { bindDocWebsiteLinkBars, renderDocWebsiteLinkBarHtml } from './doc-website-link-bar.js';
 import { bindRichEditors, createRichEditorHtml, sanitizeHtmlBasic } from './rich-editor.js';
 import { escapeHtml, fdStr } from './utils.js';
 
@@ -38,7 +39,8 @@ function renderDocStatusBadgeHtml(filled) {
  *   htmlValue: string,
  *   placeholder: string,
  *   isAdmin: boolean,
- *   extraCardClass?: string
+ *   extraCardClass?: string,
+ *   footerHtml?: string
  * }} opts
  */
 function renderCollapsibleDocCardHtml({
@@ -54,7 +56,8 @@ function renderCollapsibleDocCardHtml({
   htmlValue,
   placeholder,
   isAdmin,
-  extraCardClass = ''
+  extraCardClass = '',
+  footerHtml = ''
 }) {
   const isOpen = getLawOrDocOpenPref(userId, prefKey, defaultOpen);
   return `
@@ -80,6 +83,7 @@ function renderCollapsibleDocCardHtml({
                   : '<p class="muted small"><em>Endnu ikke udfyldt.</em></p>'
               }</div>`
         }
+        ${footerHtml}
       </div>
     </details>
   `;
@@ -201,7 +205,17 @@ export function renderAboutPlan(container, store) {
         rteId: 'rte-doc-values',
         htmlValue: normDocs.schoolValues,
         placeholder: 'Beskriv skolens formål og værdigrundlag...',
-        isAdmin
+        isAdmin,
+        footerHtml: renderDocWebsiteLinkBarHtml({
+          urlKey: 'schoolValuesWebsiteUrl',
+          checkedAtKey: 'schoolValuesWebsiteCheckedAt',
+          checkedByKey: 'schoolValuesWebsiteCheckedBy',
+          label: 'Link til Værdigrundlag på vih.dk',
+          url: rawDocs.schoolValuesWebsiteUrl,
+          checkedAt: rawDocs.schoolValuesWebsiteCheckedAt,
+          checkedBy: rawDocs.schoolValuesWebsiteCheckedBy,
+          editable: isAdmin
+        })
       })}
 
       <!-- 4. HOVEDSIGTE (LIVSOPLYSNING, FOLKELIG OPLYSNING & DEMOKRATISK DANNELSE) -->
@@ -329,6 +343,8 @@ export function renderAboutPlan(container, store) {
   consumePendingDocSectionFocus(container, userId);
 
   if (!isAdmin) return;
+
+  bindDocWebsiteLinkBars(container, store, () => renderAboutPlan(container, store));
 
   const metaForm = /** @type {HTMLFormElement | null} */ (container.querySelector('#about-meta-form'));
   /** @type {ReturnType<typeof setTimeout> | undefined} */

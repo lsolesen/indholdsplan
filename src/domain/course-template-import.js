@@ -53,6 +53,7 @@ function normalizeTemplateCandidate(raw, sourceLabel = 'JSON') {
     title,
     group: String(raw.group || ''),
     language: String(raw.language || 'Dansk'),
+    websiteUrl: String(raw.websiteUrl || '').trim(),
     plannedHours:
       raw.plannedHours !== undefined && raw.plannedHours !== '' ? Number(raw.plannedHours) : undefined,
     ubakPct: raw.ubakPct !== undefined && raw.ubakPct !== '' ? Number(raw.ubakPct) : undefined,
@@ -136,6 +137,7 @@ export function buildNewOfferingPayloadFromTemplate({
 
   if (!template) return payload;
 
+  if (template.websiteUrl) payload.websiteUrl = String(template.websiteUrl).trim();
   if (includeProse) {
     if (template.purpose) payload.purpose = sanitizeRichHtmlPure(template.purpose);
     if (template.description) payload.description = sanitizeRichHtmlPure(template.description);

@@ -2,6 +2,7 @@ import { getWeekDatesMap } from '../domain/calendar-engine.js';
 import { evaluateFlyttedageCompliance } from '../domain/flyttedage-engine.js';
 import { evaluateLawChecklistReport } from '../domain/law-checklist.js';
 import { calculateCompliance } from '../domain/ubak-engine.js';
+import { evaluateMandatoryWebsiteLinks } from '../domain/website-compliance.js';
 import { bindRememberedDetails, getLawOrDocOpenPref, requestDocSectionFocus } from './doc-focus-bridge.js';
 import { renderPrintView } from './print-view.js';
 import { escapeHtml, fdStr, showToast } from './utils.js';
@@ -119,10 +120,15 @@ export function renderDashboard(container, store, _navigateToCourse) {
   const c = calculateCompliance(sem, store.state.teachers);
   const flytEval = evaluateFlyttedageCompliance(sem, c.weekReports);
   const lawReport = evaluateLawChecklistReport(sem, c);
+  const webLaw = evaluateMandatoryWebsiteLinks(
+    sem,
+    typeof store.getAnnualPlansMap === 'function' ? store.getAnnualPlansMap() : store.state?.annualPlans || {}
+  );
   const sec1 = lawReport.section1;
   const sec2 = lawReport.section2;
 
   const checklistCardOpen = getLawOrDocOpenPref(userId, `compliance::${sem.id}::checklist_card`, true);
+  const webLawCardOpen = getLawOrDocOpenPref(userId, `compliance::${sem.id}::web_law_card`, !webLaw.allOk);
   const flytCardOpen = getLawOrDocOpenPref(userId, `compliance::${sem.id}::flyt_card`, false);
   const weeksCardOpen = getLawOrDocOpenPref(userId, `compliance::${sem.id}::weeks_card`, true);
   const anyLawItemOpen = lawReport.items.some((it) => isLawItemExpanded(it, sem.id));
@@ -198,6 +204,68 @@ export function renderDashboard(container, store, _navigateToCourse) {
         <h3 class="law-sec-heading" style="margin-top:.95rem;">2. Indhold i indholdsplanerne</h3>
         <div class="law-ev-list is-compact-list">
           ${sec2.map((item) => renderCompactLawChecklistItemHtml(item, sem.id, '⚠ Tjek')).join('')}
+        </div>
+      </div>
+    </details>
+
+    <!-- LOVPLIGTIG OFFENTLIGGØRELSE PÅ HJEMMESIDEN (VIH.DK) -->
+    <details class="card collapsible-card" id="compliance-web-law-card" data-doc-pref="compliance::${escapeHtml(sem.id)}::web_law_card" style="margin-bottom:1.15rem;" ${webLawCardOpen ? 'open' : ''}>
+      <summary class="collapsible-summary">
+        <div class="summary-left">
+          <span class="summary-title">🌐 Lovpligtig offentliggørelse på hjemmesiden (vih.dk)</span>
+          <span class="badge ${webLaw.allOk ? 'badge-ok' : 'badge-warn'}">${webLaw.readyCount} / ${webLaw.totalCount} bekræftet opdateret</span>
+          ${
+            webLaw.nonDanishCoursesCount > 0
+              ? `<span class="badge ${webLaw.nonDanishCheckedCount === webLaw.nonDanishCoursesCount ? 'badge-ok' : 'badge-neutral'}">Sprog-oplysning: ${webLaw.nonDanishCheckedCount}/${webLaw.nonDanishCoursesCount} fag tjekket</span>`
+              : ''
+          }
+        </div>
+        ${CHEVRON_SVG}
+      </summary>
+      <div class="collapsible-body">
+        <p class="small muted" style="margin-top:0;">
+          Højskoleloven kræver, at disse 4 dele er offentliggjort på skolens hjemmeside. Indsæt linket direkte under det enkelte tekstfelt — eller tjek status af her.
+        </p>
+        <div class="law-ev-list is-compact-list">
+          ${webLaw.items
+            .map((it) => {
+              const whenStr = it.checkedAt
+                ? new Date(it.checkedAt).toLocaleDateString('da-DK', {
+                    day: '2-digit',
+                    month: '2-digit',
+                    year: '2-digit'
+                  })
+                : '';
+              return `
+              <div class="law-ev-item ${it.isChecked ? 'ev-ok' : 'ev-warn'}" style="padding:.48rem .72rem;border-radius:8px;display:flex;justify-content:space-between;align-items:center;gap:.65rem;flex-wrap:wrap;">
+                <div style="min-width:210px;flex:1;">
+                  <strong style="font-size:.87rem;">${escapeHtml(it.label)}</strong>
+                  <span class="small muted"> · ${escapeHtml(it.lawRef)}</span>
+                </div>
+                <div style="display:flex;align-items:center;gap:.4rem;flex-wrap:wrap;">
+                  ${
+                    it.isChecked
+                      ? `<span class="badge badge-ok">✓ Tjekket${it.checkedBy || whenStr ? ` (${escapeHtml([it.checkedBy, whenStr].filter(Boolean).join(' · '))})` : ''}</span>`
+                      : it.hasUrl
+                        ? '<span class="badge badge-warn">Link indsat · ikke tjekket</span>'
+                        : '<span class="badge badge-warn">⚠ Mangler link</span>'
+                  }
+                  ${
+                    it.hasUrl
+                      ? `<a class="btn btn-sm btn-outline" href="${escapeHtml(it.url)}" target="_blank" rel="noopener noreferrer">🌐 vih.dk ↗</a>`
+                      : ''
+                  }
+                  ${
+                    it.hasUrl && !it.isChecked
+                      ? `<button type="button" class="btn btn-sm btn-primary btn-web-law-confirm" data-target="${escapeHtml(it.storeTarget)}" data-yearid="${escapeHtml(it.annualYearId || '')}" data-atkey="${escapeHtml(it.checkedAtKey)}" data-bykey="${escapeHtml(it.checkedByKey)}">✓ Bekræft</button>`
+                      : ''
+                  }
+                  <button type="button" class="link-btn btn-web-law-jump" data-view="${escapeHtml(it.targetView)}" data-sub="${escapeHtml(it.targetSub || '')}" data-sec="${escapeHtml(it.targetSection || '')}">Gå til felt →</button>
+                </div>
+              </div>
+            `;
+            })
+            .join('')}
         </div>
       </div>
     </details>
@@ -526,6 +594,40 @@ export function renderDashboard(container, store, _navigateToCourse) {
     const chk = /** @type {HTMLInputElement} */ (el);
     chk.addEventListener('click', (e) => e.stopPropagation());
     chk.addEventListener('change', () => store.toggleLawChecklist(chk.dataset.id));
+  });
+
+  container.querySelectorAll('.btn-web-law-confirm').forEach((el) => {
+    const btn = /** @type {HTMLElement} */ (el);
+    btn.addEventListener('click', async () => {
+      const target = btn.dataset.target || 'schoolDocs';
+      const atKey = btn.dataset.atkey || '';
+      const byKey = btn.dataset.bykey || '';
+      const u = store.currentUser;
+      const inits = (u?.initials || (u?.name || '??').slice(0, 2)).toUpperCase();
+      const nowIso = new Date().toISOString();
+      if (target === 'annualPlan') {
+        const yId = btn.dataset.yearid || '';
+        if (yId) {
+          await store.updateAnnualPlanMeta(yId, { [atKey]: nowIso, [byKey]: inits }, false);
+        }
+      } else {
+        await store.saveSchoolDocs({ [atKey]: nowIso, [byKey]: inits });
+        renderDashboard(container, store, _navigateToCourse);
+      }
+      showToast('✓ Bekræftet opdateret på vih.dk');
+    });
+  });
+
+  container.querySelectorAll('.btn-web-law-jump').forEach((el) => {
+    const btn = /** @type {HTMLElement} */ (el);
+    btn.addEventListener('click', () => {
+      const sec = btn.dataset.sec || '';
+      if (sec) requestDocSectionFocus(sec);
+      const detail = btn.dataset.sub
+        ? { view: btn.dataset.view, sub: btn.dataset.sub }
+        : { view: btn.dataset.view };
+      window.dispatchEvent(new CustomEvent('vih:navigate', { detail }));
+    });
   });
 
   container.querySelectorAll('.law-jump').forEach((el) => {

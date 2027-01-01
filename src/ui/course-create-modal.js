@@ -79,6 +79,7 @@ function collectAllLoadedSemesterCourses(store) {
         title: o.title || '',
         group: o.group || '',
         language: o.language || 'Dansk',
+        websiteUrl: o.websiteUrl || '',
         plannedHours: o.plannedHours,
         ubakPct: o.ubakPct,
         purpose: o.purpose || '',

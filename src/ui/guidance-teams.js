@@ -14,6 +14,7 @@ import {
   consumePendingDocSectionFocus,
   getLawOrDocOpenPref
 } from './doc-focus-bridge.js';
+import { bindDocWebsiteLinkBars, renderDocWebsiteLinkBarHtml } from './doc-website-link-bar.js';
 import { bindRichEditors, createRichEditorHtml } from './rich-editor.js';
 import { escapeHtml, fdStr, showToast } from './utils.js';
 
@@ -100,6 +101,16 @@ export function renderGuidanceTeams(container, store, mode = 'guidance') {
               normDocs.guidanceDescription,
               'Beskriv skolens uddannelses- og erhvervsvejledning på kurset (herunder kollektive oplæg, individuelle samtaler og henvisning til skolens offentliggjorte strategi)...'
             )}
+            ${renderDocWebsiteLinkBarHtml({
+              urlKey: 'guidanceWebsiteUrl',
+              checkedAtKey: 'guidanceWebsiteCheckedAt',
+              checkedByKey: 'guidanceWebsiteCheckedBy',
+              label: 'Link til Vejledningsstrategi & redegørelse på vih.dk',
+              url: rawDocs.guidanceWebsiteUrl,
+              checkedAt: rawDocs.guidanceWebsiteCheckedAt,
+              checkedBy: rawDocs.guidanceWebsiteCheckedBy,
+              editable: true
+            })}
           </div>
         </details>
 
@@ -120,6 +131,16 @@ export function renderGuidanceTeams(container, store, mode = 'guidance') {
               normDocs.mentorScheme,
               'Beskriv rammerne for mentorelever / fastholdelsesindsats på kurset (eller angiv kort, hvis kurset ikke har elever i særlig mentorordning)...'
             )}
+            ${renderDocWebsiteLinkBarHtml({
+              urlKey: 'mentorWebsiteUrl',
+              checkedAtKey: 'mentorWebsiteCheckedAt',
+              checkedByKey: 'mentorWebsiteCheckedBy',
+              label: 'Link til Mentorindsats / særlig støtte på vih.dk',
+              url: rawDocs.mentorWebsiteUrl,
+              checkedAt: rawDocs.mentorWebsiteCheckedAt,
+              checkedBy: rawDocs.mentorWebsiteCheckedBy,
+              editable: true
+            })}
           </div>
         </details>
       `
@@ -215,6 +236,7 @@ export function renderGuidanceTeams(container, store, mode = 'guidance') {
   `;
 
   bindRememberedDetails(container, userId);
+  bindDocWebsiteLinkBars(container, store, () => renderGuidanceTeams(container, store, mode));
   consumePendingDocSectionFocus(container, userId);
 
   container.querySelector('#btn-gt-switch-sibling')?.addEventListener('click', () => {

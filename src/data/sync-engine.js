@@ -234,7 +234,12 @@ export function mergeCourseGranular(remoteOff, localOff) {
       'enableSongLog',
       'archived',
       'lastReviewedAt',
-      'lastReviewedBy'
+      'lastReviewedBy',
+      'websiteUrl',
+      'websiteStatus',
+      'websiteNote',
+      'websiteCheckedAt',
+      'websiteCheckedBy'
     ]) {
       if (localOff[mk] !== undefined) merged[mk] = structuredCloneSafe(localOff[mk]);
     }

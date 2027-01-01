@@ -235,10 +235,16 @@ export function bindCourseLessonsAutosaveAndInlineUi({
     const whenEl = container.querySelector('#les-audit-when');
     const cntEl = container.querySelector('#les-rev-count');
     if (whoEl && updatedOff.lessonsUpdatedAt) {
-      whoEl.textContent = formatUserDisplay(
-        updatedOff.lessonsUpdatedBy,
-        updatedOff.lessonsUpdatedByName,
-        updatedOff.lessonsUpdatedByInitials,
+      whoEl.textContent = (
+        updatedOff.lessonsUpdatedByInitials ||
+        updatedOff.updatedByInitials ||
+        tMap.get(updatedOff.lessonsUpdatedBy || updatedOff.updatedBy)?.initials ||
+        '?'
+      ).toUpperCase();
+      whoEl.title = formatUserDisplay(
+        updatedOff.lessonsUpdatedBy || updatedOff.updatedBy,
+        updatedOff.lessonsUpdatedByName || updatedOff.updatedByName,
+        updatedOff.lessonsUpdatedByInitials || updatedOff.updatedByInitials,
         tMap
       );
     }

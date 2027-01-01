@@ -7,6 +7,14 @@ import { formatCourseUserDisplay as formatUserDisplay } from './course-history-m
 import { normalizeLinksArray, renderLinksChipsHtml } from './links-helper.js';
 import { escapeHtml } from './utils.js';
 
+function resolveCompactInitials(email, name, initials, tMap) {
+  if (initials && String(initials).trim()) return String(initials).trim().toUpperCase();
+  const t = email && tMap ? tMap.get(email) : null;
+  if (t?.initials) return String(t.initials).trim().toUpperCase();
+  const fallback = String(name || email || '?').trim();
+  return fallback.slice(0, 2).toUpperCase();
+}
+
 export const STATUS_CYCLE = ['ide', 'forespurgt', 'bekraeftet'];
 export const STATUS_META = {
   ide: { label: '💡 Idé', cls: 'st-ide' },
@@ -73,27 +81,36 @@ export function renderCourseLessonsToolbarAndUbakHtml({
   grp
 }) {
   const lesAt = offering.lessonsUpdatedAt || offering.updatedAt;
-  const lesAuthor = formatUserDisplay(
+  const lesAuthorFull = formatUserDisplay(
+    offering.lessonsUpdatedBy || offering.updatedBy,
+    offering.lessonsUpdatedByName || offering.updatedByName,
+    offering.lessonsUpdatedByInitials || offering.updatedByInitials,
+    tMap
+  );
+  const lesAuthor = resolveCompactInitials(
     offering.lessonsUpdatedBy || offering.updatedBy,
     offering.lessonsUpdatedByName || offering.updatedByName,
     offering.lessonsUpdatedByInitials || offering.updatedByInitials,
     tMap
   );
   const latestRev = (offering.revisions || [])[0] || null;
-  const revAuthor = latestRev
+  const revAuthorFull = latestRev
     ? formatUserDisplay(latestRev.user, latestRev.userName, latestRev.userInitials, tMap)
+    : '';
+  const revAuthor = latestRev
+    ? resolveCompactInitials(latestRev.user, latestRev.userName, latestRev.userInitials, tMap)
     : '';
   return `
             <div class="les-section-top les-section-top-flex">
               <div style="min-width:0;flex:1;">
                 <h2 style="margin:0;">Lektionsplan (${filledSlotCount}/${nonCancelledLessons.length} med emne · ${weekSet.size} uger${cancelledLessonsCount ? ` · ${cancelledLessonsCount} aflyst` : ''})</h2>
                 <div class="les-audit-trail" id="lesson-audit-trail">
-                  <span>✍️ Sidst ændret: <strong id="les-audit-who">${escapeHtml(lesAuthor)}</strong> (<span id="les-audit-when">${new Date(lesAt).toLocaleString('da-DK', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</span>)</span>
+                  <span>✍️ Sidst ændret: <strong id="les-audit-who" title="${escapeHtml(lesAuthorFull)}">${escapeHtml(lesAuthor)}</strong> (<span id="les-audit-when">${new Date(lesAt).toLocaleString('da-DK', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</span>)</span>
                   ${
                     latestRev
                       ? `
                     <span class="audit-sep">·</span>
-                    <button type="button" class="btn-link-inline btn-open-history" title="Klik for at se alle gemte backups og versioner">
+                    <button type="button" class="btn-link-inline btn-open-history" title="Seneste backup af ${escapeHtml(revAuthorFull)} — klik for at se alle gemte versioner">
                       🕒 Seneste backup: ${new Date(latestRev.timestamp).toLocaleString('da-DK', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} af ${escapeHtml(revAuthor)}
                     </button>
                   `

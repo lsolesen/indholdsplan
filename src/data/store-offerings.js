@@ -94,6 +94,8 @@ export const offeringsStoreSlice = {
         'ubakPct' in updates ||
         'plannedHours' in updates ||
         'language' in updates ||
+        'websiteUrl' in updates ||
+        'websiteStatus' in updates ||
         'archived' in updates)
     ) {
       nextFieldTimes.meta = now;
@@ -210,7 +212,9 @@ export const offeringsStoreSlice = {
         'teachers' in updates ||
         'ubakPct' in updates ||
         'plannedHours' in updates ||
-        'language' in updates)
+        'language' in updates ||
+        'websiteUrl' in updates ||
+        'websiteStatus' in updates)
     ) {
       nextFieldTimes.meta = nowIso;
     }

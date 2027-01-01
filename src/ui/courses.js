@@ -14,6 +14,7 @@ import {
   findFocusLessonInCourse,
   getLocalTodayIso
 } from '../domain/daily-lookup.js';
+import { isOfferingInFagcafeGroups, normalizeFagcafeShareConfig } from '../domain/fagcafe-engine.js';
 import { FAGGRUPPER } from '../domain/faggrupper.js';
 import { calculateLessonPlanWeightedUbak } from '../domain/lesson-ubak.js';
 import { getEffectiveUbakPct } from '../domain/ubak-engine.js';
@@ -30,7 +31,8 @@ import {
 import {
   bindCourseHeaderMetaAndTodosEvents,
   renderCoursePageHeadAndMetaHtml,
-  renderCourseTodosSectionHtml
+  renderCourseTodosSectionHtml,
+  renderCourseWebsiteSectionHtml
 } from './course-meta-and-todos.js';
 import { bindCourseMoveAndPrintEvents } from './course-move-and-print.js';
 import { renderCourseOverviewList } from './course-overview.js';
@@ -338,7 +340,13 @@ ${(() => {
       </details>
       ${renderCourseInternalNotesSectionHtml({ store, offering })}
       ${renderCourseBottomProseAndStoriesHtml({ store, offering })}
-      ${renderCourseFagcafeSectionHtml({ store, offering })}
+      ${(() => {
+        const shareCfg = normalizeFagcafeShareConfig(sem.fagcafeShare, sem);
+        return isOfferingInFagcafeGroups(offering, shareCfg.enabledGroups)
+          ? renderCourseFagcafeSectionHtml({ store, offering })
+          : '';
+      })()}
+      ${renderCourseWebsiteSectionHtml({ store, offering })}
         `;
 })()}
     </div>
