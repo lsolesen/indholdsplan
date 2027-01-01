@@ -3,12 +3,7 @@
  * mini-RTE formatering, logo på forside/bagside-slide og mobilvenligt offentligt Elev-katalog.
  */
 
-import {
-  deleteLocalCafeBlob,
-  ingestCafeImage,
-  resolveCafeImageDisplayUrl,
-  syncPendingCafeUploads
-} from '../data/cafe-media-service.js';
+import { deleteLocalCafeBlob, ingestCafeImage, syncPendingCafeUploads } from '../data/cafe-media-service.js';
 import {
   countPendingCafeUploads,
   evaluateCafeCompleteness,
@@ -31,7 +26,14 @@ import {
   readCafeMiniRteHtml,
   renderLanguageAwareCafeFieldsHtml
 } from './fagcafe-rte.js';
-import { sanitizeRichHtml, sanitizeSvgMarkup } from './sanitizer.js';
+import {
+  captureCafeUiState,
+  hydrateCafeImages,
+  renderSchoolSlideLogoHtml,
+  resolveCafeFocusCss,
+  restoreCafeUiState
+} from './fagcafe-ui-helpers.js';
+import { sanitizeRichHtml } from './sanitizer.js';
 import { escapeHtml, showToast } from './utils.js';
 
 const CAFE_GROUPS = [
@@ -80,37 +82,6 @@ function renderInitialPillsHtml(inits, size = 'sm') {
   if (!inits.length) return '';
   const cls = size === 'lg' ? 'fc-init-pill is-lg' : 'fc-init-pill';
   return `<span class="fc-init-pills">${inits.map((i) => `<span class="${cls}">${escapeHtml(i)}</span>`).join('')}</span>`;
-}
-
-/**
- * @param {HTMLElement} root
- * @param {Map<string, import('../domain/fagcafe-engine.js').CafeImageItem>} imgMap
- */
-async function hydrateCafeImages(root, imgMap) {
-  const els = root.querySelectorAll('img[data-cafe-img-id]');
-  for (const el of els) {
-    const id = /** @type {HTMLElement} */ (el).dataset.cafeImgId || '';
-    const item = imgMap.get(id);
-    if (!item) continue;
-    const url = await resolveCafeImageDisplayUrl(item);
-    if (url && document.body.contains(el)) {
-      /** @type {HTMLImageElement} */ (el).src = url;
-    }
-  }
-}
-
-/**
- * @param {any} settings
- */
-function renderSchoolSlideLogoHtml(settings) {
-  if (settings?.logoSvg) {
-    const clean = sanitizeSvgMarkup(settings.logoSvg);
-    if (clean) return `<div class="fc-slide-logo">${clean}</div>`;
-  }
-  if (settings?.logoImageUrl) {
-    return `<div class="fc-slide-logo"><img src="${escapeHtml(settings.logoImageUrl)}" alt="${escapeHtml(settings.schoolName || 'Logo')}" /></div>`;
-  }
-  return '';
 }
 
 /**
@@ -294,6 +265,7 @@ export function openFagcafeModal(store, opts = {}) {
 
   const render = () => {
     if (!overlay) return;
+    const uiSnap = captureCafeUiState(overlay);
     const settings = store.getSettings();
     const teacherLookup = buildTeacherLookup(store.state.teachers);
     const offerings = getFagcafeOfferingsForPeriods(sem, cafeState.activePeriodIds, cafeState.enabledGroups);
@@ -348,7 +320,7 @@ export function openFagcafeModal(store, opts = {}) {
           .map(
             (im) => `
             <div class="fc-photo-frame">
-              <img data-cafe-img-id="${escapeHtml(im.id)}" alt="${escapeHtml(off.title)}" style="object-position: center ${im.focus};" />
+              <img data-cafe-img-id="${escapeHtml(im.id)}" alt="${escapeHtml(off.title)}" style="object-position: ${resolveCafeFocusCss(im.focus)};" />
             </div>
           `
           )
@@ -463,6 +435,7 @@ export function openFagcafeModal(store, opts = {}) {
         cafeState.mode = 'studio';
         render();
       });
+      restoreCafeUiState(overlay, uiSnap);
       hydrateCafeImages(overlay, imgMap);
       return;
     }
@@ -624,7 +597,7 @@ export function openFagcafeModal(store, opts = {}) {
                       <article class="fc-student-card" style="border-top:3px solid ${escapeHtml(grp.color)};">
                         ${
                           hero
-                            ? `<div class="fc-sc-hero"><img data-cafe-img-id="${escapeHtml(hero.id)}" alt="${escapeHtml(o.title)}" style="object-position:center ${hero.focus};" />${langPill ? `<div class="fc-sc-lang-overlay">${langPill}</div>` : ''}</div>`
+                            ? `<div class="fc-sc-hero"><img data-cafe-img-id="${escapeHtml(hero.id)}" alt="${escapeHtml(o.title)}" style="object-position: ${resolveCafeFocusCss(hero.focus)};" />${langPill ? `<div class="fc-sc-lang-overlay">${langPill}</div>` : ''}</div>`
                             : `<div class="fc-sc-hero fc-sc-hero-empty" style="background:${escapeHtml(grp.color)}16;color:${escapeHtml(grp.color)};">${escapeHtml(grp.label)}${langPill ? `<div class="fc-sc-lang-overlay">${langPill}</div>` : ''}</div>`
                         }
                         <div class="fc-sc-body">
@@ -699,7 +672,7 @@ export function openFagcafeModal(store, opts = {}) {
                                   (im) => `
                                 <div class="fc-thumb-card">
                                   <div class="fc-thumb-img-wrap">
-                                    <img data-cafe-img-id="${escapeHtml(im.id)}" alt="" style="object-position:center ${im.focus};" />
+                                    <img data-cafe-img-id="${escapeHtml(im.id)}" alt="" style="object-position: ${resolveCafeFocusCss(im.focus)};" />
                                     ${im.pendingUpload ? '<span class="fc-local-pill">Lokal</span>' : ''}
                                   </div>
                                   <div class="fc-thumb-tools">
@@ -728,6 +701,8 @@ export function openFagcafeModal(store, opts = {}) {
         </div>
       </div>
     `;
+
+    restoreCafeUiState(overlay, uiSnap);
 
     // Saml også thumbnails fra åbne redigeringskort til billed-hydrering
     for (const o of offerings) {

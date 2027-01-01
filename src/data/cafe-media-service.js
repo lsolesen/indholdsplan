@@ -87,12 +87,12 @@ export async function deleteLocalCafeBlob(blobId) {
 }
 
 /**
- * Komprimerer et billed-File/Blob i browseren til maks. `maxWidth` px i JPEG (kvalitet 0.82).
+ * Komprimerer et billed-File/Blob i browseren til maks. `maxEdge` px i JPEG (kvalitet 0.82).
  * @param {File | Blob} file
- * @param {number} [maxWidth=1200]
+ * @param {number} [maxEdge=1200]
  * @returns {Promise<Blob>}
  */
-async function compressCafeImageFile(file, maxWidth = 1200) {
+async function compressCafeImageFile(file, maxEdge = 1200) {
   const bitmapUrl = URL.createObjectURL(file);
   try {
     const img = await new Promise((resolve, reject) => {
@@ -103,7 +103,8 @@ async function compressCafeImageFile(file, maxWidth = 1200) {
     });
     const natW = /** @type {HTMLImageElement} */ (img).naturalWidth || 1200;
     const natH = /** @type {HTMLImageElement} */ (img).naturalHeight || 800;
-    const scale = natW > maxWidth ? maxWidth / natW : 1;
+    const longestEdge = Math.max(natW, natH);
+    const scale = longestEdge > maxEdge ? maxEdge / longestEdge : 1;
     const targetW = Math.max(1, Math.round(natW * scale));
     const targetH = Math.max(1, Math.round(natH * scale));
 

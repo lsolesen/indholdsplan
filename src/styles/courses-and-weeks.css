@@ -3332,3 +3332,132 @@
     }
   }
 }
+
+/* === Adaptivt Fagcafe-fotolayout (højkant, aflang, firkant + let forskudt) === */
+.fc-photo-frame {
+  overflow: hidden;
+  border-radius: 10px;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.12);
+}
+
+.fc-photo-frame img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+/* Kun ét sprog (billeder i højre spalte) */
+.fc-slide-gallery {
+  display: grid;
+  align-content: center;
+  gap: 0.9rem;
+}
+
+.fc-slide-gallery.fc-gal-1 {
+  grid-template-columns: 1fr;
+  align-items: center;
+}
+
+.fc-slide-gallery.fc-gal-1 .fc-photo-frame {
+  aspect-ratio: 4 / 5;
+  max-height: 76vh;
+  width: 100%;
+}
+
+.fc-slide-gallery.fc-gal-2 {
+  grid-template-columns: 1fr;
+  gap: 1rem;
+}
+
+.fc-slide-gallery.fc-gal-2 .fc-photo-frame {
+  aspect-ratio: 16 / 10;
+  width: 88%;
+}
+
+.fc-slide-gallery.fc-gal-2 .fc-photo-frame:nth-child(1) {
+  justify-self: end;
+}
+
+.fc-slide-gallery.fc-gal-2 .fc-photo-frame:nth-child(2) {
+  justify-self: start;
+}
+
+.fc-slide-gallery.fc-gal-3 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.fc-slide-gallery.fc-gal-3 .fc-photo-frame {
+  aspect-ratio: 4 / 3;
+}
+
+.fc-slide-gallery.fc-gal-3 .fc-photo-frame:nth-child(1) {
+  grid-column: 1 / -1;
+  aspect-ratio: 16 / 9;
+}
+
+.fc-slide-gallery.fc-gal-4 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding-bottom: 10px;
+}
+
+.fc-slide-gallery.fc-gal-4 .fc-photo-frame {
+  aspect-ratio: 4 / 3;
+}
+
+.fc-slide-gallery.fc-gal-4 .fc-photo-frame:nth-child(even) {
+  transform: translateY(10px);
+}
+
+/* Tosproget slide (engelsk i højre spalte, billeder i bundrække) */
+.fc-photo-strip {
+  display: grid;
+  align-items: end;
+  gap: 0.8rem;
+  padding: 6px 0 10px;
+}
+
+.fc-photo-strip.fc-strip-1 {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.fc-photo-strip.fc-strip-1 .fc-photo-frame {
+  aspect-ratio: 16 / 9;
+  max-height: 230px;
+}
+
+.fc-photo-strip.fc-strip-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.fc-photo-strip.fc-strip-2 .fc-photo-frame {
+  aspect-ratio: 16 / 10;
+}
+
+.fc-photo-strip.fc-strip-2 .fc-photo-frame:nth-child(2) {
+  transform: translateY(6px);
+}
+
+.fc-photo-strip.fc-strip-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.fc-photo-strip.fc-strip-3 .fc-photo-frame {
+  aspect-ratio: 4 / 3;
+}
+
+.fc-photo-strip.fc-strip-3 .fc-photo-frame:nth-child(2) {
+  transform: translateY(-8px);
+}
+
+.fc-photo-strip.fc-strip-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.fc-photo-strip.fc-strip-4 .fc-photo-frame {
+  aspect-ratio: 1 / 1;
+}
+
+.fc-photo-strip.fc-strip-4 .fc-photo-frame:nth-child(even) {
+  transform: translateY(8px);
+}
