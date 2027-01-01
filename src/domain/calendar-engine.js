@@ -679,6 +679,24 @@ export function buildEffectiveNormalWeekSchedule(
   return { blocks: outBlocks, dayStatusMap };
 }
 
+function getMatchingSpecialWeekBlocksForDate(
+  sw,
+  isoDate,
+  offeringGroup,
+  offeringTitle = '',
+  scheduleBlockTitle = ''
+) {
+  if (!sw || !isoDate || !Array.isArray(sw.schedule) || sw.schedule.length === 0) return [];
+  const dayKey = getDayKeyFromIso(isoDate);
+  const sdCols = buildDateRangeColumns(sw.startDate, sw.endDate);
+  const normSched = sdCols ? normalizeScheduleForColumns(sw.schedule, sdCols) : sw.schedule;
+  return normSched.filter((sb) => {
+    if (!sb || sb.staffOnly || sb.type === 'pause') return false;
+    if (sb.day !== isoDate && sb.day !== dayKey) return false;
+    return blockMatchesOfferingGroup(sb.title, offeringGroup, offeringTitle, scheduleBlockTitle);
+  });
+}
+
 function blockMatchesOfferingGroup(blockTitle, offeringGroup, offeringTitle = '', scheduleBlockTitle = '') {
   const t = (blockTitle || '').toLowerCase().trim();
   if (!t) return false;
@@ -747,7 +765,7 @@ export function resolveScheduleBlockLink(
 ) {
   if (!semester || !block || block.type === 'pause' || block._isDisruption) return null;
   const datesMap = getWeekDatesMap(semester, weekNum);
-  const isoDate = datesMap[block.day];
+  const isoDate = isCompleteIsoDate(block.day) ? block.day : datesMap[block.day];
   if (!isoDate) return null;
 
   const periodsMap = new Map((semester.periods || []).map((p) => [p.id, p]));
@@ -1018,7 +1036,26 @@ export function generateLessonsForOffering(semester, offering) {
     if (!wObj) continue;
 
     const datesMap = getWeekDatesMap(semester, wk);
-    // Dato-først: Spring kun hele ugen over hvis ALLE 5 hverdage Man–Fre faktisk er dækket af rejseuge/temauge!
+
+    // Inddrag almindelige fagbrikker der er lagt eksplicit ind i en temauge, rejseuge eller særlig dag
+    for (const dk of ['man', 'tir', 'ons', 'tor', 'fre', 'lor', 'son']) {
+      const dIso = datesMap[dk];
+      if (!dIso) continue;
+      const cov = getSpecialWeekCoverageForDate(semester.specialWeeks, dIso, null, wObj);
+      if (!cov?.sw) continue;
+      const swMatches = getMatchingSpecialWeekBlocksForDate(
+        cov.sw,
+        dIso,
+        offering.group,
+        offering.title,
+        targetBlock
+      ).sort((a, b) => (a.start || '').localeCompare(b.start || ''));
+      for (const sb of swMatches) {
+        if (sb.start && sb.end) pushSlot(dIso, `${sb.start}-${sb.end}`);
+      }
+    }
+
+    // Dato-først: Spring kun normal-grundskemaet over hvis ALLE 5 hverdage Man–Fre faktisk er dækket af rejseuge/temauge!
     const weekdaysCovered = ['man', 'tir', 'ons', 'tor', 'fre'].every((dk) => {
       const dIso = datesMap[dk];
       if (!dIso) return true;
@@ -1175,14 +1212,30 @@ export function analyzeOfferingSchedule(semester, offering, activeLessons, perio
 
     const lesRange = parseRange(les.time);
 
-    // Dato-først tjek: Aflys KUN hvis selve datoen (og evt. tidspunktet) faktisk er dækket af rejseuge, temauge eller særlig dag!
+    // Dato-først tjek: Aflys KUN hvis selve datoen (og evt. tidspunktet) faktisk er dækket af rejseuge, temauge eller særlig dag
+    // — og forløbet IKKE selv har lagt en matchende fagbrik ind i samme tidsrum!
     const dateCoverage = getSpecialWeekCoverageForDate(semester.specialWeeks, les.date, lesRange, wObj);
     if (dateCoverage) {
-      lessonAlerts.set(les.id, {
-        type: 'auto_cancelled',
-        source: dateCoverage.source,
-        text: dateCoverage.text
-      });
+      const hasExplicitSwBlock =
+        Boolean(dateCoverage.sw) &&
+        getMatchingSpecialWeekBlocksForDate(
+          dateCoverage.sw,
+          les.date,
+          offering.group,
+          offering.title,
+          targetBlock
+        ).some((sb) => {
+          if (!lesRange) return true;
+          const sbRange = { start: parseTimeToMin(sb.start) ?? 0, end: parseTimeToMin(sb.end) ?? 0 };
+          return rangesOverlap(lesRange, sbRange);
+        });
+      if (!hasExplicitSwBlock) {
+        lessonAlerts.set(les.id, {
+          type: 'auto_cancelled',
+          source: dateCoverage.source,
+          text: dateCoverage.text
+        });
+      }
       continue;
     }
 
@@ -1960,115 +2013,7 @@ export function getMasterCalendarWeekDigest(masterCalendar, semester, weekNum) {
   return { vihItems, campusItems, coordNotes };
 }
 
-/**
- * Parser en `OVERSIGT`-CSV (fra Google Sheets / Excel med kolonnerne Dag, Dato, VIH, VIES, KURSUS, Uge, UDFORDRING, LØSNING)
- * direkte til `masterCalendar.days`-format!
- */
-export function parseOversigtCsvText(csvText) {
-  /** @type {any[]} */
-  const rows = [];
-  let cur = '';
-  let inQuotes = false;
-  /** @type {any[]} */
-  let row = [];
-  const src = String(csvText || '').replace(/\r\n/g, '\n');
-
-  for (let i = 0; i < src.length; i++) {
-    const ch = src[i];
-    const nxt = src[i + 1];
-    if (inQuotes) {
-      if (ch === '"' && nxt === '"') {
-        cur += '"';
-        i++;
-      } else if (ch === '"') {
-        inQuotes = false;
-      } else {
-        cur += ch;
-      }
-    } else {
-      if (ch === '"') inQuotes = true;
-      else if (ch === ',' || (ch === ';' && !src.slice(0, 120).includes(','))) {
-        row.push(cur);
-        cur = '';
-      } else if (ch === '\n') {
-        row.push(cur);
-        rows.push(row);
-        row = [];
-        cur = '';
-      } else {
-        cur += ch;
-      }
-    }
-  }
-  if (cur || row.length > 0) {
-    row.push(cur);
-    rows.push(row);
-  }
-
-  const outDays = {};
-  const nowIso = new Date().toISOString();
-  let importedCount = 0;
-
-  for (const r of rows) {
-    // Find kolonne med ISO-dato (typisk indeks 1, men vi scanner også kolonne 0..2)
-    let dateIdx = -1;
-    for (let c = 0; c < Math.min(3, r.length); c++) {
-      if (/^20\d{2}-\d{2}-\d{2}$/.test((r[c] || '').trim())) {
-        dateIdx = c;
-        break;
-      }
-    }
-    if (dateIdx === -1) continue;
-    const iso = r[dateIdx].trim();
-    const cleanCell = (v) =>
-      String(v || '')
-        .replace(/\s+/g, ' ')
-        .trim();
-    const vihTxt = cleanCell(r[dateIdx + 1]);
-    const viesTxt = cleanCell(r[dateIdx + 2]);
-    const kursusTxt = cleanCell(r[dateIdx + 3]);
-    const udfTxt = cleanCell(r[dateIdx + 5]);
-    const losTxt = cleanCell(r[dateIdx + 6]);
-
-    if (!vihTxt && !viesTxt && !kursusTxt && !udfTxt && !losTxt) continue;
-    const entry = {};
-    if (vihTxt) {
-      const meta = autoInferVihMetaFromTitle(vihTxt);
-      entry.vih = {
-        title: vihTxt,
-        ...meta,
-        time: '',
-        notes: '',
-        viggo: { synced: false, sig: '', by: '', at: '' },
-        updatedAt: nowIso
-      };
-    }
-    if (viesTxt) {
-      entry.vies = {
-        title: viesTxt,
-        status: viesTxt.includes('?') || /^evt\b/i.test(viesTxt) ? 'tentative' : 'confirmed',
-        viggo: { synced: false, sig: '', by: '', at: '' },
-        updatedAt: nowIso
-      };
-    }
-    if (kursusTxt) {
-      entry.kursus = {
-        title: kursusTxt,
-        status: 'confirmed',
-        viggo: { synced: false, sig: '', by: '', at: '' },
-        updatedAt: nowIso
-      };
-    }
-    if (udfTxt || losTxt) {
-      entry.coordNote = [udfTxt, losTxt].filter(Boolean).join(' — ');
-      entry.coordUpdatedAt = nowIso;
-    }
-    outDays[iso] = entry;
-    importedCount++;
-  }
-
-  return { outDays, importedCount };
-}
+export { parseOversigtCsvText } from './calendar-oversigt-csv.js';
 
 /**
  * Eksporterer et datointerval fra `masterCalendar` til en Google Sheets-kompatibel `OVERSIGT`-CSV!

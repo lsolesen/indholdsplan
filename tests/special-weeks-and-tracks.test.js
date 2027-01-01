@@ -1246,3 +1246,89 @@ describe('Kursusperiode-afgrænsning & specialuge uden oprettet forløb (Uge 32 
     expect(rerendered).toBe(1);
   });
 });
+
+describe('Normale fagbrikker inde i temauger / intro- og outrouger', () => {
+  it('genererer, bevarer og kobler normale fagbrikker der ligger inde i en intro- eller outrouge', async () => {
+    const { analyzeOfferingSchedule, generateLessonsForOffering, resolveScheduleBlockLink } = await import(
+      '../src/domain/calendar-engine.js'
+    );
+
+    const sem = {
+      id: 'E2026',
+      startDate: '2026-08-09',
+      endDate: '2026-12-19',
+      holidays: [],
+      periods: [{ id: 'P5', name: 'Periode 5', startWeek: 43, endWeek: 51, groups: ['idraet_b1'] }],
+      weeks: [{ week: 51, kind: 'temauge', title: 'OUTROUGE' }],
+      specialWeeks: [
+        {
+          id: 'sw-outro',
+          week: 51,
+          category: 'temauge',
+          title: 'Uge 51 — Outrouge',
+          startDate: '2026-12-14',
+          endDate: '2026-12-19',
+          schedule: [
+            {
+              id: 'out-idr1',
+              day: '2026-12-14',
+              start: '13:00',
+              end: '14:30',
+              title: 'Idræt 1',
+              type: 'undervisning',
+              ubakPct: 25
+            },
+            {
+              id: 'out-galla',
+              day: '2026-12-15',
+              start: '16:00',
+              end: '22:00',
+              title: 'Galla',
+              type: 'samvaer',
+              ubakPct: 0
+            }
+          ]
+        }
+      ],
+      offerings: [],
+      baseSchedule: [],
+      scheduleTemplates: []
+    };
+
+    const offering = {
+      id: 'off-fodbold',
+      title: 'Fodbold',
+      group: 'idraet_b1',
+      periodId: 'P5',
+      ubakPct: 25,
+      teachers: ['lo@vih.dk'],
+      lessons: []
+    };
+    sem.offerings.push(offering);
+
+    // 1) Lektionsgenerering opretter mandagens Idræt 1 direkte fra Outrougens skema
+    const generated = generateLessonsForOffering(sem, offering);
+    expect(generated.map((l) => `${l.date} ${l.time}`)).toEqual(['2026-12-14 13:00-14:30']);
+
+    // 2) Analyse auto-aflyser IKKE mandagens Idræt 1, men aflyser stadig tirsdag (hvor der kun er Galla)
+    const lessons = [
+      { id: 'les-mon', date: '2026-12-14', time: '13:00-14:30', title: 'Sidste træning' },
+      { id: 'les-tue', date: '2026-12-15', time: '10:00-11:30', title: 'Skulle aflyses' }
+    ];
+    offering.lessons = lessons;
+    const { lessonAlerts } = analyzeOfferingSchedule(sem, offering, lessons, sem.periods[0]);
+    expect(lessonAlerts.has('les-mon')).toBe(false);
+    expect(lessonAlerts.get('les-tue')?.type).toBe('auto_cancelled');
+
+    // 3) Klik-kobling virker på ISO-dato-brikken inde i temaugen
+    const link = resolveScheduleBlockLink(
+      sem,
+      51,
+      sem.specialWeeks[0].schedule[0],
+      sem.specialWeeks[0].schedule
+    );
+    expect(link?.kind).toBe('parallel');
+    expect(link?.items?.[0]?.offering.id).toBe('off-fodbold');
+    expect(link?.items?.[0]?.lesson?.id).toBe('les-mon');
+  });
+});
