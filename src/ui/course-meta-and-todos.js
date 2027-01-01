@@ -2,7 +2,7 @@
  * Sidehoved, sammenfoldelig stamdata/lærerpåsætning og fagets huskeliste (todos) udskilt fra src/ui/courses.js.
  */
 import { formatDanishDate, getAvailableScheduleBlockTitles } from '../domain/calendar-engine.js';
-import { FAGGRUPPER } from '../domain/faggrupper.js';
+import { FAGGRUPPER, getGroupMinUbak } from '../domain/faggrupper.js';
 import { formatCourseUserDisplay as formatUserDisplay } from './course-history-modal.js';
 import { getCourseSectionOpenPref } from './course-section-prefs.js';
 import { flushAllPendingSaves } from './flush-queue.js';
@@ -147,7 +147,7 @@ export function renderCoursePageHeadAndMetaHtml({
                 ${Object.values(FAGGRUPPER)
                   .map(
                     (g) =>
-                      `<option value="${g.id}" ${offering.group === g.id ? 'selected' : ''}>${escapeHtml(g.label)} (min ${g.minUbak}%)</option>`
+                      `<option value="${g.id}" ${offering.group === g.id ? 'selected' : ''}>${escapeHtml(g.label)} (min ${getGroupMinUbak(sem, g.id)}%)</option>`
                   )
                   .join('')}
               </select>

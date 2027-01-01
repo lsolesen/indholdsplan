@@ -15,7 +15,7 @@ import {
   getLocalTodayIso
 } from '../domain/daily-lookup.js';
 import { isOfferingInFagcafeGroups, normalizeFagcafeShareConfig } from '../domain/fagcafe-engine.js';
-import { FAGGRUPPER } from '../domain/faggrupper.js';
+import { FAGGRUPPER, getGroupMinUbak } from '../domain/faggrupper.js';
 import { calculateLessonPlanWeightedUbak } from '../domain/lesson-ubak.js';
 import { getEffectiveUbakPct } from '../domain/ubak-engine.js';
 import { bindCourseFagcafeSectionEvents, renderCourseFagcafeSectionHtml } from './course-fagcafe-section.js';
@@ -152,7 +152,8 @@ function renderCourseDetail(container, store, offering, groupFilterKey) {
   const isAdmin = store.isAdmin();
   const needsSemesterReview =
     (!offering.updatedAt || offering.updatedAt <= '2026-12-23T08:00:05Z') && !offering.lastReviewedAt;
-  const grp = FAGGRUPPER[offering.group] || { label: offering.group, minUbak: 0, color: '#64748b' };
+  const baseGrp = FAGGRUPPER[offering.group] || { label: offering.group, minUbak: 0, color: '#64748b' };
+  const grp = { ...baseGrp, minUbak: getGroupMinUbak(sem, offering.group) };
   const periodObj = (sem.periods || []).find((p) => p.id === offering.periodId);
   const rawActiveForEval = (offering.lessons || []).filter((l) => !l.archived && !l.benched);
   const { lessonAlerts: initialAlerts } = analyzeOfferingSchedule(sem, offering, rawActiveForEval, periodObj);

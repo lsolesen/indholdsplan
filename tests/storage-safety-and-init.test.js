@@ -1,6 +1,7 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { idbStorage } from '../src/data/idb-storage.js';
 import { store } from '../src/data/store.js';
+import { getGroupMinUbak } from '../src/domain/faggrupper.js';
 import { renderInitialSetupScreen, renderStorageLockedScreen } from '../src/ui/initial-setup-view.js';
 import { installDomTestHarness } from './helpers/dom-harness.js';
 
@@ -86,5 +87,18 @@ describe('Storage Safety Gate: Ingen uønsket auto-seed & beskyttelse mod låst 
     renderStorageLockedScreen(host);
     expect(host.innerHTML).toContain('Lokal database er midlertidigt låst');
     expect(host.querySelector('#btn-reload-locked-storage')).not.toBeNull();
+  });
+  it('respekterer semesterets gemte minimums-UBAK (sem.groupMeta.minUbakPct) fremfor hardcodet standard', () => {
+    const sem = {
+      groupMeta: {
+        inspiration: { minUbakPct: 40 },
+        idraet: { minUbakPct: 30 }
+      }
+    };
+    expect(getGroupMinUbak(sem, 'inspiration')).toBe(40);
+    expect(getGroupMinUbak(sem, 'idraet_b1')).toBe(30);
+    expect(getGroupMinUbak(sem, 'idraet_b2')).toBe(30);
+    expect(getGroupMinUbak(sem, 'kompetence')).toBe(40);
+    expect(getGroupMinUbak(null, 'inspiration')).toBe(10);
   });
 });

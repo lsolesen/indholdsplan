@@ -7,7 +7,7 @@
  */
 
 import { analyzeOfferingSchedule, isLessonEffectivelyCancelled } from '../domain/calendar-engine.js';
-import { FAGGRUPPER } from '../domain/faggrupper.js';
+import { FAGGRUPPER, getGroupMinUbak } from '../domain/faggrupper.js';
 import { getNormalizedSchoolDocs, hasMeaningfulDocHtml } from '../domain/school-docs-helpers.js';
 import { buildTeacherLookup, getEffectiveUbakPct, teacherTokensMatchUser } from '../domain/ubak-engine.js';
 import { bindRememberedDetails, getLawOrDocOpenPref } from './doc-focus-bridge.js';
@@ -348,7 +348,7 @@ export function renderCourseOverviewList({
         <summary class="collapsible-summary">
           <div class="summary-left">
             <span class="summary-title">📄 Fagblokkens overordnede formål &amp; ramme (${escapeHtml(meta.title.replace(/^[^\wÆØÅæøå]+/, ''))})</span>
-            <span class="badge badge-info">Overordnet UBAK: ${gMeta.minUbakPct}%</span>
+            <span class="badge badge-info">Minimums-UBAK: ${gMeta.minUbakPct}%</span>
             <span class="small muted">${(gMeta.description || '').replace(/<[^>]*>/g, '').trim() ? '✓ Udfyldt' : 'Klik for at skrive indledning til faggruppen'}</span>
           </div>
           <div class="summary-right-tools">${CHEVRON_SVG}</div>
@@ -361,9 +361,9 @@ export function renderCourseOverviewList({
               <div>
                 ${createRichEditorHtml('rte-group-desc', '', '', gMeta.description || '', 'Skriv faggruppens overordnede formål, hovedsigte og UBAK-ramme (vises i Samlet PDF)...')}
               </div>
-              <label>Overordnet UBAK-%
+              <label>Minimums-UBAK (%)
                 <input type="number" id="inp-group-min-ubak" min="0" max="100" value="${gMeta.minUbakPct}" />
-                <span class="small muted">Vejledende UBAK-niveau for fagblokken.</span>
+                <span class="small muted">Mindste UBAK-% som hvert enkelt fag i fagblokken skal ramme.</span>
               </label>
             </div>
           `
@@ -474,9 +474,7 @@ export function renderCourseOverviewList({
                       const grp = FAGGRUPPER[o.group] || { label: o.group, minUbak: 0, color: '#64748b' };
                       const pObj = (sem.periods || []).find((p) => p.id === o.periodId);
                       const m = getMemoizedCourseRowMetrics(sem, o, pObj, isLessonSlotEmpty);
-                      const underMin =
-                        m.effUbak <
-                        (activeTabKey !== 'all' ? (gMeta.minUbakPct ?? grp.minUbak) : grp.minUbak);
+                      const underMin = m.effUbak < getGroupMinUbak(sem, o.group);
                       return `
                 <tr class="${o.archived ? 'row-archived' : ''} clickable-row" data-id="${escapeHtml(o.id)}" title="Klik for at åbne ${escapeHtml(o.title)}">
                   <td class="co-col-title">
