@@ -44,7 +44,14 @@ export function renderOverviewFlow(container, store, _navigateToCourse) {
 
     <div class="subtabs">
       <button class="subtab-btn ${ovFlowState.flowSubTab === 'halfyear' ? 'active' : ''}" data-st="halfyear">📅 Kalender</button>
-      <button class="subtab-btn ${ovFlowState.flowSubTab === 'weeks' ? 'active' : ''}" data-st="weeks">📆 Ugeskemaer (uge 1–${(sem.weeks || []).length})</button>
+      <button class="subtab-btn ${ovFlowState.flowSubTab === 'weeks' ? 'active' : ''}" data-st="weeks">📆 Ugeskemaer${(() => {
+        const wks = (sem.weeks || []).map((w) => Number(w?.week)).filter(Boolean);
+        return wks.length > 1
+          ? ` (uge ${wks[0]}–${wks[wks.length - 1]})`
+          : wks.length === 1
+            ? ` (uge ${wks[0]})`
+            : '';
+      })()}</button>
       ${
         store.isAdmin()
           ? `
