@@ -79,15 +79,7 @@ export function computePresentationFitMetrics({
   };
 }
 
-/**
- * Måler den faktiske ledige højde i pixels til `.vpresent-grid-body` i DOM'en,
- * fratrukket browserens aktuelle viewport, `.vpresent-topbar`, `.vpresent-grid-head`,
- * `.vpresent-canvas`-padding og evt. vandret scrollbar.
- * Returnerer `0` i headless test-DOM uden layout-motor.
- *
- * @param {HTMLElement | null} overlayEl
- * @returns {number}
- */
+/** @param {HTMLElement | null} overlayEl @returns {number} */
 export function measurePresentationAvailableBodyHeight(overlayEl) {
   if (!overlayEl) return 0;
   const canvasEl = /** @type {HTMLElement | null} */ (overlayEl.querySelector('.vpresent-canvas'));
@@ -203,7 +195,10 @@ function renderPresentationColHeadHtml(
   const viggoHtml = renderViggoDotHtml(viggoByDay[d.key]);
   const isOptionalWeekend =
     (mode === 'week_override' || mode === 'base') && (d.key === 'lor' || d.key === 'son');
-  const showWarn = !isOptionalWeekend && !dc.fullDay && !isClosed && !isCrossTravel;
+  const isPartialEdge =
+    Boolean(isStartCol && timeToMinutes(travelMeta.startTime) >= 12 * 60) ||
+    Boolean(isEndCol && !isStartCol && timeToMinutes(travelMeta.endTime) <= 13 * 60);
+  const showWarn = !isOptionalWeekend && !isPartialEdge && !dc.fullDay && !isClosed && !isCrossTravel;
 
   return `
     <div class="vpresent-col-head ${isClosed ? 'is-holiday-col' : ''} ${isSpec || isAlt ? 'is-specday-col' : ''}">

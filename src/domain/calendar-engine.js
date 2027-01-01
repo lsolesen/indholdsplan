@@ -1,6 +1,6 @@
 import { getCalendarTrackItems } from './calendar-day-items.js';
 import { autoInferVihMetaFromTitle } from './calendar-meta.js';
-import { getSpecialWeekCoverageForDate } from './special-week-coverage.js';
+import { getSpecialWeekCoverageForDate, resolveSpecialDayActiveWindow } from './special-week-coverage.js';
 
 /**
  * Kalendermotor med:
@@ -501,14 +501,28 @@ export function buildEffectiveNormalWeekSchedule(
 
     if (specialDays.length > 0) {
       const sd = specialDays[0];
+      const sdWin = resolveSpecialDayActiveWindow(sd, iso);
+      const sdCols = buildDateRangeColumns(sd.startDate, sd.endDate);
+      const normSdSched = sdCols ? normalizeScheduleForColumns(sd.schedule || [], sdCols) : sd.schedule || [];
+      const dayMods = normSdSched.filter((sb) => sb.day === iso || sb.day === dk);
+      const baseShort = sd.title.replace(/\s*\([^)]*\)\s*$/g, '').trim();
+      const timeHint =
+        sdWin.winStart > 8 * 60 + 30 && sd.startTime
+          ? ` (fra ${sd.startTime})`
+          : sdWin.winEnd < 15 * 60 && sd.endTime
+            ? ` (til ${sd.endTime})`
+            : '';
       dayStatusMap[dk] = {
         kind: 'special_day',
-        label: sd.title,
-        shortLabel: sd.title.replace(/\s*\([^)]*\)\s*$/g, '').trim(),
+        label: `${sd.title}${timeHint}`,
+        shortLabel: `${baseShort}${timeHint}`,
         icon: sd.icon || '⭐',
         specialWeekId: sd.id,
         integration: sd.weekIntegration || 'replace_daytime',
         isoDate: iso,
+        winStart: sdWin.winStart,
+        winEnd: sdWin.winEnd,
+        dayMods,
         specialDayObj: sd
       };
     } else if (crossTrips.length > 0) {
@@ -602,30 +616,36 @@ export function buildEffectiveNormalWeekSchedule(
     if (st.kind === 'special_day') {
       const mode = st.integration; // 'replace_daytime' | 'replace_all'
       const sMin = parseTimeToMin(b.start) ?? 0;
-      const isEvening = sMin >= 18 * 60;
+      const eMin = parseTimeToMin(b.end) ?? sMin + 60;
+      const bRange = { start: sMin, end: eMin };
+      const activeWin = { start: st.winStart ?? 0, end: st.winEnd ?? 18 * 60 };
       const isMeal = b.type === 'pause' && MEAL_REGEX.test((b.title || '').trim());
+      const sdMods = st.dayMods || [];
+      const overlapsAnySdMod = sdMods.some((sb) =>
+        rangesOverlap(bRange, { start: parseTimeToMin(sb.start) ?? 0, end: parseTimeToMin(sb.end) ?? 0 })
+      );
+      const overlapsSdEveningStudentMod =
+        mode === 'replace_daytime' &&
+        sMin >= 18 * 60 &&
+        sdMods.some(
+          (sb) =>
+            !sb.staffOnly &&
+            sb.type !== 'pause' &&
+            rangesOverlap(bRange, { start: parseTimeToMin(sb.start) ?? 0, end: parseTimeToMin(sb.end) ?? 0 })
+        );
 
       if (b._isDisruption) {
-        const keptOverwrites =
-          mode === 'replace_all'
-            ? []
-            : (b._overwrites || []).filter((ov) => (parseTimeToMin(ov.start) ?? 0) >= 18 * 60);
+        const keptOverwrites = (b._overwrites || []).filter((ov) => {
+          const ovS = parseTimeToMin(ov.start) ?? 0;
+          const ovE = parseTimeToMin(ov.end) ?? ovS + 60;
+          return !rangesOverlap({ start: ovS, end: ovE }, activeWin);
+        });
         outBlocks.push({ ...b, _overwrites: keptOverwrites });
-      } else if (mode === 'replace_daytime' && isEvening) {
-        // Behold aftenmoduler (fx Højskoleaften kl. 19:00)
-        outBlocks.push(b);
       } else if (isMeal) {
-        // Behold måltider medmindre særdagens egne moduler overlapper måltidet
-        const sdBlocks = (st.specialDayObj.schedule || []).filter(
-          (sb) => sb.day === st.isoDate || sb.day === b.day
-        );
-        const mealRange = { start: sMin, end: parseTimeToMin(b.end) ?? sMin + 30 };
-        const overlapsSd = sdBlocks.some((sb) =>
-          rangesOverlap(mealRange, { start: parseTimeToMin(sb.start) ?? 0, end: parseTimeToMin(sb.end) ?? 0 })
-        );
-        if (!overlapsSd) outBlocks.push(b);
+        if (!overlapsAnySdMod) outBlocks.push(b);
+      } else if (!rangesOverlap(bRange, activeWin) && !overlapsSdEveningStudentMod) {
+        outBlocks.push(b);
       }
-      // Alle normale dag-fagmoduler erstattes rent af særdagens eget program!
     }
   }
 
@@ -633,9 +653,7 @@ export function buildEffectiveNormalWeekSchedule(
   for (const [dk, st] of Object.entries(dayStatusMap)) {
     if (st.kind !== 'special_day') continue;
     const sd = st.specialDayObj;
-    const sdCols = buildDateRangeColumns(sd.startDate, sd.endDate);
-    const normSdSched = sdCols ? normalizeScheduleForColumns(sd.schedule || [], sdCols) : sd.schedule || [];
-    const dayMods = normSdSched.filter((sb) => sb.day === st.isoDate || sb.day === dk);
+    const dayMods = st.dayMods || [];
     for (const sb of dayMods) {
       outBlocks.push({
         ...JSON.parse(JSON.stringify(sb)),

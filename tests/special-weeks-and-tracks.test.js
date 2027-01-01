@@ -721,3 +721,344 @@ describe('Rejse-/temabrikker, UBAK-nulstilling på ikke-UV & Elev-/Lærer-QR ads
     ]);
   });
 });
+
+describe('Flerdages særskema (saerlig_dag) med aftenstart kl. 18:30 (Forræder-scenariet)', () => {
+  it('bevarer dagskemaet før startTime kl. 18:30 på flerdages saerlig_dag (Forræder) og erstatter kun overlappende aften', async () => {
+    const { buildEffectiveNormalWeekSchedule } = await import('../src/domain/calendar-engine.js');
+
+    const baseSched = [
+      { id: 't-m1', day: 'tir', start: '07:25', end: '07:55', title: 'Morgenmad', type: 'pause', ubakPct: 0 },
+      {
+        id: 't-ms',
+        day: 'tir',
+        start: '08:00',
+        end: '08:30',
+        title: 'Morgensamling',
+        type: 'undervisning',
+        ubakPct: 100
+      },
+      {
+        id: 't-id1',
+        day: 'tir',
+        start: '08:40',
+        end: '10:10',
+        title: 'Idræt 1',
+        type: 'undervisning',
+        ubakPct: 25
+      },
+      {
+        id: 't-kmp',
+        day: 'tir',
+        start: '10:25',
+        end: '11:55',
+        title: 'Kompetencefag',
+        type: 'undervisning',
+        ubakPct: 40
+      },
+      { id: 't-m2', day: 'tir', start: '12:00', end: '12:30', title: 'Frokost', type: 'pause', ubakPct: 0 },
+      {
+        id: 't-ins',
+        day: 'tir',
+        start: '13:30',
+        end: '15:30',
+        title: 'Inspirationsfag',
+        type: 'undervisning',
+        ubakPct: 35
+      },
+      { id: 't-m3', day: 'tir', start: '17:30', end: '18:00', title: 'Aftensmad', type: 'pause', ubakPct: 0 },
+      {
+        id: 't-hsa',
+        day: 'tir',
+        start: '19:15',
+        end: '21:00',
+        title: 'Højskoleaften',
+        type: 'undervisning',
+        ubakPct: 90
+      },
+      {
+        id: 'o-id1',
+        day: 'ons',
+        start: '08:40',
+        end: '10:10',
+        title: 'Idræt 1',
+        type: 'undervisning',
+        ubakPct: 25
+      },
+      {
+        id: 'r-id1',
+        day: 'tor',
+        start: '08:40',
+        end: '10:10',
+        title: 'Idræt 1',
+        type: 'undervisning',
+        ubakPct: 25
+      },
+      {
+        id: 'r-hyg',
+        day: 'tor',
+        start: '19:00',
+        end: '20:00',
+        title: 'Hyggeaften',
+        type: 'samvaer',
+        ubakPct: 0
+      },
+      {
+        id: 'f-id1',
+        day: 'fre',
+        start: '08:40',
+        end: '10:10',
+        title: 'Idræt 1',
+        type: 'undervisning',
+        ubakPct: 25
+      },
+      {
+        id: 'f-efm',
+        day: 'fre',
+        start: '13:30',
+        end: '15:00',
+        title: 'Fælles fredag',
+        type: 'undervisning',
+        ubakPct: 70
+      }
+    ];
+
+    const sem = {
+      startDate: '2026-08-09',
+      endDate: '2026-12-19',
+      holidays: [],
+      weeks: [{ week: 49, kind: 'normal', title: 'NORMAL', offDays: {} }],
+      specialWeeks: [
+        {
+          id: 'sw-forraeder',
+          week: 49,
+          category: 'saerlig_dag',
+          icon: '🎭',
+          title: 'Forræder',
+          startDate: '2026-12-01',
+          endDate: '2026-12-04',
+          startTime: '18:30',
+          endTime: '12:00',
+          weekIntegration: 'replace_daytime',
+          schedule: [
+            {
+              id: 'fr-t0',
+              day: '2026-12-01',
+              start: '18:00',
+              end: '19:00',
+              title: 'Lærermøde: Prikker',
+              type: 'undervisning',
+              staffOnly: true,
+              ubakPct: 0
+            },
+            {
+              id: 'fr-t1',
+              day: '2026-12-01',
+              start: '19:00',
+              end: '20:30',
+              title: 'Opstart & Afsnit 1',
+              type: 'undervisning',
+              ubakPct: 80
+            },
+            {
+              id: 'fr-o1',
+              day: '2026-12-02',
+              start: '08:15',
+              end: '12:00',
+              title: 'Bombeleg & O-løb',
+              type: 'undervisning',
+              ubakPct: 65
+            },
+            {
+              id: 'fr-r1',
+              day: '2026-12-03',
+              start: '10:15',
+              end: '12:00',
+              title: 'Samvær & Runde bord',
+              type: 'undervisning',
+              ubakPct: 60
+            },
+            {
+              id: 'fr-r2',
+              day: '2026-12-03',
+              start: '18:15',
+              end: '21:00',
+              title: 'Aftenprogram: Lockdown',
+              type: 'undervisning',
+              ubakPct: 60
+            },
+            {
+              id: 'fr-f1',
+              day: '2026-12-04',
+              start: '09:45',
+              end: '12:00',
+              title: 'Finale i Globen',
+              type: 'undervisning',
+              ubakPct: 75
+            }
+          ]
+        }
+      ],
+      baseSchedule: baseSched,
+      scheduleTemplates: [{ id: 'tpl-1', name: 'Grundskema', schedule: baseSched }]
+    };
+
+    const eff = buildEffectiveNormalWeekSchedule(sem, sem.weeks[0], baseSched, baseSched);
+    const tueTitles = eff.blocks.filter((b) => b.day === 'tir').map((b) => b.title);
+
+    // Tirsdag: Hele dagskemaet før 18:30 bevares, Højskoleaften kl. 19:15 erstattes af Forræder
+    expect(tueTitles).toContain('Morgensamling');
+    expect(tueTitles).toContain('Idræt 1');
+    expect(tueTitles).toContain('Kompetencefag');
+    expect(tueTitles).toContain('Inspirationsfag');
+    expect(tueTitles).toContain('Aftensmad');
+    expect(tueTitles).toContain('Opstart & Afsnit 1');
+    expect(tueTitles).not.toContain('Højskoleaften');
+    expect(eff.dayStatusMap.tir?.shortLabel).toBe('Forræder (fra 18:30)');
+
+    // Torsdag: Dagskema + overlappende Hyggeaften erstattes af Forræder
+    const thuTitles = eff.blocks.filter((b) => b.day === 'tor').map((b) => b.title);
+    expect(thuTitles).toEqual(['Samvær & Runde bord', 'Aftenprogram: Lockdown']);
+
+    // Fredag (tidlig sluttid 12:00): Formiddag erstattes af Finale, eftermiddagens Fælles fredag 13:30-15:00 bevares
+    const friTitles = eff.blocks.filter((b) => b.day === 'fre').map((b) => b.title);
+    expect([...friTitles].sort()).toEqual(['Finale i Globen', 'Fælles fredag'].sort());
+
+    // Tirsdag tæller stadig som hel undervisningsdag i Uge 49 (ingen falsk !-advarsel)
+    const stats = computeVisualScheduleStats(baseSched, undefined, baseSched, null, sem, sem.weeks[0]);
+    expect(stats.dayChecks.tir.fullDay).toBe(true);
+
+    // Lektionsplaner: Tirsdag dagtimer aflyses IKKE, men tirsdag aften + onsdag formiddag aflyses
+    const idrOffering = { id: 'o-idr', title: 'Fodbold', group: 'idraet_b1', periodId: 'P2' };
+    const { lessonAlerts } = analyzeOfferingSchedule(
+      sem,
+      idrOffering,
+      [
+        { id: 'les-tue-am', date: '2026-12-01', time: '08:40-10:10', title: 'Tirsdag formiddag' },
+        { id: 'les-tue-ev', date: '2026-12-01', time: '19:15-21:00', title: 'Tirsdag aften' },
+        { id: 'les-wed-am', date: '2026-12-02', time: '08:40-10:10', title: 'Onsdag formiddag' }
+      ],
+      { startWeek: 43, endWeek: 51 }
+    );
+    expect(lessonAlerts.has('les-tue-am')).toBe(false);
+    expect(lessonAlerts.get('les-tue-ev')?.source).toBe('saerlig_dag');
+    expect(lessonAlerts.get('les-wed-am')?.source).toBe('saerlig_dag');
+  });
+});
+
+describe('UI-advarsel på delvise start- og slutdage i særskema', () => {
+  it('skjuler falsk !-måltidsadvarsel på særskemaets startdag ved aftenstart (Start 18:30)', async () => {
+    const { installDomTestHarness } = await import('./helpers/dom-harness.js');
+    installDomTestHarness();
+
+    const { buildDateRangeColumns, computeVisualScheduleStats } = await import(
+      '../src/domain/calendar-engine.js'
+    );
+    const { renderVisualScheduleGridHtml } = await import('../src/ui/visual-schedule-grid.js');
+    const { renderPresentationOverlayHtml } = await import('../src/ui/schedule-overlays.js');
+
+    const cols = buildDateRangeColumns('2026-12-01', '2026-12-04');
+    if (!cols) throw new Error('Forventede datokolonner');
+
+    const schedule = [
+      // Tirsdag 01/12 har kun aftenmodul (1/2 måltidssider) pga. Start 18:30 -> ingen !
+      {
+        id: 'b-tue',
+        day: '2026-12-01',
+        start: '19:00',
+        end: '20:30',
+        title: 'Opstart',
+        type: 'undervisning',
+        ubakPct: 80
+      },
+      // Onsdag 02/12 mangler eftermiddag/aften på en hel særskema-dag -> skal vise !
+      {
+        id: 'b-wed',
+        day: '2026-12-02',
+        start: '09:00',
+        end: '11:30',
+        title: 'Formiddag',
+        type: 'undervisning',
+        ubakPct: 60
+      },
+      // Torsdag 03/12 har både formiddag og eftermiddag -> ingen !
+      {
+        id: 'b-thu1',
+        day: '2026-12-03',
+        start: '09:00',
+        end: '11:30',
+        title: 'Formiddag',
+        type: 'undervisning',
+        ubakPct: 60
+      },
+      {
+        id: 'b-thu2',
+        day: '2026-12-03',
+        start: '14:00',
+        end: '16:00',
+        title: 'Eftermiddag',
+        type: 'undervisning',
+        ubakPct: 60
+      },
+      // Fredag 04/12 slutter kl. 12:00 og har kun formiddag -> ingen !
+      {
+        id: 'b-fri',
+        day: '2026-12-04',
+        start: '09:45',
+        end: '12:00',
+        title: 'Finale',
+        type: 'undervisning',
+        ubakPct: 75
+      }
+    ];
+
+    const stats = computeVisualScheduleStats(schedule, undefined, null, cols);
+    const datesMap = Object.fromEntries(cols.map((c) => [c.key, c.isoDate]));
+    const travelMeta = {
+      startDate: '2026-12-01',
+      startTime: '18:30',
+      endDate: '2026-12-04',
+      endTime: '12:00'
+    };
+
+    const gridHtml = renderVisualScheduleGridHtml({
+      days: cols,
+      stats,
+      datesMap,
+      holidayMap: new Map(),
+      dayStatusMap: {},
+      travelMeta,
+      mode: 'special',
+      onToggleOffDay: null,
+      viggoByDay: {},
+      totalHeight: 700,
+      hoursArr: [7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22],
+      pxPerHour: 48,
+      annotatedItems: stats.annotated,
+      previewAudience: 'staff',
+      startH: 7,
+      semester: null,
+      weekNum: 49,
+      readOnly: false
+    });
+
+    expect(gridHtml).toContain('Start 18:30');
+    expect(gridHtml).toContain('Slut 12:00');
+    const warnDays = [...gridHtml.matchAll(/class="day-check-dot is-warn" data-day="([^"]+)"/g)].map(
+      (m) => m[1]
+    );
+    expect(warnDays).toEqual(['2026-12-02']);
+
+    const presHtml = renderPresentationOverlayHtml({
+      annotatedItems: stats.annotated,
+      daysList: cols,
+      stats,
+      dStatusMap: {},
+      datesMap,
+      travelMeta,
+      mode: 'special',
+      title: 'Forræder'
+    });
+    const presWarnMatches = presHtml.match(/day-check-dot is-warn/g) || [];
+    expect(presWarnMatches).toHaveLength(1);
+  });
+});

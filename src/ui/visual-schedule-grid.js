@@ -176,9 +176,13 @@ export function renderVisualScheduleGridHtml({
                   // Vis KUN advarsel (!) hvis dagen er en aktiv undervisningsdag der mangler skemabrikker før/efter måltider (ingen grøn ✓ når alt er i orden!)
                   const isOptionalWeekend =
                     (mode === 'week_override' || mode === 'base') && (d.key === 'lor' || d.key === 'son');
+                  const isPartialTravelEdge =
+                    Boolean(isStartCol && timeToMinutes(travelMeta.startTime) >= 12 * 60) ||
+                    Boolean(isEndCol && !isStartCol && timeToMinutes(travelMeta.endTime) <= 13 * 60);
                   const showMealWarn =
                     !isStaffOnlyTrack &&
                     !isOptionalWeekend &&
+                    !isPartialTravelEdge &&
                     !dc.fullDay &&
                     !isHolClosed &&
                     !isOff &&

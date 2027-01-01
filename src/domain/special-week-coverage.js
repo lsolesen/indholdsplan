@@ -100,6 +100,18 @@ function findDatedMajorSpecialCoverage(list, isoDate, isoWeek, timeRange) {
     const isPrimaryWeek = Number(sw.week) === isoWeek;
     if (!isPrimaryWeek && sw.category === 'hjemmespor') continue;
 
+    if (isPrimaryWeek && timeRange) {
+      const sMin = parseHmToMinutes(sw.startTime);
+      const eMin = parseHmToMinutes(sw.endTime);
+      const hasLateStart = isoDate === bounds.startDate && sMin !== null && sMin > 8 * 60 + 30;
+      const hasEarlyEnd =
+        bounds.endDate > bounds.startDate && isoDate === bounds.endDate && eMin !== null && eMin < 15 * 60;
+      if (hasLateStart || hasEarlyEnd) {
+        const win = resolveTravelDayWindow(isoDate, bounds, sw);
+        if (!(timeRange.start < win.winEnd && win.winStart < timeRange.end)) continue;
+      }
+    }
+
     if (!isPrimaryWeek && timeRange) {
       const cross = getCrossWeekTravelOverlap([sw], isoDate, timeRange, isoWeek);
       if (!cross) continue;
@@ -125,6 +137,102 @@ function findDatedMajorSpecialCoverage(list, isoDate, isoWeek, timeRange) {
   return null;
 }
 
+const SHORT_WD_BY_UTC = ['son', 'man', 'tir', 'ons', 'tor', 'fre', 'lor'];
+
+/**
+ * @param {any} sb
+ * @param {string} isoDate
+ * @param {string} weekdayKey
+ * @param {{ startDate: string, endDate: string }} bounds
+ * @returns {boolean}
+ */
+function specialBlockMatchesIsoDate(sb, isoDate, weekdayKey, bounds) {
+  if (!sb || !sb.day) return false;
+  if (sb.day === isoDate || sb.day === `d_${isoDate}`) return true;
+  if (sb.day === weekdayKey) return true;
+  if (
+    isoDate === bounds.startDate &&
+    typeof sb.day === 'string' &&
+    !/^\d{4}-\d{2}-\d{2}$/.test(sb.day) &&
+    !SHORT_WD_BY_UTC.includes(sb.day)
+  ) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Beregner det aktive tidsvindue [winStart, winEnd] i minutter for en `saerlig_dag` på `isoDate`.
+ * Respekterer sen starttid på startdagen (fx kl. 18:30 -> bevarer dagskemaet indtil 18:30)
+ * samt tidlig sluttid på slutdagen (fx kl. 12:00 -> bevarer eftermiddagsskemaet efter 12:00).
+ *
+ * @param {any} sw
+ * @param {string} isoDate
+ * @returns {{ winStart: number, winEnd: number, isPartialWindow: boolean }}
+ */
+export function resolveSpecialDayActiveWindow(sw, isoDate) {
+  const mode = sw?.weekIntegration || 'replace_daytime';
+  const defaultEnd = mode === 'replace_all' ? 24 * 60 : 18 * 60;
+  const bounds = getSpecialWeekDateBounds(sw);
+  if (!bounds || isoDate < bounds.startDate || isoDate > bounds.endDate) {
+    return { winStart: 0, winEnd: defaultEnd, isPartialWindow: false };
+  }
+
+  const isStartDay = isoDate === bounds.startDate;
+  const isEndDay = isoDate === bounds.endDate;
+  const isMultiDay = bounds.endDate > bounds.startDate;
+  const rawStart = parseHmToMinutes(sw.startTime);
+  const rawEnd = parseHmToMinutes(sw.endTime);
+
+  const hasLateStart = isStartDay && rawStart !== null && rawStart > 8 * 60 + 30;
+  const winStart = hasLateStart ? rawStart : 0;
+
+  let winEnd = defaultEnd;
+  if (isMultiDay && !isEndDay) {
+    winEnd = mode === 'replace_all' || winStart >= 18 * 60 ? 24 * 60 : 18 * 60;
+  } else {
+    const hasEarlyEnd = rawEnd !== null && rawEnd < 15 * 60 && rawEnd > winStart;
+    if (hasEarlyEnd) {
+      winEnd = rawEnd;
+    } else if (mode === 'replace_all') {
+      winEnd = 24 * 60;
+    } else if (winStart >= 18 * 60 || (rawEnd !== null && rawEnd > 18 * 60)) {
+      winEnd = !isMultiDay && rawEnd !== null && rawEnd > winStart ? rawEnd : 24 * 60;
+    } else {
+      winEnd = 18 * 60;
+    }
+  }
+
+  return {
+    winStart,
+    winEnd,
+    isPartialWindow: hasLateStart || winEnd < 15 * 60
+  };
+}
+
+/**
+ * Tjekker om `saerlig_dag`-forløbets egne elevmoduler (ekskl. pauser og staffOnly) på `isoDate`
+ * overlapper et givet tidsinterval.
+ *
+ * @param {any} sw
+ * @param {string} isoDate
+ * @param {{ start: number, end: number }} blockRange
+ * @returns {boolean}
+ */
+function doesSpecialDayOverlapEveningBlock(sw, isoDate, blockRange) {
+  const bounds = getSpecialWeekDateBounds(sw);
+  const dt = parseIsoUtc(isoDate);
+  if (!bounds || !dt || !blockRange) return false;
+  const wdKey = SHORT_WD_BY_UTC[dt.getUTCDay()] || '';
+  return (sw.schedule || []).some((sb) => {
+    if (!sb || sb.staffOnly || sb.type === 'pause') return false;
+    if (!specialBlockMatchesIsoDate(sb, isoDate, wdKey, bounds)) return false;
+    const s = parseHmToMinutes(sb.start) ?? 0;
+    const e = parseHmToMinutes(sb.end) ?? s + 60;
+    return blockRange.start < e && s < blockRange.end;
+  });
+}
+
 /**
  * @param {Array<any>} list
  * @param {string} isoDate
@@ -138,14 +246,31 @@ function findDatedSpecialDayCoverage(list, isoDate, timeRange) {
     if (mode === 'separate') continue;
     const bounds = getSpecialWeekDateBounds(sw);
     if (!bounds || isoDate < bounds.startDate || isoDate > bounds.endDate) continue;
-    if (timeRange && mode === 'replace_daytime' && timeRange.start >= 18 * 60) continue;
+
+    const win = resolveSpecialDayActiveWindow(sw, isoDate);
+    if (timeRange) {
+      const overlapsActive =
+        win.winStart < win.winEnd && timeRange.start < win.winEnd && win.winStart < timeRange.end;
+      const overlapsEveningMod =
+        mode === 'replace_daytime' &&
+        timeRange.start >= 18 * 60 &&
+        doesSpecialDayOverlapEveningBlock(sw, isoDate, timeRange);
+      if (!overlapsActive && !overlapsEveningMod) continue;
+    }
+
+    const timeSuffix =
+      win.winStart > 8 * 60 + 30 && sw.startTime
+        ? ` (fra kl. ${sw.startTime})`
+        : win.winEnd < 15 * 60 && sw.endTime
+          ? ` (til kl. ${sw.endTime})`
+          : '';
 
     return {
       sw,
       kind: 'saerlig_dag',
       source: 'saerlig_dag',
       isDateBased: true,
-      text: `Særlig dag: ${sw.title}`
+      text: `Særlig dag: ${sw.title}${timeSuffix}`
     };
   }
   return null;
