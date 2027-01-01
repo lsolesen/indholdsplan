@@ -4,6 +4,7 @@ import {
   renderFatalBootstrapError,
   renderViewSafely
 } from './ui/error-boundary.js';
+import { renderInitialSetupScreen, renderStorageLockedScreen } from './ui/initial-setup-view.js';
 import { escapeHtml, renderTeacherUserOptionsHtml, showToast } from './ui/utils.js';
 
 const VALID_VIEWS = [
@@ -478,6 +479,7 @@ async function startTeacherWorkspace(appRoot) {
   }
 
   function renderHeader() {
+    if (store.storageOpenFailed || store.needsInitialSetup || !store.state) return;
     const semSelect = document.getElementById('semester-select');
     const shortYearSelect = document.getElementById('shortyear-select');
     const userSelect = document.getElementById('user-select');
@@ -678,6 +680,17 @@ async function startTeacherWorkspace(appRoot) {
   function renderActiveView({ preserveScroll = true } = {}) {
     const root = document.getElementById('app-content');
     if (!root) return;
+    if (store.storageOpenFailed) {
+      renderStorageLockedScreen(root);
+      return;
+    }
+    if (store.needsInitialSetup) {
+      renderInitialSetupScreen(root, store, () => {
+        renderHeader();
+        renderActiveView();
+      });
+      return;
+    }
 
     if (store.mode === 'firebase' && store.authStatus !== 'ready') {
       renderFirebaseAuthGate(root);

@@ -53,6 +53,8 @@ class IndholdsplanStore {
     this._shortCourseCatalog = {};
     /** @type {Set<string>} */
     this._deletedShortYearIds = new Set();
+    this.needsInitialSetup = false;
+    this.storageOpenFailed = false;
   }
 
   isAdmin() {
@@ -91,14 +93,23 @@ class IndholdsplanStore {
     };
   }
 
-  async init() {
+  async init(opts = {}) {
+    const isTestEnv = Boolean(
+      /** @type {any} */ (import.meta).env?.MODE === 'test' ||
+        /** @type {any} */ (globalThis).__vitest_worker__
+    );
+    const autoSeedIfEmpty = opts.autoSeedIfEmpty ?? isTestEnv;
+    this.needsInitialSetup = false;
+    this.storageOpenFailed = false;
     if (this.mode === 'firebase') {
-      await this._initFirebase();
+      await this._initFirebase({ autoSeedIfEmpty });
     } else {
-      await this._initLocal();
+      await this._initLocal({ autoSeedIfEmpty });
     }
-    this._setupSyncListeners();
-    this._indexAllStoredSemestersInBackground();
+    if (!this.storageOpenFailed && !this.needsInitialSetup) {
+      this._setupSyncListeners();
+      this._indexAllStoredSemestersInBackground();
+    }
     this._notifyImmediate('local');
   }
 
@@ -112,6 +123,10 @@ class IndholdsplanStore {
   flushOfflineQueue = localPersistenceStoreSlice.flushOfflineQueue;
   /** @type {typeof localPersistenceStoreSlice._initLocal} */
   _initLocal = localPersistenceStoreSlice._initLocal;
+  /** @type {typeof localPersistenceStoreSlice.initializeWithSeedData} */
+  initializeWithSeedData = localPersistenceStoreSlice.initializeWithSeedData;
+  /** @type {typeof localPersistenceStoreSlice.importInitialBackupJson} */
+  importInitialBackupJson = localPersistenceStoreSlice.importInitialBackupJson;
   /** @type {typeof localPersistenceStoreSlice._persistArchiveIndexToIdb} */
   _persistArchiveIndexToIdb = localPersistenceStoreSlice._persistArchiveIndexToIdb;
   /** @type {typeof localPersistenceStoreSlice._indexAllStoredSemestersInBackground} */

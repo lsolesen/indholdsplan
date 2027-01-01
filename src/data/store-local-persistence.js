@@ -240,12 +240,23 @@ export const localPersistenceStoreSlice = {
     }
   },
 
-  async _initLocal() {
+  async _initLocal({ autoSeedIfEmpty = false } = {}) {
     await idbStorage.open();
+    if (idbStorage.openFailed) {
+      idbStorage._seedFallbackMode = true;
+      this.storageOpenFailed = true;
+      this.needsInitialSetup = false;
+      this.state = null;
+      this.authStatus = 'ready';
+      return;
+    }
     const prefs = idbStorage.loadPrefs();
     const globalsRec = await idbStorage.getRecord('globals', 'app_globals');
 
     if (!globalsRec) {
+      if (idbStorage._circuitOpen) {
+        idbStorage._seedFallbackMode = true;
+      }
       // 1-gangs migrering fra gammel localStorage (eller helt frisk start fra seed)
       let legacyRaw = null;
       try {
@@ -264,6 +275,13 @@ export const localPersistenceStoreSlice = {
         legacyRaw = null;
       }
 
+      if (!legacyRaw && !autoSeedIfEmpty) {
+        this.needsInitialSetup = true;
+        this.storageOpenFailed = false;
+        this.state = null;
+        this.authStatus = 'ready';
+        return;
+      }
       const seeds = await loadSeedsLazy();
       let fullInitialState = null;
       if (legacyRaw) {
@@ -481,6 +499,35 @@ export const localPersistenceStoreSlice = {
     const savedUser = prefEmail && this.state.teachers.find((t) => t.id === prefEmail && !t.archived);
     this.currentUser = savedUser || this.state.teachers[0];
     this.authStatus = 'ready';
+  },
+
+  async initializeWithSeedData() {
+    this.storageOpenFailed = false;
+    this.needsInitialSetup = false;
+    await this._initLocal({ autoSeedIfEmpty: true });
+    if (this.mode === 'firebase' && this.db && this.authStatus === 'ready') {
+      const sem = this.getSemester();
+      if (sem && !sem._isStub) await this._saveWholeSemesterToFirestore?.(sem);
+      await this._syncSettingsToFirestore?.();
+      await this._syncTeachersToFirestore?.();
+      await this._syncMasterCalendarToFirestore?.();
+      await this._syncAnnualPlansToFirestore?.();
+    }
+    this._setupSyncListeners();
+    this._indexAllStoredSemestersInBackground();
+    this._notifyImmediate('local');
+  },
+
+  async importInitialBackupJson(rawJsonText) {
+    this.storageOpenFailed = false;
+    this.needsInitialSetup = false;
+    this._semesterCatalog = this._semesterCatalog || {};
+    this._shortCourseCatalog = this._shortCourseCatalog || {};
+    this.state = this.state || { semesters: {}, teachers: [], settings: {}, shortCourseYears: {} };
+    await this.importFullBackupJson(rawJsonText);
+    this._setupSyncListeners();
+    this._indexAllStoredSemestersInBackground();
+    this._notifyImmediate('local');
   },
 
   _persistArchiveIndexToIdb() {

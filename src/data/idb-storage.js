@@ -13,8 +13,8 @@ const DB_NAME = 'vih_indholdsplan_idb';
 const DB_VERSION = 3;
 const PREFS_KEY = 'vih_indholdsplan_prefs_v1';
 const BROADCAST_CHANNEL_NAME = 'vih_indholdsplan_channel_v1';
-const OPEN_TIMEOUT_MS = 750;
-const TX_TIMEOUT_MS = 1200;
+const OPEN_TIMEOUT_MS = 6000;
+const TX_TIMEOUT_MS = 8000;
 
 const STORE_KEY_PATHS = {
   globals: 'id',
@@ -38,6 +38,8 @@ class IdbStorageEngine {
     this.dbInstance = null;
     this.wasBlockedByOtherTab = false;
     this._circuitOpen = false;
+    this.openFailed = false;
+    this._seedFallbackMode = false;
     /** @type {Map<string, Map<string, any>>} */
     this._memStores = new Map(Object.keys(STORE_KEY_PATHS).map((k) => [k, new Map()]));
     this.channel = null;
@@ -149,10 +151,11 @@ class IdbStorageEngine {
         if (dbOrNull) {
           this.dbInstance = dbOrNull;
           this._circuitOpen = false;
+          this.openFailed = false;
           this._attachDbLifecycleHandlers(dbOrNull);
         } else {
-          // Åbn circuit-breaker så efterfølgende kald tager 0 ms og ALDRIG udløser gentagne timeouts!
           this._circuitOpen = true;
+          this.openFailed = true;
         }
         resolve(dbOrNull);
       };
@@ -176,12 +179,18 @@ class IdbStorageEngine {
           if (!settled) {
             settleOnce(db);
           } else {
-            // Sen genopretning i baggrunden: en gammel fane slap låsen eller kold disk blev klar!
+            // Sen genopretning i baggrunden: tilslut DB igen, men overskriv ALDRIG disken med en midlertidig RAM-seed!
             this.dbInstance = db;
             this._circuitOpen = false;
             this.wasBlockedByOtherTab = false;
             this._attachDbLifecycleHandlers(db);
-            this._flushMemStoresToDb(db);
+            if (!this._seedFallbackMode) {
+              this._flushMemStoresToDb(db);
+            } else {
+              console.warn(
+                '[VIH Storage] IndexedDB blev klar efter opstarts-timeout — sprang RAM-overskrivning over for at beskytte eksisterende disk-data. Genindlæs siden for at hente dine gemte data.'
+              );
+            }
           }
         };
         req.onblocked = () => {
@@ -230,7 +239,7 @@ class IdbStorageEngine {
         resolve(val);
       };
       const timer = setTimeout(() => {
-        this._circuitOpen = true;
+        console.warn(`[VIH Storage] getRecord(${storeName}, ${strKey}) timede ud efter ${TX_TIMEOUT_MS} ms`);
         finish(this._getMemMap(storeName).get(strKey) || null);
       }, TX_TIMEOUT_MS);
       try {
@@ -267,7 +276,7 @@ class IdbStorageEngine {
         resolve(val);
       };
       const timer = setTimeout(() => {
-        this._circuitOpen = true;
+        console.warn(`[VIH Storage] getAllRecords(${storeName}) timede ud efter ${TX_TIMEOUT_MS} ms`);
         finish([...this._getMemMap(storeName).values()]);
       }, TX_TIMEOUT_MS);
       try {
@@ -289,7 +298,7 @@ class IdbStorageEngine {
       this._getMemMap(storeName).set(recKey, value);
     }
     if (this._circuitOpen) {
-      return true;
+      return false;
     }
     const db = this.dbInstance || (await this.open());
     if (!db || !db.objectStoreNames.contains(storeName)) {
@@ -304,8 +313,8 @@ class IdbStorageEngine {
         resolve(ok);
       };
       const timer = setTimeout(() => {
-        this._circuitOpen = true;
-        finish(true);
+        console.warn(`[VIH Storage] putRecord(${storeName}) timede ud efter ${TX_TIMEOUT_MS} ms`);
+        finish(false);
       }, TX_TIMEOUT_MS);
       try {
         const tx = db.transaction(storeName, 'readwrite');
@@ -335,8 +344,10 @@ class IdbStorageEngine {
         resolve(ok);
       };
       const timer = setTimeout(() => {
-        this._circuitOpen = true;
-        finish(true);
+        console.warn(
+          `[VIH Storage] deleteRecord(${storeName}, ${strKey}) timede ud efter ${TX_TIMEOUT_MS} ms`
+        );
+        finish(false);
       }, TX_TIMEOUT_MS);
       try {
         const tx = db.transaction(storeName, 'readwrite');
