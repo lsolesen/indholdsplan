@@ -3,6 +3,7 @@ import {
   getNormalizedSchoolDocs,
   hasMeaningfulDocHtml
 } from '../domain/school-docs-helpers.js';
+import { calculateCompliance } from '../domain/ubak-engine.js';
 import {
   bindRememberedDetails,
   consumePendingDocSectionFocus,
@@ -11,7 +12,7 @@ import {
 } from './doc-focus-bridge.js';
 import { bindDocWebsiteLinkBars, renderDocWebsiteLinkBarHtml } from './doc-website-link-bar.js';
 import { bindRichEditors, createRichEditorHtml, sanitizeHtmlBasic } from './rich-editor.js';
-import { escapeHtml, fdStr } from './utils.js';
+import { escapeHtml, fdStr, showToast } from './utils.js';
 
 const CHEVRON_SVG =
   '<span class="summary-chevron" aria-hidden="true"><svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="5 7.5 10 12.5 15 7.5"></polyline></svg></span>';
@@ -175,6 +176,62 @@ export function renderAboutPlan(container, store) {
           </form>
         </div>
       </details>
+
+
+      ${
+        isAdmin
+          ? `
+      <details class="card collapsible-card about-doc-card" id="about-sec-snapshots" data-doc-pref="about::${escapeHtml(sem.id)}::snapshots" ${getLawOrDocOpenPref(userId, `about::${sem.id}::snapshots`, false) ? 'open' : ''}>
+        <summary class="collapsible-summary">
+          <div class="summary-left">
+            <span class="summary-title">🔒 Lås godkendt version (Snapshots for ${escapeHtml(sem.id)})</span>
+            <span class="badge ${(sem.snapshots || []).length > 0 ? 'badge-ok' : 'badge-neutral'}">${(sem.snapshots || []).length} låst</span>
+            <span class="small muted">Frys en uforanderlig kopi af indholdsplanen med dato og nøgletal ved godkendelse</span>
+          </div>
+          ${CHEVRON_SVG}
+        </summary>
+        <div class="collapsible-body">
+          <form id="about-snap-form" class="stack-form" style="max-width:620px;">
+            <label>Versionsnavn
+              <input type="text" name="version" value="v1.0 — Opstartsgodkendelse" required />
+            </label>
+            <label>Godkendelsesnote
+              <textarea name="note" rows="2" placeholder="Fx Godkendt af forstander efter bemyndigelse fra bestyrelsen..."></textarea>
+            </label>
+            <div>
+              <button type="submit" class="btn btn-primary btn-sm">🔒 Godkend &amp; lås snapshot for ${escapeHtml(sem.id)}</button>
+            </div>
+          </form>
+
+          <h3 style="margin-top:1.1rem;">Gemte snapshots (${(sem.snapshots || []).length})</h3>
+          <div class="rev-list">
+            ${
+              (sem.snapshots || []).length === 0
+                ? '<p class="muted small">Ingen låste snapshots på dette semester endnu.</p>'
+                : (sem.snapshots || [])
+                    .map(
+                      (s) => `
+              <div class="rev-row">
+                <div>
+                  <strong>${escapeHtml(s.version)}</strong> · <span class="muted">${new Date(s.createdAt).toLocaleString('da-DK')}</span>
+                  <div class="small">Godkendt af: ${escapeHtml(s.approvedBy)} ${s.note ? `— ${escapeHtml(s.note)}` : ''}</div>
+                  <div class="small muted">Worst-case UBAK: ${s.stats?.worstCaseUbakPct ?? '—'}% · Snit: ${s.stats?.avgUbakPct ?? '—'}% · Overnatninger: ${s.stats?.totalOvernights ?? '—'}</div>
+                </div>
+                <div style="display:flex;align-items:center;gap:.4rem;flex-shrink:0;">
+                  <button type="button" class="btn btn-sm btn-outline btn-about-download-snap" data-snapid="${escapeHtml(s.id)}" title="Download den komplette frosne indholdsplan for dette snapshot">⬇ JSON</button>
+                  <span class="badge badge-ok">Låst</span>
+                </div>
+              </div>
+            `
+                    )
+                    .join('')
+            }
+          </div>
+        </div>
+      </details>
+      `
+          : ''
+      }
 
       <!-- 2. INDHOLDSPLANENS FORMÅL & KURSETS PROFIL -->
       ${renderCollapsibleDocCardHtml({
@@ -345,6 +402,37 @@ export function renderAboutPlan(container, store) {
   if (!isAdmin) return;
 
   bindDocWebsiteLinkBars(container, store, () => renderAboutPlan(container, store));
+
+  container.querySelector('#about-snap-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(/** @type {HTMLFormElement} */ (e.target));
+    const verLbl = fdStr(fd, 'version').trim();
+    const noteTxt = fdStr(fd, 'note').trim();
+    const targetSem = store.getSemester() || sem;
+    const comp = calculateCompliance(targetSem, store.state.teachers);
+    await store.createApprovedSnapshot(verLbl, noteTxt, comp);
+    showToast(`🔒 Låste godkendt snapshot for ${targetSem.id}!`);
+    renderAboutPlan(container, store);
+  });
+
+  container.querySelectorAll('.btn-about-download-snap').forEach((el) => {
+    el.addEventListener('click', async () => {
+      const snapId = /** @type {HTMLElement} */ (el).dataset.snapid || '';
+      const rec = await store.getApprovedSnapshotBlob(sem.id, snapId);
+      if (!rec) {
+        showToast('Kunne ikke finde frosne snapshot-data for denne version.');
+        return;
+      }
+      const blob = new Blob([JSON.stringify(rec, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `snapshot-${sem.id.replace(/\//g, '-')}-${snapId}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('⬇ Låst snapshot downloadet');
+    });
+  });
 
   const metaForm = /** @type {HTMLFormElement | null} */ (container.querySelector('#about-meta-form'));
   /** @type {ReturnType<typeof setTimeout> | undefined} */

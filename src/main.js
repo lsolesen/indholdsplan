@@ -575,8 +575,8 @@ async function startTeacherWorkspace(appRoot) {
 
     if (store.mode === 'local') {
       if (modeBadge) {
-        modeBadge.textContent = 'Gemt lokalt';
-        modeBadge.title = 'Alle ændringer gemmes automatisk på denne computer';
+        modeBadge.textContent = '🧪 Lokal test';
+        modeBadge.title = 'Lokal klargøringstilstand — data gemmes kun i denne browser';
         modeBadge.className = 'badge badge-info';
       }
       if (userSelect) {
@@ -589,8 +589,8 @@ async function startTeacherWorkspace(appRoot) {
       fbUserBox?.classList.add('hidden');
     } else {
       if (modeBadge) {
-        modeBadge.textContent = 'Delt i skyen';
-        modeBadge.title = 'Fælles online-tilstand — alle ændringer deles automatisk';
+        modeBadge.textContent = '☁️ Sky-drift';
+        modeBadge.title = 'Forbundet til fælles Firestore-database med Google-login';
         modeBadge.className = 'badge badge-ok';
       }
       if (userWrap) userWrap.style.display = 'none';
@@ -613,10 +613,6 @@ async function startTeacherWorkspace(appRoot) {
     const isAdmin = store.isAdmin();
     const adminSec = document.getElementById('nav-admin-section');
     if (adminSec) adminSec.style.display = isAdmin ? '' : 'none';
-    const popVerBtn = document.getElementById('btn-pop-open-versions');
-    if (popVerBtn) popVerBtn.style.display = isAdmin ? '' : 'none';
-    const popSetBtn = document.getElementById('btn-pop-open-settings');
-    if (popSetBtn) popSetBtn.style.display = isCalOnly ? 'none' : '';
 
     const calSub = viewCache.calendar ? viewCache.calendar.getMasterCalendarSubView() : lastKnownCalSubTab;
     const scSub = viewCache.shortcourses
@@ -850,16 +846,6 @@ async function startTeacherWorkspace(appRoot) {
     userTrigger.setAttribute('aria-expanded', String(!nextHidden));
   });
 
-  document.getElementById('btn-pop-open-settings')?.addEventListener('click', () => {
-    closeUserPopover();
-    document.querySelector('.sidebar')?.classList.remove('is-mobile-open');
-    navigateTo('settings', null);
-  });
-  document.getElementById('btn-pop-open-versions')?.addEventListener('click', () => {
-    closeUserPopover();
-    document.querySelector('.sidebar')?.classList.remove('is-mobile-open');
-    navigateTo('versions', null);
-  });
   document.getElementById('btn-pop-toggle-sidebar')?.addEventListener('click', () => {
     closeUserPopover();
     setSidebarCollapsed(!sidebarCollapsed);
@@ -1036,6 +1022,12 @@ async function startTeacherWorkspace(appRoot) {
   const updateSyncStatusPill = (st = syncEngine.getStatus()) => {
     const el = document.getElementById('sync-status-pill');
     if (!el) return;
+    if (store.mode === 'local') {
+      el.textContent = '💾 Kun lokalt';
+      el.className = 'sync-status-line is-offline';
+      el.title = 'Lokal tilstand — synkroniserer ikke med Firestore endnu';
+      return;
+    }
     if (st.isSyncing) {
       el.textContent = '🔄 Synkroniserer...';
       el.className = 'sync-status-line is-syncing';
@@ -1043,7 +1035,7 @@ async function startTeacherWorkspace(appRoot) {
       el.textContent = st.pendingCount > 0 ? `🟠 Offline (${st.pendingCount})` : '🟠 Offline';
       el.className = 'sync-status-line is-offline';
     } else {
-      el.textContent = st.pendingCount > 0 ? `🟢 Online (${st.pendingCount})` : '🟢 Online';
+      el.textContent = st.pendingCount > 0 ? `🟢 Sky (${st.pendingCount})` : '🟢 Sky forbundet';
       el.className = 'sync-status-line is-online';
     }
     el.title = el.textContent;

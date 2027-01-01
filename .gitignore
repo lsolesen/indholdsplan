@@ -8,3 +8,6 @@ coverage/
 *:Zone.Identifier
 *Zone.Identifier
 *.zip
+.env
+.env.*
+!.env.example

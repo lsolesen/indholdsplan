@@ -109,8 +109,8 @@
             <span class="sb-tree-chev" aria-hidden="true">▾</span>
           </summary>
           <div class="sb-tree-children nav-admin-items">
-            <button type="button" class="nav-btn sb-sub-btn" data-view="versions" data-tip="Godkend, Klon, Import & Papirkurv"><span class="nav-ico">🔒</span><span class="nav-lbl">Godkend, Klon &amp; Backup</span></button>
-            <button type="button" class="nav-btn sb-sub-btn" data-view="settings" data-tip="Logo, Branding & Sangbog"><span class="nav-ico">🎨</span><span class="nav-lbl">Logo &amp; Sangbog (601)</span></button>
+            <button type="button" class="nav-btn sb-sub-btn" data-view="versions" data-tip="Godkend, Klon, Import & Papirkurv"><span class="nav-ico">🔒</span><span class="nav-lbl">Planer, Klon &amp; Backup</span></button>
+            <button type="button" class="nav-btn sb-sub-btn" data-view="settings" data-tip="Indstillinger, Branding, Sangbog & Sky-drift"><span class="nav-ico">⚙️</span><span class="nav-lbl">Indstillinger &amp; Sky-drift</span></button>
           </div>
         </details>
       </nav>
@@ -132,31 +132,26 @@
               <span id="sb-pop-user-email">bruger@vih.dk</span>
             </div>
 
-            <label class="sb-up-label" id="user-select-wrap">Skift aktiv bruger
+            <label class="sb-up-label" id="user-select-wrap">🧪 Test som bruger (kun lokal tilstand)
               <select id="user-select"></select>
+              <span class="small muted" style="display:block;font-weight:400;margin-top:.2rem;line-height:1.3;">Skjules automatisk når Google-login &amp; Firestore er slået til.</span>
             </label>
             <div id="firebase-user-box" class="fb-user-box hidden"></div>
 
             <div class="sb-up-actions">
-              <button type="button" class="sb-up-item" id="btn-pop-open-settings">
-                <span>🎨 Indstillinger, Logo &amp; Sangbog</span>
-              </button>
-              <button type="button" class="sb-up-item" id="btn-pop-open-versions">
-                <span>🔒 Backup, Import &amp; Papirkurv</span>
-              </button>
               <button type="button" class="sb-up-item" id="btn-pop-toggle-sidebar">
                 <span>« Minimér / Udvid venstremenu (Alt+M)</span>
               </button>
             </div>
           </div>
 
-          <button type="button" class="sb-user-trigger" id="btn-sb-user-trigger" title="Aktiv bruger & Indstillinger" aria-expanded="false">
+          <button type="button" class="sb-user-trigger" id="btn-sb-user-trigger" title="Aktiv bruger & Konto" aria-expanded="false">
             <span class="sb-user-avatar" id="sb-user-avatar">VI</span>
             <span class="sb-user-meta nav-lbl">
               <strong id="sb-user-name">Indlæser...</strong>
               <small id="sb-user-role">Klar om et øjeblik</small>
             </span>
-            <span class="sb-user-gear nav-lbl" aria-hidden="true">⚙️</span>
+            <span class="sb-user-gear nav-lbl" aria-hidden="true">▴</span>
           </button>
         </div>
       </div>

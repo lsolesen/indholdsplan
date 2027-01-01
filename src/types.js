@@ -212,6 +212,7 @@
  * @property {'ok' | 'warn' | 'bad' | 'info'} status
  * @property {string} detail
  * @property {string} [targetView]
+ * @property {'system' | 'semester'} [category]
  */
 
 /**

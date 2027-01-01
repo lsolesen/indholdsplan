@@ -305,6 +305,7 @@ function buildCloudCheck(isCloud, pendingOps) {
   if (!isCloud) {
     return {
       id: 'gl-cloud',
+      category: 'system',
       label: 'Driftstilstand & synkronisering',
       status: 'info',
       detail:
@@ -313,6 +314,7 @@ function buildCloudCheck(isCloud, pendingOps) {
   }
   return {
     id: 'gl-cloud',
+    category: 'system',
     label: 'Driftstilstand & synkronisering',
     status: pendingOps === 0 ? 'ok' : 'warn',
     detail:
@@ -349,6 +351,7 @@ export function auditGoLiveReadiness(semester, teachers = [], runtimeMeta = {}) 
     buildCloudCheck(Boolean(runtimeMeta.isCloudMode), Number(runtimeMeta.pendingOfflineOps || 0)),
     {
       id: 'gl-admins',
+      category: 'system',
       label: 'Redaktører / Admins oprettet',
       status: activeAdmins.length > 0 ? 'ok' : 'bad',
       targetView: 'teachers',
@@ -359,6 +362,7 @@ export function auditGoLiveReadiness(semester, teachers = [], runtimeMeta = {}) 
     },
     {
       id: 'gl-sw-dates',
+      category: 'semester',
       label: 'Datofastsatte rejser, temauger & særlige dage',
       status: undatedSw.length === 0 ? 'ok' : 'warn',
       targetView: 'special',
@@ -372,6 +376,7 @@ export function auditGoLiveReadiness(semester, teachers = [], runtimeMeta = {}) 
     },
     {
       id: 'gl-teachers-lang',
+      category: 'semester',
       label: 'Lærere & sprog på alle aktive fag',
       status: noTeacherOfferings.length === 0 && noLangOfferings.length === 0 ? 'ok' : 'warn',
       targetView: 'compliance',
@@ -382,6 +387,7 @@ export function auditGoLiveReadiness(semester, teachers = [], runtimeMeta = {}) 
     },
     {
       id: 'gl-lessons',
+      category: 'semester',
       label: 'Lektionsdatoer oprettet på fagene',
       status: noLessonsOfferings.length === 0 ? 'ok' : 'warn',
       targetView: 'compliance',
@@ -392,6 +398,7 @@ export function auditGoLiveReadiness(semester, teachers = [], runtimeMeta = {}) 
     },
     {
       id: 'gl-backup',
+      category: 'system',
       label: 'Godkendelses-snapshot / sikkerhedskopi',
       status: snapshotsCount > 0 ? 'ok' : 'info',
       targetView: 'versions',
