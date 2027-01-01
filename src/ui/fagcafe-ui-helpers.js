@@ -120,3 +120,19 @@ export function restoreCafeUiState(overlay, uiSnap) {
     }
   }
 }
+
+/**
+ * Vurderer tekstlængde (uden HTML-tags) så storskærmsslidet automatisk kan vælge
+ * en passende tekst- og billedskalering uden at ødelægge layoutet.
+ * @param {string} html
+ * @returns {'fc-len-short' | 'fc-len-medium' | 'fc-len-long'}
+ */
+export function getCafePitchDensityClass(html) {
+  const plain = String(html || '')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (plain.length <= 260) return 'fc-len-short';
+  if (plain.length <= 520) return 'fc-len-medium';
+  return 'fc-len-long';
+}

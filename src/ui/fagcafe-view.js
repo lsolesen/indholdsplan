@@ -28,6 +28,7 @@ import {
 } from './fagcafe-rte.js';
 import {
   captureCafeUiState,
+  getCafePitchDensityClass,
   hydrateCafeImages,
   renderSchoolSlideLogoHtml,
   resolveCafeFocusCss,
@@ -315,6 +316,7 @@ export function openFagcafeModal(store, opts = {}) {
             ? sanitizeRichHtml(formatCafePitchRichHtml(fallbackPlain))
             : '';
         const hasPhotos = cafe.images.length > 0;
+        const primaryDensityCls = getCafePitchDensityClass(layout === 'english_only' ? enHtml : daHtml);
 
         const imgsHtml = cafe.images
           .map(
@@ -329,7 +331,7 @@ export function openFagcafeModal(store, opts = {}) {
         if (layout === 'bilingual') {
           slideHtml = `
             <div class="fc-slide fc-slide-bilingual">
-              <div class="fc-slide-main">
+              <div class="fc-slide-main ${primaryDensityCls}">
                 <div>
                   <div class="fc-slide-kicker" style="color:${grp.color};">${escapeHtml(grp.label)} · ${escapeHtml(off.periodId)} · 🇩🇰 / 🇬🇧</div>
                   <div class="fc-slide-title-row">
@@ -356,7 +358,7 @@ export function openFagcafeModal(store, opts = {}) {
           if (hasPhotos) {
             slideHtml = `
               <div class="fc-slide fc-slide-danish">
-                <div class="fc-slide-main">
+                <div class="fc-slide-main ${primaryDensityCls}">
                   <div class="fc-slide-kicker" style="color:${grp.color};">${escapeHtml(grp.label)} · ${escapeHtml(off.periodId)} · ${flagLbl}</div>
                   <div class="fc-slide-title-row">
                     <h1>${escapeHtml(primaryTitle)}</h1>
@@ -372,7 +374,7 @@ export function openFagcafeModal(store, opts = {}) {
           } else {
             slideHtml = `
               <div class="fc-slide fc-slide-danish-textonly">
-                <div class="fc-slide-main" style="border-left:6px solid ${escapeHtml(grp.color)};padding-left:2.2rem;">
+                <div class="fc-slide-main ${primaryDensityCls}" style="border-left:6px solid ${escapeHtml(grp.color)};padding-left:2.2rem;">
                   <div class="fc-slide-kicker" style="color:${grp.color};">${escapeHtml(grp.label)} · ${escapeHtml(off.periodId)} · ${flagLbl}</div>
                   <div class="fc-slide-title-row">
                     <h1>${escapeHtml(primaryTitle)}</h1>
