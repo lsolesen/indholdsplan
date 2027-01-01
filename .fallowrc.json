@@ -1,7 +1,6 @@
 {
   "$schema": "https://raw.githubusercontent.com/fallow-rs/fallow/main/schema.json",
   "entry": [
-    "src/main.js",
     "tests/**/*.test.js",
     "src/styles/components-base-and-modals.css",
     "src/styles/components-lessons-and-sidepanel.css",
