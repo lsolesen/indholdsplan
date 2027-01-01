@@ -28,6 +28,11 @@ import {
   renderPulseMissingTabHtml,
   renderPulseTopHeaderAndTabsHtml
 } from './pulse-status-panels.js';
+import {
+  bindPulseSpecialWeekTodoCheckboxes,
+  collectOpenSpecialWeekTodos,
+  renderPulseSpecialWeekTodosHtml
+} from './special-week-todos.js';
 import { escapeHtml, fdStr, showToast } from './utils.js';
 
 let activePulseTab = 'week'; // 'week' | 'missing' | 'editor'
@@ -403,7 +408,8 @@ export function renderPulseView(container, store) {
       (x.owner === user?.id || (!x.owner && isAdmin))
   );
 
-  const totalOpenTasks = myOpenCourseTodos.length + myChecklistTasks.length;
+  const myOpenSpecialWeekTodos = collectOpenSpecialWeekTodos(sem, user?.id || '');
+  const totalOpenTasks = myOpenCourseTodos.length + myOpenSpecialWeekTodos.length + myChecklistTasks.length;
 
   // 4. ADMIN SKOLEOVERBLIK DATA (kun hvis Admin)
   const c = isAdmin ? calculateCompliance(sem, store.state.teachers) : null;
@@ -886,7 +892,7 @@ export function renderPulseView(container, store) {
             <div class="section-head" style="margin-bottom:.5rem;">
               <div>
                 <h2 style="margin:0;">✅ Mine opgaver & huskeliste (${totalOpenTasks})</h2>
-                <p class="muted small" style="margin:.15rem 0 0;">Praktiske punkter på dine fag samt dine punkter på Kalendertjeklisten i Uge ${focusWeek}–${nextWkNum}.</p>
+                <p class="muted small" style="margin:.15rem 0 0;">Praktiske punkter på dine fag og forløb samt dine punkter på Kalendertjeklisten i Uge ${focusWeek}–${nextWkNum}.</p>
               </div>
             </div>
 
@@ -897,11 +903,12 @@ export function renderPulseView(container, store) {
             `
                 : `
               <div class="rev-list" style="margin-bottom:.75rem;">
+                ${renderPulseSpecialWeekTodosHtml(myOpenSpecialWeekTodos)}
                 ${myOpenCourseTodos
                   .map(
                     ({ offering, todo }) => `
                   <div class="rev-row" style="padding:.42rem .55rem;">
-                    <label style="display:flex;align-items:center;gap:.45rem;margin:0;cursor:pointer;flex:1;font-weight:500;">
+                    <label style="display:flex;flex-direction:row;align-items:center;justify-content:flex-start;text-align:left;gap:.45rem;margin:0;cursor:pointer;flex:1;font-weight:500;">
                       <input type="checkbox" class="pulse-todo-chk" data-oid="${escapeHtml(offering.id)}" data-tid="${escapeHtml(todo.id)}" />
                       ${todo.date ? `<span class="badge badge-neutral">${escapeHtml(formatDanishDate(todo.date))}</span>` : ''}
                       <span><strong>${escapeHtml(offering.title)}:</strong> ${escapeHtml(todo.title)}</span>
@@ -915,7 +922,7 @@ export function renderPulseView(container, store) {
                   .map(
                     (item) => `
                   <div class="rev-row" style="padding:.42rem .55rem;">
-                    <label style="display:flex;align-items:center;gap:.45rem;margin:0;cursor:pointer;flex:1;font-weight:500;">
+                    <label style="display:flex;flex-direction:row;align-items:center;justify-content:flex-start;text-align:left;gap:.45rem;margin:0;cursor:pointer;flex:1;font-weight:500;">
                       <input type="checkbox" class="pulse-chk" data-id="${escapeHtml(item.id)}" />
                       <span class="badge badge-info">${escapeHtml(formatChecklistWeekSpanShort(item))}</span>
                       <span>${escapeHtml(item.title)}</span>
@@ -1116,6 +1123,7 @@ export function renderPulseView(container, store) {
   });
 
   // Opgaver & Huskeliste
+  bindPulseSpecialWeekTodoCheckboxes(container, sem, store);
   container.querySelectorAll('.pulse-todo-chk').forEach((chk) => {
     chk.addEventListener('change', () => {
       const cEl = /** @type {HTMLElement} */ (chk);

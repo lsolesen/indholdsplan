@@ -1332,3 +1332,62 @@ describe('Normale fagbrikker inde i temauger / intro- og outrouger', () => {
     expect(link?.items?.[0]?.lesson?.id).toBe('les-mon');
   });
 });
+
+describe('Forløbets huskeliste på specialuger (sw.todos)', () => {
+  it('understøtter tilføjelse, afkrydsning og sletning på Forløbets huskeliste (sw.todos)', async () => {
+    const { installDomTestHarness } = await import('./helpers/dom-harness.js');
+    installDomTestHarness();
+    const { bindSpecialWeekTodosWidget, renderSpecialWeekTodosCardHtml } = await import(
+      '../src/ui/special-week-todos.js'
+    );
+
+    const sw = { id: 'sw-forraeder', week: 49, title: 'Forræder', todos: [] };
+    let rerenders = 0;
+    const store = {
+      currentUser: { id: 'lo@vih.dk' },
+      state: { teachers: [{ id: 'lo@vih.dk', name: 'Lars Olesen', initials: 'LO' }] },
+      updateSpecialWeek: async (_id, patch) => {
+        Object.assign(sw, patch);
+      }
+    };
+
+    const host = document.createElement('div');
+    const mount = () => {
+      host.innerHTML = renderSpecialWeekTodosCardHtml(sw, store);
+      bindSpecialWeekTodosWidget(host, store, sw, () => {
+        rerenders += 1;
+        mount();
+      });
+    };
+    mount();
+
+    // Tilføj punkt
+    const inp = /** @type {HTMLInputElement} */ (host.querySelector('#sw-todo-add-form input[name="title"]'));
+    const dateInp = /** @type {HTMLInputElement} */ (
+      host.querySelector('#sw-todo-add-form input[name="date"]')
+    );
+    dateInp.value = '2026-11-28';
+    inp.value = 'Bestil fakler og kapper';
+    host
+      .querySelector('#sw-todo-add-form')
+      ?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await new Promise((r) => setTimeout(r, 10));
+
+    expect(sw.todos).toHaveLength(1);
+    expect(sw.todos[0].title).toBe('Bestil fakler og kapper');
+    expect(sw.todos[0].date).toBe('2026-11-28');
+    expect(sw.todos[0].owner).toBe('lo@vih.dk');
+    expect(sw.todos[0].done).toBe(false);
+    expect(rerenders).toBe(1);
+
+    // Ving punkt af
+    host.querySelector('.swtodo-chk')?.dispatchEvent(new Event('change', { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 10));
+    expect(sw.todos[0].done).toBe(true);
+
+    // Slet punkt
+    host.querySelector('.swtodo-del-btn')?.dispatchEvent(new Event('click', { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 10));
+    expect(sw.todos).toHaveLength(0);
+  });
+});

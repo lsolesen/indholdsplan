@@ -36,6 +36,7 @@ import {
   bindSpecialWeekModulesPlanEvents,
   renderSpecialWeekModulesPlanHtml
 } from './special-week-modules-plan.js';
+import { bindSpecialWeekTodosWidget, renderSpecialWeekTodosCardHtml } from './special-week-todos.js';
 import {
   bindSpecialWeekSubTracksEvents,
   buildPresentationSubTrackOptions,
@@ -776,8 +777,7 @@ function renderActiveSw(rootContainer, host, store, sem, sw) {
           )}
         </div>
       </details>
-
-      <!-- 4. TOUCHPOINTS & OPTAKT PÅ KALENDERTJEKLISTEN -->
+            <!-- 4. TOUCHPOINTS & OPTAKT PÅ KALENDERTJEKLISTEN -->
       ${renderTouchpointsCardHtml(sem, {
         sourceType: 'special',
         sourceId: sw.id,
@@ -785,6 +785,9 @@ function renderActiveSw(rootContainer, host, store, sem, sw) {
         defaultWeek: Math.max(1, Number(sw.week || 2) - 2),
         anchorWeek: Number(sw.week || 2)
       })}
+
+      <!-- 4b. FORLØBETS HUSKELISTE -->
+      ${renderSpecialWeekTodosCardHtml(sw, store)}
 
       <!-- 5. UGENS DOKUMENTER & LINKS -->
       <div class="card sw-week-links-bar" id="sw-week-links-card">
@@ -831,6 +834,8 @@ function renderActiveSw(rootContainer, host, store, sem, sw) {
       <div id="sw-interactive-modules-zone" class="course-page"></div>
     </div>
   `;
+
+  bindSpecialWeekTodosWidget(host, store, sw, () => renderSpecialWeeks(rootContainer, store));
 
   // Bind Touchpoints & Rich Editor (Formål)
   bindTouchpointsWidget(host, store, {
