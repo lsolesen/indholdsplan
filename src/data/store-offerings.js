@@ -83,7 +83,7 @@ export const offeringsStoreSlice = {
       : {};
 
     const nextFieldTimes = { ...(current.fieldTimestamps || {}) };
-    for (const fk of ['purpose', 'description', 'ubakExamples', 'practiceStory', 'internalNotes']) {
+    for (const fk of ['purpose', 'description', 'ubakExamples', 'practiceStory', 'internalNotes', 'cafe']) {
       if (updates && fk in updates && updates[fk] !== current[fk]) nextFieldTimes[fk] = now;
     }
     if (updates && 'practiceStories' in updates) nextFieldTimes.practiceStories = now;
@@ -123,6 +123,7 @@ export const offeringsStoreSlice = {
     sem.offerings[idx] = updated;
     this._persistLocal({ kind: 'course', entityId: offeringId });
     this._syncPublicShareForOfferingObj(sem, updated);
+    this._syncPublicShareForFagcafe?.(sem);
     this._markSaved();
     this._notify();
   },
@@ -199,7 +200,7 @@ export const offeringsStoreSlice = {
       : {};
 
     const nextFieldTimes = { ...(current.fieldTimestamps || {}) };
-    for (const fk of ['purpose', 'description', 'ubakExamples', 'practiceStory', 'internalNotes']) {
+    for (const fk of ['purpose', 'description', 'ubakExamples', 'practiceStory', 'internalNotes', 'cafe']) {
       if (updates && fk in updates && updates[fk] !== current[fk]) nextFieldTimes[fk] = nowIso;
     }
     if (updates && 'practiceStories' in updates) nextFieldTimes.practiceStories = nowIso;
@@ -238,6 +239,7 @@ export const offeringsStoreSlice = {
 
     this._persistLocal({ kind: 'course', entityId: offeringId });
     this._syncPublicShareForOfferingObj(sem, sem.offerings[idx]);
+    this._syncPublicShareForFagcafe?.(sem);
     this._markSaved();
     if (!silent) this._notify();
   },

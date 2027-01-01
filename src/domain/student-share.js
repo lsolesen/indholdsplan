@@ -18,8 +18,18 @@ import {
   normalizeScheduleForColumns
 } from './calendar-engine.js';
 import { getSplitPurposeAndDescription } from './course-prose-helpers.js';
+import {
+  extractCleanFallbackPitch,
+  formatCafePitchRichHtml,
+  getFagcafeOfferingsForPeriods,
+  hasCafeTextContent,
+  normalizeCafeConfig,
+  normalizeFagcafeShareConfig,
+  resolveOfferingLanguageMode,
+  truncateCafePitch
+} from './fagcafe-engine.js';
 import { FAGGRUPPER } from './faggrupper.js';
-import { sanitizeRichHtmlPure } from './html-whitelist.js';
+import { sanitizeRichHtmlPure, sanitizeSvgMarkupPure } from './html-whitelist.js';
 import { DAYS_5, DAYS_7 } from './schedule-palette.js';
 import {
   buildCombinedShortCourseTeachers,
@@ -744,6 +754,123 @@ export function buildPublicShortCourseTeacherWeekShareDoc(
       })),
       blocks: rep.blocks.map(sanitizeBlk),
       mealBlocks: rep.mealBlocks.map(sanitizeBlk)
+    }
+  };
+}
+
+/**
+ * Bygger et strengt saniteret, login-frit offentligt Elev-katalog for Fagcafe (`kind: 'fagcafe'`).
+ * Indeholder kun de perioder og faggrupper, underviseren har åbnet for valg lige nu, samt kun eksterne/uploadede billed-URLs.
+ *
+ * @param {any} semester
+ * @param {Array<any>} [teachersList]
+ * @param {any} [schoolSettings]
+ */
+export function buildPublicFagcafeShareDoc(
+  semester,
+  teachersList = [],
+  schoolSettings = {},
+  { includeLocalBlobIds = false } = {}
+) {
+  if (!semester) return null;
+  const cfg = normalizeFagcafeShareConfig(semester.fagcafeShare, semester);
+  if (!cfg.shareId) return null;
+
+  const offerings = getFagcafeOfferingsForPeriods(semester, cfg.activePeriodIds, cfg.enabledGroups);
+  const activePeriods = (semester.periods || [])
+    .filter((p) => cfg.activePeriodIds.includes(p.id))
+    .map((p) => ({
+      id: String(p.id),
+      name: String(p.name || p.id),
+      startWeek: Number(p.startWeek || 0),
+      endWeek: Number(p.endWeek || 0)
+    }));
+
+  const tById = new Map((teachersList || []).filter(Boolean).map((t) => [String(t.id).toLowerCase(), t]));
+  const resolveInitials = (emails) => {
+    if (!Array.isArray(emails)) return [];
+    const out = [];
+    for (const raw of emails) {
+      const k = String(raw || '')
+        .trim()
+        .toLowerCase();
+      if (!k) continue;
+      const found =
+        tById.get(k) || (teachersList || []).find((t) => String(t?.initials || '').toLowerCase() === k);
+      if (found?.initials) out.push(String(found.initials));
+    }
+    return [...new Set(out)];
+  };
+
+  const items = offerings.map((o) => {
+    const cafe = normalizeCafeConfig(o.cafe, o.group);
+    const grp = FAGGRUPPER[o.group] || { label: o.group, color: '#2563eb' };
+    const langMode = resolveOfferingLanguageMode(o.language);
+    const fallbackTxt = truncateCafePitch(extractCleanFallbackPitch(o.description || o.purpose || ''), 520);
+    const pitchDaHtml = hasCafeTextContent(cafe.pitchDa)
+      ? formatCafePitchRichHtml(cafe.pitchDa)
+      : formatCafePitchRichHtml(fallbackTxt);
+    const pitchEnHtml = hasCafeTextContent(cafe.pitchEn)
+      ? formatCafePitchRichHtml(cafe.pitchEn)
+      : langMode === 'en'
+        ? formatCafePitchRichHtml(fallbackTxt)
+        : '';
+
+    const publicImages = cafe.images
+      .filter((im) => (im.url && /^https?:\/\//i.test(im.url)) || (includeLocalBlobIds && im.localBlobId))
+      .map((im) => ({
+        url: im.url && /^https?:\/\//i.test(im.url) ? im.url : '',
+        ...(includeLocalBlobIds && im.localBlobId ? { localBlobId: String(im.localBlobId) } : {}),
+        focus: im.focus || 'center'
+      }));
+
+    return {
+      id: String(o.id),
+      title: String(o.title || ''),
+      titleEn: cafe.titleEn || '',
+      group: String(o.group || ''),
+      groupLabel: String(grp.label || o.group),
+      groupColor: String(grp.color || '#2563eb'),
+      periodId: String(o.periodId || ''),
+      language: String(o.language || 'Dansk'),
+      langMode,
+      initials: resolveInitials(o.teachers),
+      pitchDaHtml,
+      pitchEnHtml,
+      images: publicImages
+    };
+  });
+
+  const periodHeadline = activePeriods.length
+    ? activePeriods.map((p) => `${p.name} (Uge ${p.startWeek}–${p.endWeek})`).join(' · ')
+    : String(semester.title || 'Fagcafe');
+
+  const safeLogoSvg = schoolSettings?.logoSvg ? sanitizeSvgMarkupPure(schoolSettings.logoSvg) : '';
+  const safeLogoImg =
+    schoolSettings?.logoImageUrl &&
+    /^(data:image\/(png|jpeg|webp);base64,|https?:\/\/)/i.test(schoolSettings.logoImageUrl)
+      ? String(schoolSettings.logoImageUrl)
+      : '';
+
+  return {
+    shareId: cfg.shareId,
+    kind: 'fagcafe',
+    schoolName: String(schoolSettings?.schoolName || 'Vejle Idrætshøjskole'),
+    shortCode: String(schoolSettings?.shortCode || 'VIH'),
+    semesterTitle: String(semester.title || ''),
+    title: periodHeadline,
+    subtitle: String(semester.title || ''),
+    icon: '☕',
+    updatedAt: new Date().toISOString(),
+    config: {
+      activePeriodIds: cfg.activePeriodIds,
+      enabledGroups: cfg.enabledGroups
+    },
+    data: {
+      logoSvg: safeLogoSvg,
+      logoImageUrl: safeLogoImg,
+      periods: activePeriods,
+      items
     }
   };
 }

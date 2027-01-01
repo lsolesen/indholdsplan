@@ -765,6 +765,10 @@ class IndholdsplanStore {
   saveSpecialWeekStaffShareConfig = trashAndSharesStoreSlice.saveSpecialWeekStaffShareConfig;
   /** @type {typeof trashAndSharesStoreSlice.saveCourseStudentShareConfig} */
   saveCourseStudentShareConfig = trashAndSharesStoreSlice.saveCourseStudentShareConfig;
+  /** @type {typeof trashAndSharesStoreSlice._syncPublicShareForFagcafe} */
+  _syncPublicShareForFagcafe = trashAndSharesStoreSlice._syncPublicShareForFagcafe;
+  /** @type {typeof trashAndSharesStoreSlice.saveSemesterFagcafeShareConfig} */
+  saveSemesterFagcafeShareConfig = trashAndSharesStoreSlice.saveSemesterFagcafeShareConfig;
   /** @type {typeof trashAndSharesStoreSlice.subscribeToPublicShareDoc} */
   subscribeToPublicShareDoc = trashAndSharesStoreSlice.subscribeToPublicShareDoc;
   /** @type {typeof shortCoursesStoreSlice._firestoreSafeShortYearKey} */

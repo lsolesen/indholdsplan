@@ -493,6 +493,9 @@ async function startTeacherWorkspace(appRoot) {
       if (cleanLogo) {
         logoHost.innerHTML = cleanLogo;
         logoHost.classList.add('has-svg');
+      } else if (settings.logoImageUrl) {
+        logoHost.innerHTML = `<img src="${escapeHtml(settings.logoImageUrl)}" alt="${escapeHtml(settings.shortCode || 'VIH')}" style="width:100%;height:100%;object-fit:contain;display:block;" />`;
+        logoHost.classList.add('has-svg');
       } else {
         logoHost.textContent = settings.shortCode || 'VIH';
         logoHost.classList.remove('has-svg');

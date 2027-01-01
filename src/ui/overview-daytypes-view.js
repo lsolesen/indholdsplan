@@ -14,7 +14,7 @@ import { ovFlowState } from './overview-state.js';
 import { selectSpecialWeekInView } from './special-weeks.js';
 import { escapeHtml, showToast } from './utils.js';
 
-export function renderCentralDayTypesView(body, store, sem, rerenderOverview = () => {}) {
+export function renderCentralDayTypesView(body, store, sem, _rerenderOverview = () => {}) {
   const isAdmin = store.isAdmin();
   const weeksMap = new Map((sem.weeks || []).map((w) => [w.week, w]));
   const dayNames = {

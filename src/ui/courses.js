@@ -17,6 +17,7 @@ import {
 import { FAGGRUPPER } from '../domain/faggrupper.js';
 import { calculateLessonPlanWeightedUbak } from '../domain/lesson-ubak.js';
 import { getEffectiveUbakPct } from '../domain/ubak-engine.js';
+import { bindCourseFagcafeSectionEvents, renderCourseFagcafeSectionHtml } from './course-fagcafe-section.js';
 import { bindCourseHistoryModal, renderCourseHistoryModalHtml } from './course-history-modal.js';
 import { bindCourseLessonsActions } from './course-lessons-actions.js';
 import { bindCourseLessonsAutosaveAndInlineUi } from './course-lessons-autosave.js';
@@ -337,6 +338,7 @@ ${(() => {
       </details>
       ${renderCourseInternalNotesSectionHtml({ store, offering })}
       ${renderCourseBottomProseAndStoriesHtml({ store, offering })}
+      ${renderCourseFagcafeSectionHtml({ store, offering })}
         `;
 })()}
     </div>
@@ -371,6 +373,15 @@ ${(() => {
   `;
 
   bindCourseCollapsibleSections(container, store.currentUser?.id, offering.id);
+
+  bindCourseFagcafeSectionEvents({
+    container,
+    store,
+    sem,
+    offering,
+    getFreshOffering,
+    onRerenderDetail
+  });
 
   bindCourseProseAndStoriesEvents({
     container,

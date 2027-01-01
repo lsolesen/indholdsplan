@@ -43,18 +43,24 @@ export function renderSettingsView(container, store) {
     <div class="two-col">
       <!-- Branding & SVG Logo -->
       <section class="card">
-        <h2>🎨 Skolens branding & SVG-logo</h2>
+        <h2>🎨 Skolens branding &amp; logo</h2>
         <div class="logo-preview-row">
           <div class="logo-preview-box">
-            ${s.logoSvg ? sanitizeSvgMarkup(s.logoSvg) : `<div class="brand-logo" style="width:52px;height:52px;font-size:1.2rem;">${escapeHtml(s.shortCode || 'VIH')}</div>`}
+            ${
+              s.logoSvg
+                ? sanitizeSvgMarkup(s.logoSvg)
+                : s.logoImageUrl
+                  ? `<img src="${escapeHtml(s.logoImageUrl)}" alt="Logo" style="max-width:68px;max-height:52px;object-fit:contain;display:block;" />`
+                  : `<div class="brand-logo" style="width:52px;height:52px;font-size:1.2rem;">${escapeHtml(s.shortCode || 'VIH')}</div>`
+            }
           </div>
           <div>
             <label class="btn btn-primary btn-sm" style="margin:0;cursor:pointer;flex-direction:row;">
-              ⬆ Upload logo (.svg)
-              <input type="file" id="inp-logo-svg" accept=".svg,image/svg+xml" style="display:none;" />
+              ⬆ Upload logo (SVG, PNG eller JPG)
+              <input type="file" id="inp-logo-svg" accept=".svg,.png,.jpg,.jpeg,.webp,image/*" style="display:none;" />
             </label>
-            ${s.logoSvg ? '<button type="button" class="btn btn-sm btn-danger-outline" id="btn-clear-logo" style="margin-left:.4rem;">Fjern logo</button>' : ''}
-            <div class="small muted" style="margin-top:.35rem;">Vises i venstremenuen, på A4 ugeskemaer og i Samlet PDF.</div>
+            ${s.logoSvg || s.logoImageUrl ? '<button type="button" class="btn btn-sm btn-danger-outline" id="btn-clear-logo" style="margin-left:.4rem;">Fjern logo</button>' : ''}
+            <div class="small muted" style="margin-top:.35rem;">Vises i venstremenuen, på Fagcafe-slides (forside/bagside), ugeskemaer og PDF.</div>
           </div>
         </div>
 
@@ -214,20 +220,53 @@ export function renderSettingsView(container, store) {
   `;
 
   container.querySelector('#inp-logo-svg')?.addEventListener('change', async (e) => {
-    const file = e.target.files?.[0];
+    const inp = /** @type {HTMLInputElement | null} */ (e.target);
+    const file = inp?.files?.[0];
     if (!file) return;
-    const txt = await file.text();
-    const cleanSvg = sanitizeSvgMarkup(txt);
-    if (!cleanSvg) {
-      showToast('Ikke en gyldig eller sikker SVG-fil.');
+    const isSvg = file.type === 'image/svg+xml' || file.name.toLowerCase().endsWith('.svg');
+    if (isSvg) {
+      const txt = await file.text();
+      const cleanSvg = sanitizeSvgMarkup(txt);
+      if (!cleanSvg) {
+        showToast('Ikke en gyldig eller sikker SVG-fil.');
+        return;
+      }
+      await store.updateSettings({ logoSvg: cleanSvg, logoImageUrl: '' });
+      showToast('SVG-logo uploadet!');
       return;
     }
-    await store.updateSettings({ logoSvg: cleanSvg });
-    showToast('SVG-logo uploadet!');
+    // Raster-logo (PNG/JPG/WebP): komprimér til let data-URL (maks. 420px bredde, bevar PNG-transparens)
+    const objUrl = URL.createObjectURL(file);
+    try {
+      const img = await new Promise((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = () => reject(new Error('Kunne ikke læse billedet'));
+        el.src = objUrl;
+      });
+      const el = /** @type {HTMLImageElement} */ (img);
+      const natW = el.naturalWidth || 320;
+      const natH = el.naturalHeight || 120;
+      const scale = Math.min(1, 420 / natW, 180 / natH);
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(natW * scale));
+      canvas.height = Math.max(1, Math.round(natH * scale));
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      ctx.drawImage(el, 0, 0, canvas.width, canvas.height);
+      const mime = file.type === 'image/jpeg' ? 'image/jpeg' : 'image/png';
+      const dataUrl = canvas.toDataURL(mime, 0.88);
+      await store.updateSettings({ logoImageUrl: dataUrl, logoSvg: '' });
+      showToast('Logo uploadet!');
+    } catch {
+      showToast('Kunne ikke indlæse logo-billedet.');
+    } finally {
+      URL.revokeObjectURL(objUrl);
+    }
   });
 
   container.querySelector('#btn-clear-logo')?.addEventListener('click', async () => {
-    await store.updateSettings({ logoSvg: '' });
+    await store.updateSettings({ logoSvg: '', logoImageUrl: '' });
     showToast('Logo fjernet');
   });
 

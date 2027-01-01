@@ -22,12 +22,12 @@ export const ovFlowState = {
   wkAdvancedOpenWeek: null
 };
 
-let ovAdvOutsideBound = false;
+let _ovAdvOutsideBound = false;
 
 export function ensureOvAdvOutsideListener() {
   // Ugeindstillinger på normaluger vises nu som et roligt udklapspanel i selve ugekortet
   // og lukkes bevidst på knappen i stedet for ved tilfældige klik udenfor.
-  ovAdvOutsideBound = true;
+  _ovAdvOutsideBound = true;
 }
 
 export function getActivePeriodsForWeek(sem, wk) {

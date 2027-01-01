@@ -1020,6 +1020,187 @@ function renderShortCourseTeacherWeekPortal(root, shareDoc) {
   render();
 }
 
+function renderFagcafePortal(root, shareDoc) {
+  const items = Array.isArray(shareDoc?.data?.items) ? shareDoc.data.items : [];
+  const periods = Array.isArray(shareDoc?.data?.periods) ? shareDoc.data.periods : [];
+  const hasAnyEnglish = items.some(
+    (it) => it.langMode === 'en' || it.langMode === 'bilingual' || Boolean(it.pitchEnHtml)
+  );
+  let lang = loadStudentPref(`vih_fagcafe_lang_${shareDoc.shareId}`, 'da');
+  if (!hasAnyEnglish) lang = 'da';
+  let activeGroup = 'all';
+  let activePeriod = 'all';
+
+  const distinctGroups = [];
+  const seenG = new Set();
+  for (const it of items) {
+    if (it.group && !seenG.has(it.group)) {
+      seenG.add(it.group);
+      distinctGroups.push({ key: it.group, label: it.groupLabel, color: it.groupColor });
+    }
+  }
+
+  const logoHtml = shareDoc?.data?.logoSvg
+    ? `<div class="fc-portal-logo">${shareDoc.data.logoSvg}</div>`
+    : shareDoc?.data?.logoImageUrl
+      ? `<div class="fc-portal-logo"><img src="${escapeHtml(shareDoc.data.logoImageUrl)}" alt="" /></div>`
+      : '';
+
+  const render = () => {
+    const shown = items.filter((it) => {
+      if (activeGroup !== 'all' && it.group !== activeGroup) return false;
+      if (activePeriod !== 'all' && it.periodId !== activePeriod) return false;
+      return true;
+    });
+
+    const defaultPeriodHeadline =
+      periods.length > 0
+        ? periods.map((p) => `${p.name} (Uge ${p.startWeek}–${p.endWeek})`).join(' · ')
+        : shareDoc.title;
+    const headline =
+      activePeriod !== 'all'
+        ? (() => {
+            const p = periods.find((x) => x.id === activePeriod);
+            return p ? `${p.name} (Uge ${p.startWeek}–${p.endWeek})` : defaultPeriodHeadline;
+          })()
+        : defaultPeriodHeadline;
+
+    root.innerHTML = `
+      <div class="fc-portal-shell">
+        <header class="card fc-portal-header">
+          <div class="fc-portal-head-top">
+            <div style="display:flex;align-items:center;gap:.85rem;min-width:0;">
+              ${logoHtml}
+              <div style="min-width:0;">
+                <div class="small muted" style="font-weight:800;letter-spacing:.06em;text-transform:uppercase;">
+                  ${escapeHtml(shareDoc.schoolName || 'Vejle Idrætshøjskole')} · ${escapeHtml(shareDoc.semesterTitle || 'FAGCAFE')} · <strong>${shown.length}</strong> ${lang === 'en' ? 'subjects' : 'fag'}
+                </div>
+                <h1 class="fc-portal-h1">${escapeHtml(headline)}</h1>
+              </div>
+            </div>
+            ${
+              hasAnyEnglish
+                ? `
+              <div style="display:flex;gap:.35rem;flex-shrink:0;">
+                <button type="button" class="btn btn-sm ${lang === 'da' ? 'btn-primary' : 'btn-outline'} sp-fc-lang" data-l="da">🇩🇰 Dansk</button>
+                <button type="button" class="btn btn-sm ${lang === 'en' ? 'btn-primary' : 'btn-outline'} sp-fc-lang" data-l="en">🇬🇧 English</button>
+              </div>
+            `
+                : ''
+            }
+          </div>
+
+          ${
+            distinctGroups.length > 1 || periods.length > 1
+              ? `
+            <div class="fc-portal-filters">
+              ${
+                periods.length > 1
+                  ? `
+                <button type="button" class="chip chip-btn sp-fc-per ${activePeriod === 'all' ? 'is-active-preset' : ''}" data-p="all">${lang === 'en' ? 'All periods' : 'Alle perioder'}</button>
+                ${periods.map((p) => `<button type="button" class="chip chip-btn sp-fc-per ${activePeriod === p.id ? 'is-active-preset' : ''}" data-p="${escapeHtml(p.id)}">${escapeHtml(p.name)} (U${p.startWeek}–U${p.endWeek})</button>`).join('')}
+              `
+                  : ''
+              }
+              ${
+                distinctGroups.length > 1
+                  ? `
+                <button type="button" class="chip chip-btn sp-fc-grp ${activeGroup === 'all' ? 'is-active-preset' : ''}" data-g="all">${lang === 'en' ? 'All groups' : 'Alle faggrupper'}</button>
+                ${distinctGroups.map((g) => `<button type="button" class="chip chip-btn sp-fc-grp ${activeGroup === g.key ? 'is-active-preset' : ''}" data-g="${escapeHtml(g.key)}">${escapeHtml(g.label)}</button>`).join('')}
+              `
+                  : ''
+              }
+            </div>
+          `
+              : ''
+          }
+        </header>
+
+        <div class="fc-student-grid">
+          ${shown
+            .map((it) => {
+              const rawDa = it.pitchDaHtml || it.pitchDa || '';
+              const rawEn = it.pitchEnHtml || it.pitchEn || '';
+              const hasEn = Boolean(rawEn);
+              const isDanishOnly = (it.langMode || 'da') === 'da' && !hasEn;
+              const isEnglishOnly = it.langMode === 'en';
+              const useEn = lang === 'en' ? hasEn || isEnglishOnly : isEnglishOnly && !rawDa;
+              const bodyHtml = useEn ? rawEn : rawDa;
+              const hero = Array.isArray(it.images) && it.images.length > 0 ? it.images[0] : null;
+              const langPill = isEnglishOnly
+                ? '<span class="badge badge-info">🇬🇧 English</span>'
+                : isDanishOnly
+                  ? lang === 'en'
+                    ? '<span class="badge badge-warn">🇩🇰 Taught in Danish</span>'
+                    : '<span class="badge badge-neutral">🇩🇰 Dansk</span>'
+                  : '<span class="badge badge-neutral">🇩🇰 / 🇬🇧</span>';
+              return `
+                <article class="fc-student-card" style="border-top:3px solid ${escapeHtml(it.groupColor)};">
+                  ${
+                    hero
+                      ? `<div class="fc-sc-hero"><img ${hero.url ? `src="${escapeHtml(hero.url)}"` : ''} ${hero.localBlobId ? `data-sp-local-blob="${escapeHtml(hero.localBlobId)}"` : ''} alt="${escapeHtml(it.title)}" style="object-position:center ${escapeHtml(hero.focus || 'center')};" />${langPill ? `<div class="fc-sc-lang-overlay">${langPill}</div>` : ''}</div>`
+                      : `<div class="fc-sc-hero fc-sc-hero-empty" style="background:${escapeHtml(it.groupColor)}16;color:${escapeHtml(it.groupColor)};">${escapeHtml(it.groupLabel)}${langPill ? `<div class="fc-sc-lang-overlay">${langPill}</div>` : ''}</div>`
+                  }
+                  <div class="fc-sc-body">
+                    <div class="fc-sc-meta-row">
+                      <span class="fc-grp-tag" style="color:${escapeHtml(it.groupColor)};">${escapeHtml(it.groupLabel)} · ${escapeHtml(it.periodId)}</span>
+                      <div class="fc-init-pills">
+                          ${(it.initials || []).map((ini) => `<span class="fc-init-pill">${escapeHtml(ini)}</span>`).join('')}
+                        </div>
+                    </div>
+                    <h3>${escapeHtml(useEn && it.titleEn ? it.titleEn : it.title)}</h3>
+                    <div class="small fc-sc-prose">${sanitizeRichHtml(bodyHtml || '') || `<em class="muted">${lang === 'en' ? 'Description coming soon.' : 'Beskrivelse kommer snart.'}</em>`}</div>
+                  </div>
+                </article>
+              `;
+            })
+            .join('')}
+        </div>
+      </div>
+    `;
+
+    // Hydrér eventuelle lokale IndexedDB-billeder når elevlinket testes lokalt på samme maskine
+    const localImgs = root.querySelectorAll('img[data-sp-local-blob]');
+    if (localImgs.length > 0) {
+      import('../data/cafe-media-service.js')
+        .then(({ resolveCafeImageDisplayUrl }) => {
+          localImgs.forEach((el) => {
+            const blobId = /** @type {HTMLElement} */ (el).dataset.spLocalBlob || '';
+            if (!blobId) return;
+            resolveCafeImageDisplayUrl({ id: blobId, url: '', localBlobId: blobId, focus: 'center' }).then(
+              (u) => {
+                if (u && document.body.contains(el)) /** @type {HTMLImageElement} */ (el).src = u;
+              }
+            );
+          });
+        })
+        .catch(() => {});
+    }
+
+    root.querySelectorAll('.sp-fc-lang').forEach((b) => {
+      b.addEventListener('click', () => {
+        lang = /** @type {HTMLElement} */ (b).dataset.l === 'en' ? 'en' : 'da';
+        saveStudentPref(`vih_fagcafe_lang_${shareDoc.shareId}`, lang);
+        render();
+      });
+    });
+    root.querySelectorAll('.sp-fc-grp').forEach((b) => {
+      b.addEventListener('click', () => {
+        activeGroup = /** @type {HTMLElement} */ (b).dataset.g || 'all';
+        render();
+      });
+    });
+    root.querySelectorAll('.sp-fc-per').forEach((b) => {
+      b.addEventListener('click', () => {
+        activePeriod = /** @type {HTMLElement} */ (b).dataset.p || 'all';
+        render();
+      });
+    });
+  };
+
+  render();
+}
+
 export function unmountStudentPortalRoute() {
   if (activeShareUnsub) {
     try {
@@ -1028,6 +1209,7 @@ export function unmountStudentPortalRoute() {
     activeShareUnsub = null;
   }
   document.body.classList.remove('is-student-portal-mode');
+  document.documentElement?.classList?.remove('is-student-portal-boot');
 }
 
 /**
@@ -1049,7 +1231,9 @@ export async function mountStudentPortalRoute(root, store, shareId) {
   activeShareUnsub = await store.subscribeToPublicShareDoc(shareId, (docData, status) => {
     if (status === 'ready' && docData) {
       document.title = `${docData.title} — ${docData.shortCode || 'VIH'}`;
-      if (docData.kind === 'special_week') {
+      if (docData.kind === 'fagcafe') {
+        renderFagcafePortal(root, docData);
+      } else if (docData.kind === 'special_week') {
         renderSpecialWeekPortal(root, docData);
       } else if (docData.kind === 'short_course') {
         if (docData.subKind === 'ministry') renderShortCourseMinistryPortal(root, docData);

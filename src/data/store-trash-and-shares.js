@@ -3,11 +3,13 @@
  */
 import { getCalendarTrackItems, setCalendarTrackItemsOnDay } from '../domain/calendar-day-items.js';
 import { structuredCloneSafe } from '../domain/clone-utils.js';
+import { normalizeFagcafeShareConfig } from '../domain/fagcafe-engine.js';
 import { buildSemesterCatalogEntry, pruneCourseRevisions, stampTombstone } from '../domain/revision-utils.js';
 import { healSemesterIntegrity } from '../domain/semester-integrity.js';
 import { normalizeSpecialWeekSubTracks } from '../domain/special-week-tracks.js';
 import {
   buildPublicCourseShareDoc,
+  buildPublicFagcafeShareDoc,
   buildPublicSpecialWeekShareDoc,
   generateRandomShareId,
   normalizeCourseShareConfig,
@@ -454,6 +456,47 @@ export const trashAndSharesStoreSlice = {
         if (staffDoc) this._publishOrUnpublishPublicShareDoc(tCfg.shareId, true, staffDoc);
       }
     }
+  },
+
+  _syncPublicShareForFagcafe(sem) {
+    if (!sem || !sem.fagcafeShare?.shareId) return;
+    const cfg = normalizeFagcafeShareConfig(sem.fagcafeShare, sem);
+    if (!cfg.enabled) {
+      this._publishOrUnpublishPublicShareDoc(cfg.shareId, false, null);
+      return;
+    }
+    const pubDoc = buildPublicFagcafeShareDoc(sem, this.state?.teachers || [], this.getSettings(), {
+      includeLocalBlobIds: this.mode !== 'firebase'
+    });
+    if (pubDoc) {
+      this._publishOrUnpublishPublicShareDoc(cfg.shareId, true, pubDoc);
+    }
+  },
+
+  async saveSemesterFagcafeShareConfig(configPatch = {}, { regenerateToken = false } = {}) {
+    const sem = this.getSemester();
+    if (!sem) return null;
+    const prevCfg = normalizeFagcafeShareConfig(sem.fagcafeShare, sem);
+    const oldShareId = prevCfg.shareId;
+    const nextShareId = regenerateToken || !oldShareId ? generateRandomShareId() : oldShareId;
+    const nextCfg = normalizeFagcafeShareConfig(
+      {
+        ...prevCfg,
+        ...configPatch,
+        shareId: nextShareId,
+        updatedAt: new Date().toISOString()
+      },
+      sem
+    );
+    if (regenerateToken && oldShareId && oldShareId !== nextShareId) {
+      await this._publishOrUnpublishPublicShareDoc(oldShareId, false, null);
+    }
+    sem.fagcafeShare = nextCfg;
+    this._persistLocal({ kind: 'semester_meta' });
+    this._syncPublicShareForFagcafe(sem);
+    this._markSaved();
+    this._notify('local');
+    return nextCfg;
   },
 
   _syncPublicShareForOfferingObj(sem, offering) {

@@ -3010,7 +3010,13 @@
     width: 100%;
   }
 
+  /* Klikbare rejse-/forløbsknapper på lukkede afrejsedage */
+  .vsched-closed-day-card.is-travel-day-card {
+    z-index: 6;
+  }
+
   .vcdc-travel-btn {
+    pointer-events: auto;
     display: flex;
     align-items: center;
     justify-content: space-between;

@@ -422,7 +422,6 @@ export const firestoreStoreSlice = {
 
     this._unsubSemesterSnapshots.push(unsubOff, unsubSw, unsubChk, unsubSem);
     presenceService.attachFirestore(this.db, this._fb, semId);
-    presenceService.attachFirestore(this.db, this._fb, semId);
   },
 
   async _fetchSingleSemesterFromFirestore(semId) {

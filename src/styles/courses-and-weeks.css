@@ -2412,7 +2412,391 @@
     border-top: 1px dashed var(--color-border-subtle);
   }
 
-  /* Sticky formaterings-toolbar i Rich-Text Editorer (følger med ned i lange tekster) + H4-typografi */
+  /* ☕ Fagcafe Studio, Adaptiv Storskærm & Elev-katalog */
+  .fagcafe-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 950;
+    background: var(--color-surface-50);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .fc-studio-shell {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    overflow: hidden;
+  }
+
+  .fc-studio-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 1rem;
+    flex-wrap: wrap;
+    padding: 0.85rem 1.35rem;
+    background: var(--color-surface-0);
+    border-bottom: 1px solid var(--color-border-strong);
+  }
+
+  .fc-filter-strip {
+    display: flex;
+    gap: 1.25rem;
+    flex-wrap: wrap;
+    align-items: center;
+    padding: 0.6rem 1.35rem;
+    background: var(--color-surface-0);
+    border-bottom: 1px solid var(--color-border-subtle);
+  }
+
+  .fc-filter-block {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    flex-wrap: wrap;
+  }
+
+  .fc-chk-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.32rem;
+    margin: 0;
+    cursor: pointer;
+  }
+
+  .fc-studio-body {
+    flex: 1;
+    overflow-y: auto;
+    padding: 1.1rem 1.35rem 2rem;
+  }
+
+  .fc-edit-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+    max-width: 1120px;
+    margin: 0 auto;
+  }
+
+  .fc-edit-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+  }
+
+  .fc-edit-drawer {
+    margin-top: 0.85rem;
+    padding-top: 0.85rem;
+    border-top: 1px solid var(--color-border-subtle);
+  }
+
+  .fc-edit-cols {
+    display: grid;
+    grid-template-columns: 1.15fr 0.85fr;
+    gap: 1rem;
+    margin-bottom: 0.85rem;
+  }
+
+  .fc-thumbs-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(165px, 1fr));
+    gap: 0.65rem;
+  }
+
+  .fc-thumb-card {
+    border: 1px solid var(--color-border-subtle);
+    border-radius: 8px;
+    overflow: hidden;
+    background: var(--color-surface-50);
+  }
+
+  .fc-thumb-img-wrap {
+    position: relative;
+    aspect-ratio: 16 / 10;
+    background: #e2e8f0;
+  }
+
+  .fc-thumb-img-wrap img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+
+  .fc-local-pill {
+    position: absolute;
+    top: 6px;
+    left: 6px;
+    background: rgba(15, 23, 42, 0.8);
+    color: #fff;
+    font-size: 0.68rem;
+    font-weight: 700;
+    padding: 2px 6px;
+    border-radius: 999px;
+  }
+
+  .fc-thumb-tools {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 4px;
+  }
+
+  .fc-foc-btn,
+  .fc-del-img-btn {
+    flex: 1;
+    border: 1px solid var(--color-border-subtle);
+    background: var(--color-surface-0);
+    border-radius: 4px;
+    font-size: 0.7rem;
+    padding: 2px 4px;
+    cursor: pointer;
+  }
+
+  .fc-foc-btn.is-on {
+    background: var(--color-brand-600);
+    color: #fff;
+    border-color: var(--color-brand-600);
+  }
+
+  .fc-del-img-btn {
+    flex: 0 0 24px;
+    color: #b91c1c;
+    font-weight: 700;
+  }
+
+  /* Storskærms-præsentation */
+  .fc-present-shell {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    background: #f8fafc;
+  }
+
+  .fc-present-stage {
+    flex: 1;
+    overflow: hidden;
+    display: flex;
+  }
+
+  .fc-slide {
+    width: 100%;
+    height: 100%;
+    background: #ffffff;
+  }
+
+  .fc-slide-overview {
+    padding: 2.5rem 3.5rem;
+    overflow-y: auto;
+  }
+
+  .fc-slide-kicker {
+    font-size: 0.82rem;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--color-brand-600);
+    margin-bottom: 0.45rem;
+  }
+
+  .fc-overview-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 0.85rem;
+    margin-top: 1.4rem;
+  }
+
+  .fc-ov-item {
+    padding: 0.75rem 1rem;
+    border-radius: 10px;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    font-size: 1.02rem;
+  }
+
+  .fc-slide-bilingual {
+    display: grid;
+    grid-template-columns: 68% 32%;
+    height: 100%;
+  }
+
+  .fc-slide-bilingual .fc-slide-main {
+    padding: 2.2rem 3rem;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    overflow-y: auto;
+  }
+
+  .fc-slide-bilingual h1,
+  .fc-slide-danish h1 {
+    font-size: clamp(1.9rem, 3.2vw, 2.8rem);
+    margin: 0 0 1rem;
+    line-height: 1.1;
+    letter-spacing: -0.02em;
+  }
+
+  .fc-inits {
+    font-weight: 600;
+    color: var(--color-text-muted);
+  }
+
+  .fc-pitch-da {
+    font-size: clamp(1.05rem, 1.5vw, 1.28rem);
+    line-height: 1.55;
+    color: #1e293b;
+  }
+
+  .fc-slide-en-side {
+    background: #f1f5f9;
+    border-left: 1px solid #e2e8f0;
+    padding: 2.2rem 2rem;
+    overflow-y: auto;
+  }
+
+  .fc-en-flag {
+    font-size: 0.75rem;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    color: #475569;
+    margin-bottom: 0.45rem;
+  }
+
+  .fc-slide-en-side h2 {
+    font-size: 1.35rem;
+    margin: 0 0 0.8rem;
+    color: #0f172a;
+  }
+
+  .fc-pitch-en {
+    font-size: 0.96rem;
+    line-height: 1.52;
+    color: #334155;
+  }
+
+  .fc-photo-strip {
+    display: grid;
+    gap: 0.75rem;
+    margin-top: 1.25rem;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  }
+
+  .fc-photo-frame {
+    border-radius: 10px;
+    overflow: hidden;
+    aspect-ratio: 16 / 10;
+    background: #e2e8f0;
+  }
+
+  .fc-photo-frame img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+
+  .fc-slide-danish {
+    display: grid;
+    grid-template-columns: 56% 44%;
+    gap: 2rem;
+    padding: 2.4rem 3.2rem;
+    align-items: center;
+  }
+
+  .fc-slide-gallery {
+    display: grid;
+    gap: 0.85rem;
+    grid-template-columns: 1fr;
+  }
+
+  .fc-slide-gallery.fc-gal-3,
+  .fc-slide-gallery.fc-gal-4 {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .fc-photo-fallback {
+    border: 2px dashed;
+    border-radius: 14px;
+    padding: 3rem 1.5rem;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    font-size: 1.25rem;
+    text-align: center;
+  }
+
+  .fc-present-controls {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 0.65rem 1.35rem;
+    background: #ffffff;
+    border-top: 1px solid #e2e8f0;
+  }
+
+  /* Mobilvenligt elev-katalog */
+  .fc-student-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    gap: 1rem;
+    max-width: 1180px;
+    margin: 0 auto;
+  }
+
+  .fc-student-card {
+    background: var(--color-surface-0);
+    border: 1px solid var(--color-border-subtle);
+    border-radius: 12px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .fc-sc-hero {
+    aspect-ratio: 16 / 10;
+    background: #e2e8f0;
+    overflow: hidden;
+  }
+
+  .fc-sc-hero img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+
+  .fc-sc-hero-empty {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 800;
+    font-size: 1rem;
+  }
+
+  .fc-sc-body {
+    padding: 0.9rem 1rem 1.1rem;
+  }
+
+  .fc-sc-body h3 {
+    margin: 0.2rem 0 0.5rem;
+    font-size: 1.05rem;
+  }
+
+  @media (max-width: 900px) {
+    .fc-edit-cols,
+    .fc-slide-bilingual,
+    .fc-slide-danish {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  /* Sticky formaterings-toolbar i Rich-Text Editorer + H4-typografi */
   .rte-wrapper {
     overflow: visible;
   }
@@ -2420,11 +2804,11 @@
   .rte-wrapper > .rte-toolbar {
     position: sticky;
     top: 0;
-    z-index: 6;
+    z-index: 12;
     background: var(--color-surface-50);
     border-bottom: 1px solid var(--color-border-strong);
     padding: 0.38rem 0.65rem;
-    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
   }
 
   .rte-wrapper.is-headless-rte > .rte-toolbar {
@@ -2440,7 +2824,7 @@
     color: var(--color-text-primary);
   }
 
-  /* Tydeligere visuel adskillelse mellem perioder på Fag & Lektionsplaner */
+  /* Tydelig visuel adskillelse mellem perioder på Fag & Lektionsplaner */
   .co-period-jump-bar {
     display: flex;
     align-items: center;
@@ -2513,8 +2897,8 @@
   }
 
   /* Sticky tabel-hoveder ved scroll */
-  .collapsible-card,
-  .table-wrap {
+  .table-wrap,
+  .les-wmatrix-wrap {
     overflow-x: clip;
   }
 
@@ -2522,7 +2906,7 @@
   .les-wmatrix-table thead th {
     position: sticky;
     top: 0;
-    z-index: 4;
+    z-index: 8;
     background: var(--color-surface-50);
     box-shadow: inset 0 -1px 0 var(--color-border-strong);
   }
@@ -2542,8 +2926,409 @@
   }
 
   @media (max-width: 900px) {
-    .table-wrap {
+    .table-wrap,
+    .les-wmatrix-wrap {
       overflow-x: auto;
+    }
+  }
+
+  /* Fagcafe v2: Initial-pills, klikbart intro/outro-grid med QR & billedløs typografi */
+  .fc-init-pills {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.28rem;
+    flex-wrap: wrap;
+  }
+
+  .fc-init-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.12rem 0.5rem;
+    border-radius: 999px;
+    background: #eff6ff;
+    border: 1px solid #bfdbfe;
+    color: #1e40af;
+    font-size: 0.74rem;
+    font-weight: 800;
+    letter-spacing: 0.03em;
+    line-height: 1.3;
+  }
+
+  .fc-init-pill.is-lg {
+    padding: 0.26rem 0.78rem;
+    font-size: 1rem;
+  }
+
+  .fc-slide-title-row {
+    display: flex;
+    align-items: center;
+    gap: 0.85rem;
+    flex-wrap: wrap;
+    margin-bottom: 1rem;
+  }
+
+  .fc-slide-title-row h1 {
+    margin: 0;
+  }
+
+  .fc-slide-overview {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 2rem;
+    height: 100%;
+    padding: 2.4rem 3.2rem;
+    align-content: stretch;
+  }
+
+  .fc-slide-overview.has-qr-aside {
+    grid-template-columns: 1fr 270px;
+  }
+
+  .fc-ov-main {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .fc-ov-main h1 {
+    font-size: clamp(2rem, 3.1vw, 2.75rem);
+    margin: 0 0 1.2rem;
+  }
+
+  .fc-ov-sub {
+    margin: 0 0 1.25rem;
+    font-size: 0.98rem;
+  }
+
+  .fc-slide-overview .fc-overview-grid {
+    flex: 1;
+    align-content: stretch;
+    grid-auto-rows: 1fr;
+    gap: 1rem;
+    margin-top: 0;
+  }
+
+  .fc-jump-slide-btn {
+    text-align: left;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 0.55rem;
+    padding: 1.1rem 1.25rem;
+    border-radius: 12px;
+    background: #f8fafc;
+    border: 1px solid #cbd5e1;
+    transition:
+      transform 0.12s ease,
+      background 0.12s ease,
+      box-shadow 0.12s ease;
+  }
+
+  .fc-jump-slide-btn:hover {
+    background: #eff6ff;
+    transform: translateY(-2px);
+    box-shadow: 0 6px 16px rgba(15, 23, 42, 0.08);
+  }
+
+  .fc-ov-item-top {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+
+  .fc-ov-title {
+    font-size: clamp(1.08rem, 1.45vw, 1.32rem);
+    color: #0f172a;
+    line-height: 1.25;
+  }
+
+  .fc-ov-meta {
+    font-size: 0.85rem;
+    color: #64748b;
+    font-weight: 600;
+  }
+
+  .fc-ov-qr-panel {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .fc-qr-card {
+    background: #f8fafc;
+    border: 1.5px solid #cbd5e1;
+    border-radius: 16px;
+    padding: 1.35rem 1.15rem;
+    text-align: center;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.55rem;
+    width: 100%;
+  }
+
+  .fc-qr-kicker {
+    font-size: 0.76rem;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    color: var(--color-brand-700);
+  }
+
+  .fc-qr-svg-wrap svg {
+    display: block;
+    border-radius: 10px;
+    border: 1px solid #e2e8f0;
+  }
+
+  .fc-mini-qr-box svg {
+    display: block;
+    border-radius: 8px;
+    border: 1px solid var(--color-border-subtle);
+  }
+
+  .fc-slide-danish-textonly {
+    display: flex;
+    align-items: center;
+    height: 100%;
+    padding: 3rem 5rem;
+  }
+
+  .fc-slide-danish-textonly .fc-slide-main {
+    max-width: 920px;
+  }
+
+  .fc-sc-meta-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.4rem;
+    margin-bottom: 0.3rem;
+  }
+
+  .fc-grp-tag {
+    font-size: 0.76rem;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+
+  .fc-sc-prose p {
+    margin: 0 0 0.45rem;
+    line-height: 1.5;
+  }
+
+  .fc-sc-prose p:last-child {
+    margin-bottom: 0;
+  }
+
+  @media (max-width: 900px) {
+    .fc-slide-overview.has-qr-aside {
+      grid-template-columns: 1fr;
+    }
+    .fc-slide-danish-textonly {
+      padding: 1.8rem 1.4rem;
+    }
+  }
+
+  /* Fagcafe v3: Mini-RTE, responsiv elevportal & slide-logo */
+  .fc-icon-close-btn {
+    padding: 0.28rem 0.62rem;
+    font-size: 1rem;
+    line-height: 1;
+  }
+
+  .fc-portal-shell {
+    max-width: 1180px;
+    width: 100%;
+    margin: 0 auto;
+    box-sizing: border-box;
+  }
+
+  .fc-portal-header {
+    margin-bottom: 1rem;
+    padding: 1.05rem 1.25rem;
+  }
+
+  .fc-portal-head-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.85rem;
+    flex-wrap: wrap;
+  }
+
+  .fc-portal-h1 {
+    margin: 0.15rem 0 0;
+    font-size: clamp(1.3rem, 2.3vw, 1.7rem);
+    line-height: 1.2;
+  }
+
+  .fc-portal-filters {
+    display: flex;
+    gap: 0.4rem;
+    flex-wrap: wrap;
+    margin-top: 0.85rem;
+    padding-top: 0.75rem;
+    border-top: 1px solid var(--border);
+  }
+
+  .fc-portal-logo {
+    width: 48px;
+    height: 48px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .fc-portal-logo svg,
+  .fc-portal-logo img {
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+    display: block;
+  }
+
+  .fc-ov-brand-head {
+    display: flex;
+    align-items: center;
+    gap: 1.15rem;
+    margin-bottom: 1.2rem;
+  }
+
+  .fc-ov-brand-head h1 {
+    margin: 0.1rem 0 0;
+  }
+
+  .fc-slide-logo {
+    height: 62px;
+    max-width: 150px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+  }
+
+  .fc-slide-logo svg,
+  .fc-slide-logo img {
+    max-height: 62px;
+    max-width: 150px;
+    width: auto;
+    height: auto;
+    object-fit: contain;
+    display: block;
+  }
+
+  .fc-student-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 265px), 1fr));
+    gap: 1rem;
+    width: 100%;
+    max-width: 1180px;
+    margin: 0 auto;
+  }
+
+  .fc-mini-rte {
+    border: 1px solid var(--color-border-strong);
+    border-radius: 8px;
+    background: var(--color-surface-0);
+    overflow: hidden;
+  }
+
+  .fc-mini-rte:focus-within {
+    border-color: var(--color-brand-500);
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
+  }
+
+  .fc-mini-rte-bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+    padding: 0.32rem 0.6rem;
+    background: var(--color-surface-50);
+    border-bottom: 1px solid var(--color-border-subtle);
+  }
+
+  .fc-mini-rte-tools {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.22rem;
+    flex-wrap: wrap;
+  }
+
+  .fc-mini-rte-ed {
+    min-height: 98px;
+    padding: 0.6rem 0.75rem;
+    font-size: 0.9rem;
+    line-height: 1.5;
+    outline: none;
+  }
+
+  .fc-rich-prose p,
+  .fc-sc-prose p {
+    margin: 0 0 0.5rem;
+  }
+
+  .fc-rich-prose ul,
+  .fc-rich-prose ol,
+  .fc-sc-prose ul,
+  .fc-sc-prose ol {
+    margin: 0.25rem 0 0.55rem 1.25rem;
+    padding: 0;
+  }
+
+  .fc-rich-prose li,
+  .fc-sc-prose li {
+    margin-bottom: 0.2rem;
+  }
+
+  @media (max-width: 640px) {
+    .fc-student-grid {
+      grid-template-columns: 1fr;
+    }
+    .fc-portal-header {
+      padding: 0.85rem 0.95rem;
+    }
+  }
+
+  /* Fagcafe elev-katalog: maks. 3 kolonner + sprog-badge som overlay på billedet */
+  .fc-student-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .fc-sc-hero {
+    position: relative;
+  }
+
+  .fc-sc-lang-overlay {
+    position: absolute;
+    bottom: 10px;
+    right: 10px;
+    z-index: 2;
+    pointer-events: none;
+  }
+
+  .fc-sc-lang-overlay .badge {
+    font-size: 0.78rem;
+    font-weight: 700;
+    padding: 0.24rem 0.62rem;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.2);
+    backdrop-filter: blur(4px);
+  }
+
+  @media (max-width: 960px) {
+    .fc-student-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @media (max-width: 640px) {
+    .fc-student-grid {
+      grid-template-columns: 1fr;
     }
   }
 }

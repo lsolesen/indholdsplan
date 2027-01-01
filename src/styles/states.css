@@ -12,6 +12,8 @@
     display: none;
   }
 
+  html.is-student-portal-boot .sidebar,
+  html.is-student-portal-boot .mobile-bottom-nav,
   body.is-student-portal-mode .sidebar,
   body.is-student-portal-mode .mobile-bottom-nav,
   .app-shell.is-calendar-solo .sidebar,
@@ -19,14 +21,18 @@
     display: none;
   }
 
+  html.is-student-portal-boot .app-shell,
   body.is-student-portal-mode .app-shell {
     display: block;
   }
 
+  html.is-student-portal-boot .main-canvas,
   body.is-student-portal-mode .main-canvas {
-    max-width: 860px;
+    max-width: 1180px;
+    width: 100%;
+    box-sizing: border-box;
     margin: 0 auto;
-    padding: 0.85rem 0.75rem 2.4rem;
+    padding: 0.85rem 0.85rem 2.4rem;
   }
 
   body.is-dragging-vsched .vsched-block,

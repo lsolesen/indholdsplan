@@ -7,7 +7,7 @@ import { ovFlowState } from './overview-state.js';
 import { escapeHtml, showToast, showUndoToast } from './utils.js';
 import { mountVisualScheduleEditor } from './visual-schedule.js';
 
-export function renderTemplatesView(body, store, sem, templates, rerenderOverview = () => {}) {
+export function renderTemplatesView(body, store, sem, templates, _rerenderOverview = () => {}) {
   const activeTpl = templates.find((t) => t.id === ovFlowState.selectedTplId) || templates[0];
   const periods = sem.periods || [];
   const allGroups = Object.values(FAGGRUPPER);

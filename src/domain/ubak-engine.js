@@ -330,7 +330,52 @@ export function calculateTeacherHoursBreakdown(semester, teachersList) {
   };
 }
 
+/** @type {WeakMap<object, { sig: string, result: any }>} */
+const _complianceMemoCache = new WeakMap();
+
+function buildComplianceSignature(sem, teachersList) {
+  if (!sem || typeof sem !== 'object') return '';
+  const wks = sem.weeks || [];
+  let wkSig = '';
+  for (let i = 0; i < wks.length; i++) {
+    const w = wks[i];
+    const offK = w.offDays ? Object.keys(w.offDays).length : 0;
+    const ovL = Array.isArray(w.overrideSchedule) ? w.overrideSchedule.length : -1;
+    wkSig += `${w.week}:${w.kind}:${w.teachingHours}:${w.ubakHours}:${w.teachingDays}:${w.overnightNights || 0}:${offK}:${ovL}:${w.updatedAt || ''}|`;
+  }
+  const offs = sem.offerings || [];
+  let offSig = '';
+  for (let i = 0; i < offs.length; i++) {
+    const o = offs[i];
+    offSig += `${o.id}:${o.archived ? 1 : 0}:${o.ubakPct}:${o.useLessonAvgUbak ? 1 : 0}:${o.plannedHours}:${o.language || ''}:${(o.teachers || []).join(',')}:${(o.lessons || []).length}:${o.updatedAt || ''}:${o.lessonsUpdatedAt || ''}|`;
+  }
+  const sws = sem.specialWeeks || [];
+  let swSig = '';
+  for (let i = 0; i < sws.length; i++) {
+    const s = sws[i];
+    swSig += `${s.id}:${s.week}:${s.startDate || ''}:${s.endDate || ''}:${s.overnightNights ?? ''}:${(s.schedule || []).length}:${(s.subTracks || []).length}:${s.updatedAt || ''}|`;
+  }
+  const flytSig = (sem.flyttedage || [])
+    .map((f) => `${f.id}:${f.fromWeek}:${f.toWeek}:${f.fromDayKey || ''}:${f.toDayKey || ''}`)
+    .join('|');
+  const tSig = (teachersList || []).map((t) => `${t.id}:${t.employment}:${t.updatedAt || ''}`).join('|');
+  const empOv = sem.teacherEmploymentOverrides ? JSON.stringify(sem.teacherEmploymentOverrides) : '';
+  return `${sem.id}::${sem.startDate}::${sem.endDate}::${sem.totalWeeks}::${sem.metaUpdatedAt || ''}::${sem.baseScheduleUpdatedAt || ''}::${(sem.baseSchedule || []).length}::${(sem.holidays || []).length}::${flytSig}::${empOv}::${wkSig}::${offSig}::${swSig}::${tSig}`;
+}
+
 export function calculateCompliance(semester, teachersList) {
+  if (semester && typeof semester === 'object') {
+    const sig = buildComplianceSignature(semester, teachersList);
+    const cached = _complianceMemoCache.get(semester);
+    if (sig && cached && cached.sig === sig) return cached.result;
+    const computed = _calculateComplianceUncached(semester, teachersList);
+    if (sig) _complianceMemoCache.set(semester, { sig, result: computed });
+    return computed;
+  }
+  return _calculateComplianceUncached(semester, teachersList);
+}
+
+function _calculateComplianceUncached(semester, teachersList) {
   const activeOfferings = (semester.offerings || []).filter((o) => !o.archived);
   const weeks = semester.weeks || [];
   const flyttedage = semester.flyttedage || [];

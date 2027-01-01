@@ -6,12 +6,7 @@
  * Sidste års plan (drag & drop) og UBAK-beregning virker 1-til-1 uden duplikeret gemmelogik!
  */
 import { parseSongsList } from '../data/songbook-service.js';
-import {
-  formatDanishDate,
-  getDanishWeekdayShort,
-  getIsoWeekNumber,
-  isLessonEffectivelyCancelled
-} from '../domain/calendar-engine.js';
+import { formatDanishDate, getDanishWeekdayShort, getIsoWeekNumber } from '../domain/calendar-engine.js';
 import { isLessonSlotEmpty, normalizeLessonLinks, STATUS_META } from './course-lessons-toolbar.js';
 import { escapeHtml } from './utils.js';
 

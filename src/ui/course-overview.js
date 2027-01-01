@@ -281,6 +281,7 @@ export function renderCourseOverviewList({
         <p class="subtitle">${escapeHtml(meta.sub)}</p>
       </div>
       <div class="head-actions">
+        <button type="button" class="btn btn-outline" id="btn-open-fagcafe">☕ Fagcafe</button>
         ${isAdmin ? '<button class="btn btn-primary" id="btn-new-course">+ Opret nyt fag</button>' : ''}
       </div>
     </div>
@@ -597,23 +598,15 @@ export function renderCourseOverviewList({
     });
   });
 
-  const createNewCourseIn = async (grp, pid) => {
-    const grpLabel = FAGGRUPPER[grp]?.label || grp;
-    const title = prompt(`Navn på nyt fag i ${grpLabel} (${pid}):`);
-    if (!title || !title.trim()) return;
-    const created = await store.createOffering({
-      title: title.trim(),
-      group: grp,
-      periodId: pid,
-      teachers: store.currentUser ? [store.currentUser.id] : []
-    });
-    showToast(`Oprettede faget "${created.title}"`);
-    window.dispatchEvent(
-      new CustomEvent('vih:navigate', {
-        detail: { view: 'fag', sub: created.id }
-      })
+  const createNewCourseIn = (grp, pid) => {
+    import('./course-create-modal.js').then((m) =>
+      m.openCreateCourseModal(store, { defaultGroup: grp, defaultPeriodId: pid })
     );
   };
+
+  container.querySelector('#btn-open-fagcafe')?.addEventListener('click', () => {
+    import('./fagcafe-view.js').then((m) => m.openFagcafeModal(store));
+  });
 
   container.querySelector('#btn-new-course')?.addEventListener('click', () => {
     const defaultGrp =

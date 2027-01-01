@@ -118,14 +118,24 @@ function resolveWeekMonday(semester, weekNum) {
   return getMondayOfIsoWeek(fallbackYear, wk);
 }
 
+/** @type {Map<string, Record<string, string>>} */
+const _weekDatesMapCache = new Map();
+
 export function getWeekDatesMap(semester, weekNum) {
+  const cacheKey = `${semester?.startDate || '2027-01-06'}|${semester?.endDate || '2027-06-27'}|${Number(weekNum)}`;
+  const hit = _weekDatesMapCache.get(cacheKey);
+  if (hit) return hit;
+  if (_weekDatesMapCache.size > 600) _weekDatesMapCache.clear();
+
   const monday = resolveWeekMonday(semester, weekNum);
+  /** @type {Record<string, string>} */
   const out = {};
   for (let i = 1; i <= 7; i++) {
     const d = new Date(monday);
     d.setUTCDate(monday.getUTCDate() + (i - 1));
     out[DAY_KEYS[i]] = formatIsoDate(d);
   }
+  _weekDatesMapCache.set(cacheKey, out);
   return out;
 }
 

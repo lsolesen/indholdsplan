@@ -290,6 +290,15 @@ export function mergeCourseGranular(remoteOff, localOff) {
   }
   merged.lessons = mergedLessons;
 
+  if (remoteOff.cafe || localOff.cafe) {
+    const rCafeTs = rTimes.cafe || remoteOff.updatedAt || '';
+    const lCafeTs = lTimes.cafe || localOff.updatedAt || '';
+    if (localOff.cafe && (!remoteOff.cafe || lCafeTs >= rCafeTs)) {
+      merged.cafe = structuredCloneSafe(localOff.cafe);
+      if (lCafeTs) merged.fieldTimestamps.cafe = lCafeTs;
+    }
+  }
+
   // Flet todos med tombstones
   merged.todos = mergeArrayByIdWithTombstones(remoteOff.todos, localOff.todos, deletedIds);
 
