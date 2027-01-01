@@ -3398,7 +3398,7 @@
 
 .fc-slide-gallery.fc-gal-4 {
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  padding-bottom: 10px;
+  padding: 8px 0 14px;
 }
 
 .fc-slide-gallery.fc-gal-4 .fc-photo-frame {
@@ -3406,15 +3406,16 @@
 }
 
 .fc-slide-gallery.fc-gal-4 .fc-photo-frame:nth-child(even) {
-  transform: translateY(10px);
+  transform: translateY(12px);
 }
 
 /* Tosproget slide (engelsk i højre spalte, billeder i bundrække) */
 .fc-photo-strip {
   display: grid;
   align-items: end;
-  gap: 0.8rem;
-  padding: 6px 0 10px;
+  gap: 0.85rem;
+  flex-shrink: 0;
+  padding: 10px 0 12px;
 }
 
 .fc-photo-strip.fc-strip-1 {
@@ -3423,7 +3424,7 @@
 
 .fc-photo-strip.fc-strip-1 .fc-photo-frame {
   aspect-ratio: 16 / 9;
-  max-height: 230px;
+  max-height: clamp(160px, 28vh, 250px);
 }
 
 .fc-photo-strip.fc-strip-2 {
@@ -3432,32 +3433,164 @@
 
 .fc-photo-strip.fc-strip-2 .fc-photo-frame {
   aspect-ratio: 16 / 10;
+  max-height: clamp(155px, 27vh, 245px);
 }
 
 .fc-photo-strip.fc-strip-2 .fc-photo-frame:nth-child(2) {
-  transform: translateY(6px);
+  transform: translateY(8px);
 }
 
 .fc-photo-strip.fc-strip-3 {
   grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding: 12px 0 12px;
 }
 
 .fc-photo-strip.fc-strip-3 .fc-photo-frame {
   aspect-ratio: 4 / 3;
+  max-height: clamp(145px, 25vh, 225px);
 }
 
 .fc-photo-strip.fc-strip-3 .fc-photo-frame:nth-child(2) {
-  transform: translateY(-8px);
+  transform: translateY(-10px);
 }
 
 .fc-photo-strip.fc-strip-4 {
   grid-template-columns: repeat(4, minmax(0, 1fr));
+  padding: 16px 0 16px;
 }
 
 .fc-photo-strip.fc-strip-4 .fc-photo-frame {
   aspect-ratio: 1 / 1;
+  max-height: clamp(130px, 23vh, 205px);
 }
 
-.fc-photo-strip.fc-strip-4 .fc-photo-frame:nth-child(even) {
-  transform: translateY(8px);
+.fc-photo-strip.fc-strip-4 .fc-photo-frame:nth-child(1) {
+  transform: translateY(10px);
+}
+
+.fc-photo-strip.fc-strip-4 .fc-photo-frame:nth-child(2) {
+  transform: translateY(-12px);
+}
+
+.fc-photo-strip.fc-strip-4 .fc-photo-frame:nth-child(3) {
+  transform: translateY(14px);
+}
+
+.fc-photo-strip.fc-strip-4 .fc-photo-frame:nth-child(4) {
+  transform: translateY(-8px);
+}
+
+/* === Fagcafe Storskærm: Generøs topmargen, større typografi & hover-bundbar === */
+.fc-present-shell {
+  position: relative;
+  height: 100vh;
+}
+
+.fc-present-stage {
+  height: 100%;
+  min-height: 0;
+}
+
+.fc-present-controls {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 30;
+  opacity: 0;
+  transform: translateY(calc(100% - 14px));
+  transition:
+    opacity 0.22s ease,
+    transform 0.22s ease;
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 -6px 24px rgba(15, 23, 42, 0.1);
+}
+
+.fc-present-controls::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 100%;
+  height: 28px;
+}
+
+.fc-present-controls:hover,
+.fc-present-controls:focus-within {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* Ens top- og bundmargen samt klog pladsfordeling mellem tekst og billeder */
+.fc-slide-overview {
+  padding: clamp(2.4rem, 5vh, 3.6rem) clamp(2.4rem, 4.5vw, 4.2rem);
+}
+
+.fc-slide-bilingual .fc-slide-main {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  height: 100%;
+  overflow: hidden;
+  padding: clamp(2.4rem, 5vh, 3.6rem) clamp(2.4rem, 4.2vw, 3.8rem);
+  gap: clamp(1rem, 2.2vh, 1.8rem);
+}
+
+.fc-slide-bilingual .fc-slide-main > div:first-child {
+  min-height: 0;
+  overflow-y: auto;
+  flex: 0 1 auto;
+}
+
+.fc-slide-bilingual .fc-slide-en-side {
+  padding: clamp(2.4rem, 5vh, 3.6rem) clamp(1.8rem, 3vw, 2.8rem);
+}
+
+.fc-slide-danish .fc-slide-main,
+.fc-slide-danish-textonly .fc-slide-main {
+  padding: clamp(2.4rem, 5vh, 3.8rem) clamp(2.6rem, 4.8vw, 4.4rem);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.fc-slide-title-row h1 {
+  font-size: clamp(2.2rem, 3.4vw, 3.2rem);
+  line-height: 1.08;
+  letter-spacing: -0.025em;
+}
+
+.fc-pitch-da {
+  font-size: clamp(1.1rem, 1.42vw, 1.44rem);
+  line-height: 1.54;
+  max-width: none;
+  width: 100%;
+  margin-top: 1rem;
+}
+
+/* Når sliden har billeder i bunden, holdes teksten lidt strammere så billederne aldrig skubbes ud */
+.fc-slide-bilingual .fc-slide-main:has(.fc-photo-strip) .fc-pitch-da {
+  font-size: clamp(1rem, 1.28vw, 1.28rem);
+  line-height: 1.5;
+  margin-top: 0.85rem;
+}
+
+.fc-pitch-da p + p {
+  margin-top: 0.72em;
+}
+
+.fc-slide-en-side h2 {
+  font-size: clamp(1.3rem, 1.75vw, 1.75rem);
+  line-height: 1.15;
+  margin-bottom: 0.9rem;
+}
+
+.fc-pitch-en {
+  font-size: clamp(0.98rem, 1.14vw, 1.18rem);
+  line-height: 1.58;
+}
+
+.fc-pitch-en p + p {
+  margin-top: 0.75em;
 }
