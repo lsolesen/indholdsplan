@@ -324,3 +324,93 @@
     filter: brightness(0.96);
   }
 }
+
+/* === Stablet oversigt for Grundskemaer & Periode-tilknytning === */
+.tpl-stack-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  margin-top: 0.75rem;
+}
+
+.tpl-stack-row {
+  border: 1px solid var(--border, #e2e8f0);
+  border-radius: 10px;
+  padding: 0.75rem 0.9rem;
+  background: var(--surface, #fff);
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease,
+    background-color 0.15s ease;
+}
+
+.tpl-stack-row.is-active {
+  border-color: var(--primary, #2563eb);
+  background: color-mix(in srgb, var(--primary, #2563eb) 4%, #fff);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary, #2563eb) 14%, transparent);
+}
+
+.tpl-stack-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.tpl-select-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  background: none;
+  border: none;
+  padding: 0.15rem 0;
+  cursor: pointer;
+  color: inherit;
+  text-align: left;
+  font: inherit;
+}
+
+.tpl-radio-dot {
+  color: var(--muted, #94a3b8);
+  font-size: 0.95rem;
+  line-height: 1;
+}
+
+.tpl-stack-row.is-active .tpl-radio-dot {
+  color: var(--primary, #2563eb);
+}
+
+.tpl-name {
+  font-weight: 700;
+  font-size: 0.98rem;
+}
+
+.tpl-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.tpl-stack-periods {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-top: 0.6rem;
+  padding-top: 0.55rem;
+  border-top: 1px dashed var(--border, #e2e8f0);
+}
+
+.tpl-period-pills {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.tpl-per-partial {
+  border-color: var(--primary, #2563eb);
+  color: var(--primary, #2563eb);
+}

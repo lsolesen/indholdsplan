@@ -82,19 +82,10 @@ export function renderTemplatesView(body, store, sem, templates, _rerenderOvervi
     <div class="card" style="margin-bottom:1rem;">
       <div class="section-head">
         <div>
-          <h2>Grundskemaer & Periode-tilknytning</h2>
-          <p class="muted small">Vælg, opret eller importér et grundskema og klik på en periode herunder for at tilknytte det til de uger. Import fra den gamle skema-app opretter altid et nyt grundskema uden at overskrive eksisterende skemaer eller uger.</p>
+          <h2>Grundskemaer &amp; Periode-tilknytning</h2>
+          <p class="muted small">Klik på et grundskema for at redigere det nedenfor, eller klik på en periode på rækken for at tilknytte skemaet til de uger. Import fra den gamle skema-app opretter altid et nyt grundskema uden at overskrive eksisterende skemaer eller uger.</p>
         </div>
         <div class="head-actions">
-          <select id="sel-active-tpl">
-            ${templates.map((t) => `<option value="${escapeHtml(t.id)}" ${t.id === activeTpl.id ? 'selected' : ''}>${escapeHtml(t.name)}</option>`).join('')}
-          </select>
-          <button type="button" class="btn btn-outline btn-sm" id="btn-rename-tpl" title="Omdøb det valgte grundskema">✏️ Omdøb</button>
-          ${
-            templates.length > 1 && activeTpl.id !== templates[0].id
-              ? `<button type="button" class="btn btn-danger-outline btn-sm" id="btn-delete-tpl" title="Fjern dette ekstra grundskema (kan gendannes fra Papirkurven)">🗑 Fjern</button>`
-              : ''
-          }
           <button type="button" class="btn btn-primary btn-sm" id="btn-new-tpl">+ Opret ekstra grundskema</button>
           <label class="btn btn-outline btn-sm" style="margin:0;cursor:pointer;flex-direction:row;" title="Opretter et nyt grundskema fra en Skema-JSON-fil uden at overskrive eksisterende skemaer eller uger">
             📥 Importér Skema-JSON
@@ -103,22 +94,73 @@ export function renderTemplatesView(body, store, sem, templates, _rerenderOvervi
         </div>
       </div>
 
-      <div class="inline-form" style="padding-top:.6rem;border-top:1px solid var(--border);">
-        <span class="small"><strong>Tilknyt "${escapeHtml(activeTpl.name)}" til periode:</strong></span>
-        ${periods
-          .map((p) => {
-            const normalInRange = (sem.weeks || []).filter(
-              (w) => w.week >= p.startWeek && w.week <= p.endWeek && w.kind === 'normal'
-            );
-            const assignedCount = normalInRange.filter(
-              (w) => (w.scheduleTemplateId || templates[0].id) === activeTpl.id
-            ).length;
-            const isAllActive = normalInRange.length > 0 && assignedCount === normalInRange.length;
+      <div class="tpl-stack-list">
+        ${templates
+          .map((t, idx) => {
+            const isSelected = t.id === activeTpl.id;
+            const assignedWeeks = (sem.weeks || [])
+              .filter((w) => w.kind === 'normal' && (w.scheduleTemplateId || templates[0].id) === t.id)
+              .map((w) => w.week)
+              .sort((a, b) => a - b);
+            const weekSummary =
+              assignedWeeks.length === 0
+                ? 'Ikke tilknyttet'
+                : assignedWeeks.length === 1
+                  ? `1 uge (U${assignedWeeks[0]})`
+                  : `${assignedWeeks.length} uger (U${assignedWeeks[0]}–${assignedWeeks[assignedWeeks.length - 1]})`;
+
+            const periodBtnsHtml = periods
+              .map((p) => {
+                const normalInRange = (sem.weeks || []).filter(
+                  (w) => w.week >= p.startWeek && w.week <= p.endWeek && w.kind === 'normal'
+                );
+                const assignedCount = normalInRange.filter(
+                  (w) => (w.scheduleTemplateId || templates[0].id) === t.id
+                ).length;
+                const isAllActive = normalInRange.length > 0 && assignedCount === normalInRange.length;
+                const isPartial = !isAllActive && assignedCount > 0;
+                const hasWeekHint = /uge\s*\d|\bU\d/i.test(p.name || '');
+                const label = hasWeekHint ? p.name : `${p.name} (U${p.startWeek}–${p.endWeek})`;
+                const partialTag = isPartial ? ` (${assignedCount}/${normalInRange.length})` : '';
+                return `
+                  <button
+                    type="button"
+                    class="btn btn-sm ${isAllActive ? 'btn-primary' : isPartial ? 'btn-outline tpl-per-partial' : 'btn-outline'} btn-assign-range"
+                    data-tpl-id="${escapeHtml(t.id)}"
+                    data-from="${p.startWeek}"
+                    data-to="${p.endWeek}"
+                    title="Tilknyt '${escapeHtml(t.name)}' til normale uger i ${escapeHtml(p.name)}"
+                  >
+                    ${isAllActive ? '✓ ' : ''}${escapeHtml(label)}${partialTag}
+                  </button>
+                `;
+              })
+              .join('');
+
             return `
-            <button type="button" class="btn btn-sm ${isAllActive ? 'btn-primary' : 'btn-outline'} btn-assign-range" data-from="${p.startWeek}" data-to="${p.endWeek}">
-              ${isAllActive ? '✓ ' : ''}${escapeHtml(p.name)} (U${p.startWeek}–${p.endWeek})
-            </button>
-          `;
+              <div class="tpl-stack-row ${isSelected ? 'is-active' : ''}" data-tpl-id="${escapeHtml(t.id)}">
+                <div class="tpl-stack-main">
+                  <button type="button" class="tpl-select-btn" data-tpl-id="${escapeHtml(t.id)}" title="Åbn og redigér dette grundskema nedenfor">
+                    <span class="tpl-radio-dot" aria-hidden="true">${isSelected ? '●' : '○'}</span>
+                    <span class="tpl-name">${escapeHtml(t.name)}</span>
+                    ${idx === 0 ? '<span class="badge badge-neutral">Standard</span>' : ''}
+                    <span class="badge ${assignedWeeks.length > 0 ? 'badge-info' : 'badge-neutral'}">${escapeHtml(weekSummary)}</span>
+                  </button>
+                  <div class="tpl-row-actions">
+                    <button type="button" class="btn btn-outline btn-sm btn-rename-tpl-row" data-tpl-id="${escapeHtml(t.id)}" title="Omdøb grundskema">✏️ Omdøb</button>
+                    ${
+                      templates.length > 1 && t.id !== templates[0].id
+                        ? `<button type="button" class="btn btn-danger-outline btn-sm btn-delete-tpl-row" data-tpl-id="${escapeHtml(t.id)}" title="Fjern dette ekstra grundskema (kan gendannes fra Papirkurven)">🗑 Fjern</button>`
+                        : ''
+                    }
+                  </div>
+                </div>
+                <div class="tpl-stack-periods">
+                  <span class="small muted">Perioder:</span>
+                  <div class="tpl-period-pills">${periodBtnsHtml}</div>
+                </div>
+              </div>
+            `;
           })
           .join('')}
       </div>
@@ -165,9 +207,13 @@ export function renderTemplatesView(body, store, sem, templates, _rerenderOvervi
     showToast(`Oprettede perioden "${fd.get('name')}"`);
   });
 
-  body.querySelector('#sel-active-tpl')?.addEventListener('change', (e) => {
-    ovFlowState.selectedTplId = e.target.value;
-    renderTemplatesView(body, store, sem, templates);
+  body.querySelectorAll('.tpl-select-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const tplId = /** @type {HTMLElement} */ (btn).dataset.tplId;
+      if (!tplId || tplId === ovFlowState.selectedTplId) return;
+      ovFlowState.selectedTplId = tplId;
+      renderTemplatesView(body, store, sem, templates);
+    });
   });
 
   body.querySelector('#btn-new-tpl')?.addEventListener('click', async () => {
@@ -178,28 +224,39 @@ export function renderTemplatesView(body, store, sem, templates, _rerenderOvervi
     showToast(`Oprettede "${created.name}"`);
   });
 
-  body.querySelector('#btn-rename-tpl')?.addEventListener('click', async () => {
-    const nextName = prompt('Nyt navn på grundskemaet:', activeTpl.name);
-    if (!nextName || !nextName.trim() || nextName.trim() === activeTpl.name) return;
-    await store.saveScheduleTemplate(activeTpl.id, null, nextName.trim());
-    showToast(`Omdøbte grundskema til "${nextName.trim()}"`);
+  body.querySelectorAll('.btn-rename-tpl-row').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const tplId = /** @type {HTMLElement} */ (btn).dataset.tplId;
+      const target = templates.find((t) => t.id === tplId) || activeTpl;
+      const nextName = prompt('Nyt navn på grundskemaet:', target.name);
+      if (!nextName || !nextName.trim() || nextName.trim() === target.name) return;
+      await store.saveScheduleTemplate(target.id, null, nextName.trim());
+      showToast(`Omdøbte grundskema til "${nextName.trim()}"`);
+    });
   });
 
-  body.querySelector('#btn-delete-tpl')?.addEventListener('click', async () => {
-    if (
-      !confirm(
-        `Vil du fjerne det ekstra grundskema "${activeTpl.name}"?\n\n(Eventuelle uger på dette skema skifter tilbage til "${templates[0].name}", og skemaet kan gendannes fra Papirkurven).`
-      )
-    ) {
-      return;
-    }
-    const deletedName = activeTpl.name;
-    ovFlowState.selectedTplId = templates[0].id;
-    const trash = await store.deleteScheduleTemplate(activeTpl.id);
-    showUndoToast(
-      `🗑 Fjernede grundskemaet "${deletedName}"`,
-      trash ? () => store.restoreTrashItem(trash.id) : null
-    );
+  body.querySelectorAll('.btn-delete-tpl-row').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const tplId = /** @type {HTMLElement} */ (btn).dataset.tplId;
+      const target = templates.find((t) => t.id === tplId);
+      if (!target || target.id === templates[0].id) return;
+      if (
+        !confirm(
+          `Vil du fjerne det ekstra grundskema "${target.name}"?\n\n(Eventuelle uger på dette skema skifter tilbage til "${templates[0].name}", og skemaet kan gendannes fra Papirkurven).`
+        )
+      ) {
+        return;
+      }
+      const deletedName = target.name;
+      if (ovFlowState.selectedTplId === target.id) {
+        ovFlowState.selectedTplId = templates[0].id;
+      }
+      const trash = await store.deleteScheduleTemplate(target.id);
+      showUndoToast(
+        `🗑 Fjernede grundskemaet "${deletedName}"`,
+        trash ? () => store.restoreTrashItem(trash.id) : null
+      );
+    });
   });
 
   body.querySelector('#inp-import-schedule')?.addEventListener('change', async (e) => {
@@ -238,10 +295,13 @@ export function renderTemplatesView(body, store, sem, templates, _rerenderOvervi
 
   body.querySelectorAll('.btn-assign-range').forEach((btn) => {
     btn.addEventListener('click', async () => {
+      const targetTplId = /** @type {HTMLElement} */ (btn).dataset.tplId || activeTpl.id;
+      const targetTpl = templates.find((t) => t.id === targetTplId) || activeTpl;
+      ovFlowState.selectedTplId = targetTpl.id;
       const from = Number(btn.dataset.from);
       const to = Number(btn.dataset.to);
-      await store.assignTemplateToWeekRange(from, to, activeTpl.id);
-      showToast(`"${activeTpl.name}" er nu aktivt for normaluger i uge ${from}–${to}`);
+      await store.assignTemplateToWeekRange(from, to, targetTpl.id);
+      showToast(`"${targetTpl.name}" er nu aktivt for normaluger i uge ${from}–${to}`);
     });
   });
 
