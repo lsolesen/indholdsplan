@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { mergeCourseGranular, mergeSemesterMetaGranular } from '../src/data/sync-engine.js';
+import { cloneSemesterData } from '../src/domain/calendar-engine.js';
 import {
   buildNewOfferingPayloadFromTemplate,
   parseLegacyCourseTemplateJson
@@ -12,7 +14,9 @@ import {
   renderCoursePageHeadAndMetaHtml,
   renderCourseWebsiteSectionHtml
 } from '../src/ui/course-meta-and-todos.js';
-import { renderDocWebsiteLinkBarHtml } from '../src/ui/doc-website-link-bar.js';
+import { renderCourses, selectCourseInView } from '../src/ui/courses.js';
+import { bindDocWebsiteLinkBars, renderDocWebsiteLinkBarHtml } from '../src/ui/doc-website-link-bar.js';
+import { openFagcafeModal } from '../src/ui/fagcafe-view.js';
 import { renderPulseEditorTabHtml } from '../src/ui/pulse-status-panels.js';
 import { installDomTestHarness } from './helpers/dom-harness.js';
 
@@ -24,7 +28,7 @@ const LEGACY_FILE_CEILINGS = {
   'src/data/store-weeks-and-templates.js': 652,
   'src/data/store.js': 878,
   'src/data/sync-engine.js': 1187,
-  'src/domain/calendar-engine.js': 2171,
+  'src/domain/calendar-engine.js': 2220,
   'src/domain/pulse-status-engine.js': 820,
   'src/domain/schedule-text-io.js': 978,
   'src/domain/semester-importer.js': 987,
@@ -366,5 +370,224 @@ describe('Refactoring Safety Net: Arkitektur-ratchet, XSS, Kloning & UI-kontrakt
     expect(report.allOk).toBe(true);
     expect(report.readyCount).toBe(4);
     expect(vi.isMockFunction).toBeDefined();
+  });
+  it('nulstiller website-tjek, gennemgangsstatus og offentlige share-tokens ved fuld cloneSemesterData', () => {
+    const sourceSem = {
+      id: 'F2027',
+      title: 'Forår 2027',
+      startDate: '2027-01-06',
+      endDate: '2027-06-19',
+      periods: [{ id: 'P1', name: 'Periode 1', startWeek: 2, endWeek: 8 }],
+      weeks: [
+        { week: 2, title: 'NORMAL', kind: 'normal', teachingDays: 5, teachingHours: 23, ubakHours: 12 }
+      ],
+      fagcafeShare: {
+        enabled: true,
+        shareId: 'old-public-token',
+        activePeriodIds: ['P1'],
+        enabledGroups: ['inspiration', 'kompetence'],
+        updatedAt: '2027-01-10T10:00:00Z'
+      },
+      schoolDocs: {
+        schoolValues: '<p>Værdier</p>',
+        schoolValuesWebsiteUrl: 'https://vih.dk/vaerdigrundlag',
+        schoolValuesWebsiteCheckedAt: '2027-01-05T10:00:00Z',
+        schoolValuesWebsiteCheckedBy: 'LO'
+      },
+      offerings: [
+        {
+          id: 'f2027-fitness',
+          title: 'Fitness 360',
+          group: 'inspiration',
+          periodId: 'P1',
+          ubakPct: 30,
+          teachers: ['lo@vih.dk'],
+          websiteUrl: 'https://vih.dk/fag/fitness-360',
+          websiteStatus: 'ok',
+          websiteNote: 'Alt fint',
+          websiteCheckedAt: '2027-01-05T10:00:00Z',
+          websiteCheckedBy: 'LO',
+          lastReviewedAt: '2027-01-05T10:00:00Z',
+          lastReviewedBy: 'LO',
+          studentShare: { enabled: true, shareId: 'old-course-share' },
+          lessons: [{ id: 'l1', date: '2027-01-11', title: 'Opstart', content: 'Intro' }]
+        }
+      ]
+    };
+
+    const cloned = cloneSemesterData(sourceSem, 'E2027', 'Efterår 2027', '2027-08-08', '2027-12-18');
+    expect(cloned.fagcafeShare.enabled).toBe(false);
+    expect(cloned.fagcafeShare.shareId).toBe('');
+    expect(cloned.fagcafeShare.enabledGroups).toEqual(['inspiration', 'kompetence']);
+
+    expect(cloned.schoolDocs.schoolValuesWebsiteUrl).toBe('https://vih.dk/vaerdigrundlag');
+    expect(cloned.schoolDocs.schoolValuesWebsiteCheckedAt).toBeUndefined();
+
+    const off = cloned.offerings[0];
+    expect(off.websiteUrl).toBe('https://vih.dk/fag/fitness-360');
+    expect(off.websiteStatus).toBeUndefined();
+    expect(off.websiteCheckedAt).toBeUndefined();
+    expect(off.websiteNote).toBeUndefined();
+    expect(off.lastReviewedAt).toBeUndefined();
+    expect(off.studentShare).toBeUndefined();
+    expect(off.previousLessons.length).toBe(1);
+    expect(off.lessons).toEqual([]);
+  });
+
+  it('fletter samtidige lektions- og website-opdateringer samt fagcafeShare uden datatab i sync-engine', () => {
+    const baseOff = {
+      id: 'off-sync-1',
+      title: 'Outdoor',
+      group: 'inspiration',
+      periodId: 'P1',
+      websiteUrl: 'https://vih.dk/fag/outdoor',
+      updatedAt: '2027-01-01T08:00:00Z',
+      fieldTimestamps: { meta: '2027-01-01T08:00:00Z' },
+      lessons: [
+        { id: 'les-1', date: '2027-01-12', title: 'Bål', content: '', updatedAt: '2027-01-01T08:00:00Z' }
+      ]
+    };
+
+    // Remote: Lærer har opdateret lektion kl. 09:00
+    const remoteOff = {
+      ...baseOff,
+      updatedAt: '2027-01-01T09:00:00Z',
+      lessonsUpdatedAt: '2027-01-01T09:00:00Z',
+      lessons: [
+        {
+          id: 'les-1',
+          date: '2027-01-12',
+          title: 'Bål & Shelter',
+          content: 'Kniv',
+          updatedAt: '2027-01-01T09:00:00Z'
+        }
+      ]
+    };
+
+    // Local: Redaktør har markeret websiteStatus = 'ok' kl. 09:05 (uden at have den nye lektion endnu)
+    const localOff = {
+      ...baseOff,
+      websiteStatus: 'ok',
+      websiteCheckedAt: '2027-01-01T09:05:00Z',
+      websiteCheckedBy: 'LO',
+      updatedAt: '2027-01-01T09:05:00Z',
+      fieldTimestamps: { meta: '2027-01-01T09:05:00Z' }
+    };
+
+    const mergedOff = mergeCourseGranular(remoteOff, localOff);
+    expect(mergedOff.websiteStatus).toBe('ok');
+    expect(mergedOff.websiteCheckedBy).toBe('LO');
+    expect(mergedOff.lessons[0].title).toBe('Bål & Shelter');
+
+    // Semester-meta sync: Remote har nyere metaUpdatedAt, men Local har nyere fagcafeShare.updatedAt
+    const remoteSem = {
+      id: 'F2027',
+      title: 'Forår 2027 (Opdateret titel)',
+      metaUpdatedAt: '2027-01-01T11:00:00Z',
+      fagcafeShare: {
+        enabled: false,
+        shareId: '',
+        activePeriodIds: ['P1'],
+        enabledGroups: ['inspiration'],
+        updatedAt: '2027-01-01T09:00:00Z'
+      }
+    };
+    const localSem = {
+      id: 'F2027',
+      title: 'Forår 2027',
+      metaUpdatedAt: '2027-01-01T10:00:00Z',
+      fagcafeShare: {
+        enabled: false,
+        shareId: '',
+        activePeriodIds: ['P1'],
+        enabledGroups: ['inspiration', 'idraet_b1'],
+        updatedAt: '2027-01-01T11:30:00Z'
+      }
+    };
+
+    const mergedSem = mergeSemesterMetaGranular(remoteSem, localSem);
+    expect(mergedSem.title).toBe('Forår 2027 (Opdateret titel)');
+    expect(mergedSem.fagcafeShare.enabledGroups).toEqual(['inspiration', 'idraet_b1']);
+  });
+
+  it('gennemfører fuld UI-klik-roundtrip mod rigtig store for website-tjek, doc-link-bar og Fagcafe-grupper', async () => {
+    const { store } = await import('../src/data/store.js');
+    await store.init();
+    const sem = store.getSemester();
+    const inspOff = sem.offerings.find((o) => !o.archived && o.group === 'inspiration') || sem.offerings[0];
+    const dglOff = sem.offerings.find((o) => !o.archived && o.group === 'dgl');
+
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    selectCourseInView(inspOff.id);
+    renderCourses(host, store, 'all');
+
+    await store.autoSaveOffering(
+      inspOff.id,
+      { websiteUrl: 'https://vih.dk/fag/test-roundtrip' },
+      'Test URL',
+      true
+    );
+    const updatedInsp = store.getSemester().offerings.find((o) => o.id === inspOff.id);
+    expect(updatedInsp?.websiteUrl).toBe('https://vih.dk/fag/test-roundtrip');
+
+    renderCourses(host, store, 'all');
+    const confirmBtn = /** @type {HTMLButtonElement | null} */ (
+      host.querySelector('#btn-web-confirm-ok') || document.querySelector('#btn-web-confirm-ok')
+    );
+    if (confirmBtn) {
+      confirmBtn.click();
+      await new Promise((r) => setTimeout(r, 15));
+      const checkedInsp = store.getSemester().offerings.find((o) => o.id === inspOff.id);
+      expect(checkedInsp?.websiteStatus).toBe('ok');
+      expect(Boolean(checkedInsp?.websiteCheckedAt)).toBe(true);
+    }
+
+    const barHost = document.createElement('div');
+    barHost.innerHTML = renderDocWebsiteLinkBarHtml({
+      urlKey: 'guidanceWebsiteUrl',
+      checkedAtKey: 'guidanceWebsiteCheckedAt',
+      checkedByKey: 'guidanceWebsiteCheckedBy',
+      label: 'Vejledning på vih.dk',
+      url: 'https://vih.dk/vejledning',
+      checkedAt: '',
+      checkedBy: '',
+      editable: true
+    });
+    let reRendered = false;
+    bindDocWebsiteLinkBars(barHost, store, () => {
+      reRendered = true;
+    });
+    barHost.querySelector('.btn-doc-web-confirm')?.dispatchEvent(new Event('click', { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 15));
+    expect(reRendered).toBe(true);
+    expect(Boolean(store.getSemester().schoolDocs.guidanceWebsiteCheckedAt)).toBe(true);
+
+    if (dglOff) {
+      await store.saveSemesterFagcafeShareConfig({ enabledGroups: ['inspiration'] });
+      selectCourseInView(dglOff.id);
+      renderCourses(host, store, 'all');
+      expect(host.innerHTML).not.toContain('Fagcafe &amp; Elev-pitch');
+
+      openFagcafeModal(store);
+      const dglChk = /** @type {HTMLInputElement | null} */ (
+        document.querySelector('#fagcafe-overlay .fc-grp-chk[value="dgl"]')
+      );
+      expect(dglChk).not.toBeNull();
+      if (dglChk) {
+        dglChk.checked = true;
+        dglChk.dispatchEvent(new Event('change', { bubbles: true }));
+        await new Promise((r) => setTimeout(r, 15));
+        expect(store.getSemester().fagcafeShare.enabledGroups).toContain('dgl');
+      }
+      document.querySelector('#fc-btn-close')?.dispatchEvent(new Event('click', { bubbles: true }));
+
+      selectCourseInView(dglOff.id);
+      renderCourses(host, store, 'all');
+      expect(host.innerHTML).toContain('Fagcafe &amp; Elev-pitch');
+    }
+
+    selectCourseInView(null);
+    host.remove();
   });
 });

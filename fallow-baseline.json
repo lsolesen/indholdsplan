@@ -13,21 +13,7 @@
   "unused_files": [
     "unused-file:src/types.js"
   ],
-  "unused_exports": [
-    "unused-export:src/ui/lesson-table-io.js:buildLessonsDelimitedString",
-    "unused-export:src/ui/lesson-table-io.js:parseFlexibleDateCell",
-    "unused-export:src/ui/lesson-table-io.js:parsePastedLessonsTable",
-    "unused-export:src/ui/lesson-table-io.js:simulateTableImport",
-    "unused-export:src/ui/lesson-table-io.js:splitDelimitedTable",
-    "unused-export:src/ui/links-helper.js:isSafeHttpOrMailtoUrl",
-    "unused-export:src/ui/palette-editor.js:renderPaletteEditorRowsHtml",
-    "unused-export:src/ui/proposals-bar.js:setSelectedProposalId",
-    "unused-export:src/ui/rich-editor.js:getRichEditorValue",
-    "unused-export:src/ui/visual-schedule.js:minutesToTime",
-    "unused-export:src/ui/visual-schedule.js:openBrandedWeekPrint",
-    "unused-export:src/ui/visual-schedule.js:snap15",
-    "unused-export:src/ui/visual-schedule.js:timeToMinutes"
-  ],
+  "unused_exports": [],
   "unused_types": [],
   "private_type_leaks": [],
   "deprecated_exports_in_use": [],

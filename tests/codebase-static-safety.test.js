@@ -153,6 +153,7 @@ describe('Codebase Static Safety Gate: TypeScript checkJs, Syntax, DOM IDs & Sto
   it('overholder eksplicitte modul- og DOM-kontrakter mellem udskilte UI-filer og store-facaden', () => {
     const strictUiModules = [
       'src/ui/course-meta-and-todos.js',
+      'src/ui/doc-website-link-bar.js',
       'src/ui/course-prose-and-stories.js',
       'src/ui/course-lessons-toolbar.js',
       'src/ui/course-lessons-cards.js',

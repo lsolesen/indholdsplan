@@ -687,6 +687,17 @@ export function mergeSemesterMetaGranular(remoteSem, localSem) {
     out.teacherEmploymentOverridesUpdatedAt = remoteSem.teacherEmploymentOverridesUpdatedAt;
   }
 
+  // Flet fagcafeShare på sit eget updatedAt-tidsstempel (uafhængigt af metaUpdatedAt)
+  if (localSem.fagcafeShare || remoteSem.fagcafeShare) {
+    const lFcTs = localSem.fagcafeShare?.updatedAt || '';
+    const rFcTs = remoteSem.fagcafeShare?.updatedAt || '';
+    if (localSem.fagcafeShare && (!remoteSem.fagcafeShare || lFcTs >= rFcTs)) {
+      out.fagcafeShare = structuredCloneSafe(localSem.fagcafeShare);
+    } else if (remoteSem.fagcafeShare) {
+      out.fagcafeShare = structuredCloneSafe(remoteSem.fagcafeShare);
+    }
+  }
+
   return out;
 }
 

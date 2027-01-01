@@ -1317,6 +1317,25 @@ export function cloneSemesterData(sourceSemester, newId, newTitle, newStartDate,
   copy.flyttedage = [];
   copy.teacherEmploymentOverrides = {};
   delete copy.teacherEmploymentOverridesUpdatedAt;
+  if (copy.fagcafeShare && typeof copy.fagcafeShare === 'object') {
+    copy.fagcafeShare = {
+      enabled: false,
+      shareId: '',
+      activePeriodIds: [],
+      enabledGroups: Array.isArray(copy.fagcafeShare.enabledGroups)
+        ? [...copy.fagcafeShare.enabledGroups]
+        : ['inspiration'],
+      updatedAt: new Date().toISOString()
+    };
+  }
+  if (copy.schoolDocs && typeof copy.schoolDocs === 'object') {
+    delete copy.schoolDocs.schoolValuesWebsiteCheckedAt;
+    delete copy.schoolDocs.schoolValuesWebsiteCheckedBy;
+    delete copy.schoolDocs.guidanceWebsiteCheckedAt;
+    delete copy.schoolDocs.guidanceWebsiteCheckedBy;
+    delete copy.schoolDocs.mentorWebsiteCheckedAt;
+    delete copy.schoolDocs.mentorWebsiteCheckedBy;
+  }
 
   const sParts = newStartDate.split('-').map(Number);
   const eParts = newEndDate.split('-').map(Number);
@@ -1381,22 +1400,34 @@ export function cloneSemesterData(sourceSemester, newId, newTitle, newStartDate,
   copy.lawChecklist = (copy.lawChecklist || []).map((item) => ({ ...item, checked: false }));
   copy.offerings = (copy.offerings || [])
     .filter((o) => !o.archived)
-    .map((o) => ({
-      ...o,
-      id: `${newId.toLowerCase()}-${o.id.split('-').slice(1).join('-')}`,
-      previousLessons: (o.lessons || []).filter((l) => !l.archived && !l.benched && !l.cancelled),
-      lessons: [],
-      updatedAt: new Date().toISOString(),
-      revisions: [
-        {
-          id: `rev-clone-${Date.now()}`,
-          timestamp: new Date().toISOString(),
-          user: 'system',
-          note: `Klonet fra ${sourceSemester.id}`,
-          snapshot: { ubakPct: o.ubakPct, teachers: o.teachers, lessons: [] }
-        }
-      ]
-    }));
+    .map((o) => {
+      const {
+        lastReviewedAt: _lrAt,
+        lastReviewedBy: _lrBy,
+        websiteStatus: _wSt,
+        websiteNote: _wNote,
+        websiteCheckedAt: _wAt,
+        websiteCheckedBy: _wBy,
+        studentShare: _sShare,
+        ...restOff
+      } = o;
+      return {
+        ...restOff,
+        id: `${newId.toLowerCase()}-${o.id.split('-').slice(1).join('-')}`,
+        previousLessons: (o.lessons || []).filter((l) => !l.archived && !l.benched && !l.cancelled),
+        lessons: [],
+        updatedAt: new Date().toISOString(),
+        revisions: [
+          {
+            id: `rev-clone-${Date.now()}`,
+            timestamp: new Date().toISOString(),
+            user: 'system',
+            note: `Klonet fra ${sourceSemester.id}`,
+            snapshot: { ubakPct: o.ubakPct, teachers: o.teachers, lessons: [] }
+          }
+        ]
+      };
+    });
   return copy;
 }
 

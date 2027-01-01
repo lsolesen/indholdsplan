@@ -68,7 +68,7 @@ export function renderDocWebsiteLinkBarHtml({
 /**
  * Binder gem af URL + bekræftelsesknap for alle `.doc-web-link-bar` i containeren.
  * @param {HTMLElement} container
- * @param {any} store
+ * @param {{ currentUser?: { id?: string, name?: string, initials?: string } | null, saveSchoolDocs: (patch: Record<string, any>) => Promise<any> }} store
  * @param {() => void} onAfterChange
  */
 export function bindDocWebsiteLinkBars(container, store, onAfterChange) {
