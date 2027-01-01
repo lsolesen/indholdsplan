@@ -159,6 +159,7 @@ export function renderVisualScheduleGridHtml({
                   const holName = iso ? holidayMap.get(iso) : '';
                   const dSt = dayStatusMap[d.key];
                   const isOff = dSt?.kind === 'off_day';
+                  const isOutsideSem = dSt?.kind === 'outside_semester';
                   const isAlt = dSt?.kind === 'alt_program';
                   const isHolClosed = dSt?.kind === 'holiday';
                   const isSpecDay = dSt?.kind === 'special_day';
@@ -186,15 +187,16 @@ export function renderVisualScheduleGridHtml({
                     !dc.fullDay &&
                     !isHolClosed &&
                     !isOff &&
+                    !isOutsideSem &&
                     !isCrossTravel;
                   const warnTitle = `Advarsel: Kun ${dc.count}/2 krævede måltidssider (før/efter måltid) har skemabrikker på ${d.label} — klik for forklaring`;
 
-                  const showCog = mode === 'week_override' && onToggleOffDay && !isSpecDay;
+                  const showCog = mode === 'week_override' && onToggleOffDay && !isSpecDay && !isOutsideSem;
                   const cogActive = Boolean(isOff || isAlt || (holName && !isHolClosed));
                   const vInfo = viggoByDay[d.key];
                   const showViggo = Boolean(vInfo && vInfo.showDot);
 
-                  return `<div class="vsched-col-head ${isHolClosed || isOff ? 'is-holiday-col' : ''} ${isSpecDay || isAlt || isCrossTravel ? 'is-specday-col' : ''}">
+                  return `<div class="vsched-col-head ${isHolClosed || isOff || isOutsideSem ? 'is-holiday-col' : ''} ${isSpecDay || isAlt || isCrossTravel ? 'is-specday-col' : ''}">
                   <div class="vcol-clean-header ${showCog ? 'has-cog' : ''}">
                     ${
                       showMealWarn || showViggo
@@ -258,6 +260,7 @@ export function renderVisualScheduleGridHtml({
                   }
                   ${isAlt ? `<div class="vcol-altprog-tag" title="Normalfag udgår — eleverne har alternativt program">🔄 ${escapeHtml(dSt.label)}</div>` : ''}
                   ${isOff ? `<div class="vcol-offday-tag" title="Undervisningsfri / Restitutionsdag">🏖️ ${escapeHtml(dSt.label)}</div>` : ''}
+                  ${isOutsideSem ? `<div class="vcol-offday-tag" title="Uden for kursusperioden">📅 ${escapeHtml(dSt.label)}</div>` : ''}
                   ${isSpecDay ? `<button type="button" class="vcol-specday-tag btn-jump-specday" data-swid="${escapeHtml(dSt.specialWeekId)}" title="Klik for at redigere ${escapeHtml(dSt.label)}">${escapeHtml(dSt.icon)} ${escapeHtml(dSt.shortLabel)} ↗</button>` : ''}
                   ${isCrossTravel ? `<button type="button" class="vcol-travel-tag is-start btn-jump-specday" style="width:100%;border:none;cursor:pointer;" data-swid="${escapeHtml(dSt.specialWeekId)}" title="${escapeHtml(dSt.label)} — klik for at åbne forløbet">${escapeHtml(dSt.icon)} ${escapeHtml(dSt.shortLabel)} ↗</button>` : ''}
                 </div>`;
@@ -288,7 +291,8 @@ export function renderVisualScheduleGridHtml({
                   const primaryDayBlocks = dayBlocks.filter((b) => !b._isStaffOverlay);
                   const nonPauseBlocks = primaryDayBlocks.filter((b) => b.type !== 'pause');
                   const dSt = dayStatusMap[d.key];
-                  const isClosedDay = dSt?.kind === 'holiday' || dSt?.kind === 'off_day';
+                  const isClosedDay =
+                    dSt?.kind === 'holiday' || dSt?.kind === 'off_day' || dSt?.kind === 'outside_semester';
                   const isAltDay = dSt?.kind === 'alt_program';
                   const isCrossTravelDay = dSt?.kind === 'cross_week_travel';
                   return `
@@ -301,9 +305,9 @@ export function renderVisualScheduleGridHtml({
                       if (isClosedDay && dayBlocks.length === 0) {
                         return `
                           <div class="vsched-closed-day-card">
-                            <div class="vcdc-icon">${dSt.kind === 'holiday' ? '🎉' : '🏖️'}</div>
+                            <div class="vcdc-icon">${dSt.kind === 'holiday' ? '🎉' : dSt.kind === 'outside_semester' ? '📅' : '🏖️'}</div>
                             <div class="vcdc-title">${escapeHtml(dSt.label)}</div>
-                            <div class="vcdc-sub">Undervisningsfri</div>
+                            <div class="vcdc-sub">${dSt.kind === 'outside_semester' ? 'Uden for kursusperioden' : 'Undervisningsfri'}</div>
                             ${dSt.kind === 'off_day' && onToggleOffDay ? `<button type="button" class="btn btn-sm btn-outline vcol-off-toggle" data-day="${d.key}" style="margin-top:.45rem;font-size:.71rem;pointer-events:auto;">↺ Genåbn normaldag</button>` : ''}
                           </div>
                         `;

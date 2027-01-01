@@ -12,6 +12,7 @@ import {
 } from '../domain/calendar-engine.js';
 import { formatFlyttedagLabel, getFlyttedagForWeekDay } from '../domain/flyttedage-engine.js';
 import { summarizeSubTracksHoursAndUbak } from '../domain/special-week-tracks.js';
+import { mountMissingSpecialWeekCard } from './overview-missing-special-week.js';
 import { ovFlowState } from './overview-state.js';
 import {
   bindProposalsBar,
@@ -730,6 +731,8 @@ export function mountOverviewWeekScheduleHost({
       saveScheduleTarget: saveInlineSwScheduleTarget,
       flushKey: 'ov::sw_modules'
     });
+  } else if (isSpecialWeek) {
+    mountMissingSpecialWeekCard({ host, belowHost, store, sem, activeWeek, rerenderWeekView });
   } else {
     const wkProposals = activeWeek.proposals || [];
     const activePropId = getSelectedProposalId('week', activeWeek.week, wkProposals);

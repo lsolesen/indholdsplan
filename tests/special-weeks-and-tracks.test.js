@@ -1062,3 +1062,187 @@ describe('UI-advarsel på delvise start- og slutdage i særskema', () => {
     expect(presWarnMatches).toHaveLength(1);
   });
 });
+
+describe('Kursusperiode-afgrænsning & specialuge uden oprettet forløb (Uge 32 INTROUGE-scenariet)', () => {
+  it('tømmer dage før semester.startDate og efter semester.endDate i normaluge-skemaet', async () => {
+    const {
+      buildEffectiveNormalWeekSchedule,
+      computeVisualScheduleStats,
+      evaluateDayViggoStatus,
+      getWeekDatesMap
+    } = await import('../src/domain/calendar-engine.js');
+    const { renderVisualScheduleGridHtml } = await import('../src/ui/visual-schedule-grid.js');
+
+    const baseSched = [
+      {
+        id: 'm1',
+        day: 'man',
+        start: '08:00',
+        end: '09:30',
+        title: 'Idræt 1',
+        type: 'undervisning',
+        ubakPct: 25
+      },
+      {
+        id: 't1',
+        day: 'tir',
+        start: '08:45',
+        end: '10:00',
+        title: 'DGL',
+        type: 'undervisning',
+        ubakPct: 100
+      },
+      {
+        id: 'f1',
+        day: 'fre',
+        start: '10:00',
+        end: '11:50',
+        title: 'Kompetencefag',
+        type: 'undervisning',
+        ubakPct: 40
+      },
+      {
+        id: 's1',
+        day: 'son',
+        start: '14:00',
+        end: '16:00',
+        title: 'Ankomst & Velkomst',
+        type: 'samvaer',
+        ubakPct: 0
+      }
+    ];
+
+    // Efterårskursus 2026 starter søndag 2026-08-09 (sidste dag i Uge 32)
+    const sem = {
+      id: 'E2026',
+      startDate: '2026-08-09',
+      endDate: '2026-12-19',
+      holidays: [],
+      specialWeeks: [],
+      weeks: [{ week: 32, kind: 'normal', title: 'OPSTART', offDays: {} }]
+    };
+
+    const eff = buildEffectiveNormalWeekSchedule(sem, sem.weeks[0], baseSched, baseSched);
+    expect(eff.dayStatusMap.man?.kind).toBe('outside_semester');
+    expect(eff.dayStatusMap.man?.label).toBe('Før kursusstart');
+    expect(eff.dayStatusMap.fre?.kind).toBe('outside_semester');
+    expect(eff.dayStatusMap.lor?.kind).toBe('outside_semester');
+    expect(eff.dayStatusMap.son).toBeUndefined();
+    expect(eff.blocks.map((b) => b.title)).toEqual(['Ankomst & Velkomst']);
+
+    const stats = computeVisualScheduleStats(baseSched, undefined, baseSched, null, sem, sem.weeks[0]);
+    expect(stats.hours).toBe(0);
+    expect(stats.samvaerHours).toBe(2);
+    expect(stats.daysCount).toBe(0);
+
+    const viggoMon = evaluateDayViggoStatus({
+      mode: 'week_override',
+      dayKey: 'man',
+      isoDate: '2026-08-03',
+      dayStatus: eff.dayStatusMap.man,
+      annotatedDayBlocks: [],
+      baseDayBlocks: baseSched.filter((b) => b.day === 'man')
+    });
+    expect(viggoMon.showDot).toBe(false);
+
+    const days = [
+      { key: 'man', label: 'Mandag' },
+      { key: 'son', label: 'Søndag' }
+    ];
+    const gridHtml = renderVisualScheduleGridHtml({
+      days,
+      stats,
+      datesMap: getWeekDatesMap(sem, 32),
+      holidayMap: new Map(),
+      dayStatusMap: eff.dayStatusMap,
+      travelMeta: null,
+      mode: 'week_override',
+      onToggleOffDay: () => {},
+      viggoByDay: { man: viggoMon },
+      totalHeight: 700,
+      hoursArr: [7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18],
+      pxPerHour: 48,
+      annotatedItems: eff.blocks,
+      previewAudience: 'staff',
+      startH: 7,
+      semester: sem,
+      weekNum: 32,
+      readOnly: false
+    });
+    expect(gridHtml).toContain('Før kursusstart');
+    expect(gridHtml).not.toContain('class="day-check-dot is-warn" data-day="man"');
+    expect(gridHtml).not.toContain('class="vcol-cog-btn vcol-cog-float" data-day="man"');
+  });
+
+  it('falder IKKE tilbage til normalugens grundskema når en specialuge mangler et forløb i sem.specialWeeks', async () => {
+    const { installDomTestHarness } = await import('./helpers/dom-harness.js');
+    installDomTestHarness();
+    const { mountOverviewWeekScheduleHost } = await import('../src/ui/overview-week-schedule-host.js');
+
+    const body = document.createElement('div');
+    body.innerHTML = '<div id="wk-visual-host"></div><div id="wk-extra-below-host"></div>';
+
+    let createdPayload = null;
+    let rerendered = 0;
+    const store = {
+      currentUser: { id: 'lo@vih.dk' },
+      state: { teachers: [] },
+      addSpecialWeek: async (payload) => {
+        createdPayload = payload;
+        return { id: 'sw-created-u32', ...payload };
+      },
+      updateWeek: async () => {}
+    };
+
+    mountOverviewWeekScheduleHost({
+      body,
+      store,
+      sem: {
+        id: 'E2026',
+        title: 'Efterårskursus 2026',
+        startDate: '2026-08-09',
+        endDate: '2026-12-19',
+        weeks: [{ week: 32, kind: 'temauge', title: 'INTROUGE' }],
+        specialWeeks: []
+      },
+      templates: [],
+      weeks: [{ week: 32, kind: 'temauge', title: 'INTROUGE' }],
+      activeWeek: { week: 32, kind: 'temauge', title: 'INTROUGE' },
+      matchingSpecials: [],
+      weekChecklist: [],
+      tpl: {
+        id: 'tpl-1',
+        name: 'Grundskema',
+        schedule: [
+          {
+            id: 'b1',
+            day: 'man',
+            start: '08:00',
+            end: '09:30',
+            title: 'Idræt 1',
+            type: 'undervisning',
+            ubakPct: 25
+          }
+        ]
+      },
+      activePeriods: [],
+      isSpecialWeek: true,
+      rerenderWeekView: () => {
+        rerendered += 1;
+      }
+    });
+
+    expect(body.querySelector('#normal-wk-editor')).toBeNull();
+    expect(body.innerHTML).not.toContain('Idræt 1');
+    expect(body.innerHTML).toContain('Intet forløb oprettet for Uge 32 (INTROUGE)');
+
+    body.querySelector('#btn-create-missing-sw')?.dispatchEvent(new Event('click', { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 15));
+
+    expect(createdPayload?.week).toBe(32);
+    expect(createdPayload?.category).toBe('temauge');
+    expect(createdPayload?.startDate).toBe('2026-08-09');
+    expect(createdPayload?.endDate).toBe('2026-08-09');
+    expect(rerendered).toBe(1);
+  });
+});

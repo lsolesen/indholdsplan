@@ -484,6 +484,8 @@ export function buildEffectiveNormalWeekSchedule(
     (Array.isArray(baseSchedule) ? baseSchedule : []).map((x) => x?.id).filter(Boolean)
   );
   const datesMap = getWeekDatesMap(semester, weekObj.week);
+  const semStartIso = isCompleteIsoDate(semester.startDate) ? semester.startDate.trim() : '';
+  const semEndIso = isCompleteIsoDate(semester.endDate) ? semester.endDate.trim() : '';
   const holidayMap = new Map((semester.holidays || []).map((h) => [h.date, h.name]));
   const offDays = weekObj.offDays || {};
   const activeHolidayDays = weekObj.activeHolidayDays || {};
@@ -492,6 +494,14 @@ export function buildEffectiveNormalWeekSchedule(
   for (const dk of ['man', 'tir', 'ons', 'tor', 'fre', 'lor', 'son']) {
     const iso = datesMap[dk];
     if (!iso) continue;
+    if ((semStartIso && iso < semStartIso) || (semEndIso && iso > semEndIso)) {
+      dayStatusMap[dk] = {
+        kind: 'outside_semester',
+        label: semStartIso && iso < semStartIso ? 'Før kursusstart' : 'Efter kursusslut',
+        isoDate: iso
+      };
+      continue;
+    }
     const holName = holidayMap.get(iso) || '';
     const dayModeEntry = normalizeWeekDayModeEntry(offDays[dk]);
     const specialDays = getSpecialDaysForIsoDate(semester, iso).filter(
@@ -596,7 +606,7 @@ export function buildEffectiveNormalWeekSchedule(
       continue;
     }
 
-    if (st.kind === 'holiday' || st.kind === 'off_day') {
+    if (st.kind === 'holiday' || st.kind === 'off_day' || st.kind === 'outside_semester') {
       if (isExplicitSpecialModeBlock) {
         outBlocks.push({ ...b, _overwrites: [], _mealOverlapMin: 0 });
       }
@@ -1711,7 +1721,9 @@ export function evaluateDayViggoStatus({
   if (mode === 'special') {
     needsViggo = true;
   } else {
-    if (dayStatus) {
+    if (dayStatus?.kind === 'outside_semester') {
+      needsViggo = visibleBlocks.length > 0;
+    } else if (dayStatus) {
       needsViggo = true;
     } else if (isAlternateTemplate) {
       needsViggo = true;

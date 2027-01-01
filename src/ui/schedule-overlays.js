@@ -31,7 +31,11 @@ function resolvePresentationDetailText(b, link) {
 }
 
 function isOffTag(dSt) {
-  return dSt?.kind === 'off_day' ? `<div class="vcol-offday-tag">🏖️ ${escapeHtml(dSt.label)}</div>` : '';
+  return dSt?.kind === 'outside_semester'
+    ? `<div class="vcol-offday-tag">📅 ${escapeHtml(dSt.label)}</div>`
+    : dSt?.kind === 'off_day'
+      ? `<div class="vcol-offday-tag">🏖️ ${escapeHtml(dSt.label)}</div>`
+      : '';
 }
 
 function renderViggoDotHtml(vInfo) {
@@ -122,7 +126,7 @@ export function renderDayCheckInfoModal({ dKey, daysList, dayChecksMap, dStatusM
   };
   const iso = datesMap ? datesMap[dKey] : '';
   const dSt = dStatusMap?.[dKey];
-  const isClosed = dSt?.kind === 'holiday' || dSt?.kind === 'off_day';
+  const isClosed = dSt?.kind === 'holiday' || dSt?.kind === 'off_day' || dSt?.kind === 'outside_semester';
   const boxCls = dc.fullDay ? 'is-ok' : isClosed ? 'is-neutral' : 'is-warn';
   const statusHeadline = dc.fullDay
     ? '✓ Opfyldt: Tæller som 1 hel undervisningsdag'
@@ -182,7 +186,7 @@ function renderPresentationColHeadHtml(
   const dc = stats.dayChecks[d.key] || { fullDay: false };
   const iso = datesMap ? datesMap[d.key] : '';
   const dSt = dStatusMap?.[d.key];
-  const isClosed = dSt?.kind === 'holiday' || dSt?.kind === 'off_day';
+  const isClosed = dSt?.kind === 'holiday' || dSt?.kind === 'off_day' || dSt?.kind === 'outside_semester';
   const isCrossTravel = dSt?.kind === 'cross_week_travel';
   const isSpec = dSt?.kind === 'special_day';
   const isAlt = dSt?.kind === 'alt_program';
@@ -530,7 +534,8 @@ export function renderPresentationOverlayHtml({
               const dayBlocks = visibleBlocks.filter((b) => b.day === d.key);
               const presLayoutMap = computeDayBlocksSideBySideLayout(dayBlocks);
               const dSt = dStatusMap?.[d.key];
-              const isClosed = dSt?.kind === 'holiday' || dSt?.kind === 'off_day';
+              const isClosed =
+                dSt?.kind === 'holiday' || dSt?.kind === 'off_day' || dSt?.kind === 'outside_semester';
               return `
               <div class="vpresent-day-col ${isClosed ? 'is-holiday-drop' : ''}" style="height:${pTotalH}px;">
                 ${pHours
@@ -541,9 +546,9 @@ export function renderPresentationOverlayHtml({
                   isClosed && dayBlocks.length === 0
                     ? `
                   <div class="vsched-closed-day-card">
-                    <div class="vcdc-icon">${dSt.kind === 'holiday' ? '🎉' : '🏖️'}</div>
+                    <div class="vcdc-icon">${dSt.kind === 'holiday' ? '🎉' : dSt.kind === 'outside_semester' ? '📅' : '🏖️'}</div>
                     <div class="vcdc-title" style="font-size:.98rem;">${escapeHtml(dSt.label)}</div>
-                    <div class="vcdc-sub">Undervisningsfri</div>
+                    <div class="vcdc-sub">${dSt.kind === 'outside_semester' ? 'Uden for kursusperioden' : 'Undervisningsfri'}</div>
                   </div>
                 `
                     : ''
