@@ -180,21 +180,14 @@ export function renderCourseWeekMatrixHtml({
                 `;
               }
 
-              const renderIrregularRow = (isSubRow) => `
+              const renderIrregularRow = (lessonsList) => `
                 <tr class="lwm-week-row lwm-irregular-row" data-matrix-wk="${wRow.week}" style="background:#fffbeb;">
                   <td class="lwm-td-wk" style="background:#fef3c7;border-left:3px solid #f59e0b;">
-                    ${
-                      isSubRow
-                        ? '<span class="small muted" title="Afvigende dag i ugen">✨</span>'
-                        : `<span class="lwm-wk-num">${wRow.week === 99 ? '—' : wRow.week}</span><div class="small" style="font-size:.66rem;color:#92400e;font-weight:700;margin-top:2px;">Særlig</div>`
-                    }
+                    <span class="lwm-wk-num">${wRow.week === 99 ? '—' : wRow.week}</span>
                   </td>
                   <td colspan="${cols.length}" class="lwm-td-cell" style="background:#fffbeb;">
-                    <div class="small" style="color:#92400e;font-weight:600;margin-bottom:.4rem;">
-                      ✨ ${wRow.specialWeekObj ? escapeHtml(wRow.specialWeekObj.title) : 'Særlig uge / afvigende dage'}
-                    </div>
                     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:.55rem;">
-                      ${wRow.extraLessons
+                      ${lessonsList
                         .map((les) =>
                           renderMatrixLessonCellHtml({
                             les,
@@ -215,7 +208,20 @@ export function renderCourseWeekMatrixHtml({
               `;
 
               if (!hasStdLessons && hasExtraLessons) {
-                return renderIrregularRow(false);
+                return renderIrregularRow(wRow.extraLessons);
+              }
+
+              // Hvis ugen har tomme stam-kolonner, lægges afvigende dage ind i dem fremfor en ny række
+              const remainingExtra = [...wRow.extraLessons];
+              /** @type {Map<string, any>} */
+              const placedExtraByCol = new Map();
+              if (remainingExtra.length > 0) {
+                for (const col of cols) {
+                  if (remainingExtra.length === 0) break;
+                  if ((wRow.cellsByCol.get(col.key) || []).length === 0) {
+                    placedExtraByCol.set(col.key, remainingExtra.shift());
+                  }
+                }
               }
 
               return `
@@ -226,6 +232,24 @@ export function renderCourseWeekMatrixHtml({
                   ${cols
                     .map((col) => {
                       const cellLessons = wRow.cellsByCol.get(col.key) || [];
+                      if (cellLessons.length === 0 && placedExtraByCol.has(col.key)) {
+                        const extraLes = placedExtraByCol.get(col.key);
+                        return `
+                          <td class="lwm-td-cell" style="background:#fffbeb;border-left:3px solid #f59e0b;">
+                            ${renderMatrixLessonCellHtml({
+                              les: extraLes,
+                              col,
+                              offering,
+                              courseTeachers,
+                              lessonAlerts,
+                              todayIso,
+                              tMap,
+                              isReadMode,
+                              showWeekdayInDate: true
+                            })}
+                          </td>
+                        `;
+                      }
                       if (cellLessons.length === 0) {
                         return '<td class="lwm-td-cell is-empty-day-cell"><span class="small muted">—</span></td>';
                       }
@@ -250,7 +274,7 @@ export function renderCourseWeekMatrixHtml({
                     })
                     .join('')}
                 </tr>
-                ${hasExtraLessons ? renderIrregularRow(true) : ''}
+                ${remainingExtra.length > 0 ? renderIrregularRow(remainingExtra) : ''}
               `;
             })
             .join('')}
@@ -286,6 +310,9 @@ function renderMatrixLessonCellHtml({
     .join(', ');
   const compactInits = activeList.map((v) => tMap.get(v)?.initials || v).join('/') || '—';
   const differsFromColTime = Boolean((les.time || '').trim());
+  const wdShortMap = { man: 'Man', tir: 'Tir', ons: 'Ons', tor: 'Tor', fre: 'Fre', lor: 'Lør', son: 'Søn' };
+  const wdPrefix =
+    showWeekdayInDate && les.date ? `${wdShortMap[getDayKeyFromIso(les.date) || ''] || ''} ` : '';
   const shortDate =
     (les.date || '').split('-').length === 3
       ? `${les.date.slice(8, 10)}/${les.date.slice(5, 7)}`
@@ -303,7 +330,7 @@ function renderMatrixLessonCellHtml({
     return `
       <div class="lwm-cell-box is-read ${isCancelled ? 'is-cancelled-day' : ''} ${isToday ? 'is-today-lesson' : ''}" data-lid="${escapeHtml(les.id)}">
         <div class="lwm-cell-top">
-          <span class="lwm-date-tag">${escapeHtml(shortDate)}${differsFromColTime ? ` · kl. ${escapeHtml(les.time.replace('-', '–'))}` : ''}</span>
+          <span class="lwm-date-tag">${escapeHtml(`${wdPrefix}${shortDate}`.trim())}${differsFromColTime ? ` · kl. ${escapeHtml(les.time.replace('-', '–'))}` : ''}</span>
           ${compactInits !== '—' ? `<strong class="lwm-inits-txt">${escapeHtml(compactInits)}</strong>` : ''}
         </div>
         ${
@@ -334,7 +361,7 @@ function renderMatrixLessonCellHtml({
         <div class="lwm-cell-top-left">
           ${!isCancelled && !isEmpty ? `<span class="les-drag-handle" draggable="true" data-drag-lid="${escapeHtml(les.id)}" title="Træk emnet til en anden dato eller over på Bænken">⠿</span>` : ''}
           <button type="button" class="lwm-meta-pill btn-toggle-daycard-meta ${isCancelled ? 'is-struck' : ''}" title="Klik for at rette dato, klokkeslæt, undervisere eller aflysning">
-            <span>${escapeHtml(shortDate)}</span>
+            <span>${escapeHtml(`${wdPrefix}${shortDate}`.trim())}</span>
             ${differsFromColTime ? `<strong>kl. ${escapeHtml(les.time.replace('-', '–'))}</strong>` : ''}
           </button>
           ${!isCancelled ? `<button type="button" class="lwm-inits-btn daycard-inits-pill btn-toggle-daycard-meta" title="Klik for at vælge underviser(e) på denne gang">${escapeHtml(compactInits)}</button>` : ''}
@@ -396,9 +423,9 @@ function renderMatrixLessonCellHtml({
           : `
             <input type="text" class="les-title lwm-title-inp" value="${escapeHtml(les.title)}" placeholder="Overskrift / tema..." />
             <textarea class="les-content full-w lwm-desc-inp" rows="${contentLines}" placeholder="Indhold, aktiviteter, noter...">${escapeHtml(les.content || '')}</textarea>
-            <div class="les-tnote-box ${(les.teacherNote || '').trim() ? '' : 'hidden'}" data-tnote-box="${escapeHtml(les.id)}" style="margin-top:.35rem;padding:.4rem .5rem;background:#fffbeb;border:1px dashed #f59e0b;border-radius:6px;">
-              <div class="small" style="color:#92400e;font-weight:600;margin-bottom:.15rem;">🔒 Lærernote <span style="font-weight:400;opacity:.85;">(kun for lærere)</span></div>
-              <textarea class="les-teacher-note full-w" rows="${(les.teacherNote || '').trim() ? 2 : 1}" placeholder="Egne noter, udstyr, husk..." style="background:transparent;border:none;padding:0;resize:vertical;font-size:.82rem;color:#78350f;outline:none;">${escapeHtml(les.teacherNote || '')}</textarea>
+            <div class="les-tnote-box ${(les.teacherNote || '').trim() ? '' : 'hidden'}" data-tnote-box="${escapeHtml(les.id)}" title="Privat lærernote (kun for lærere — kommer ikke i PDF)" style="position:relative;margin-top:.35rem;padding:.35rem 1.65rem .35rem .5rem;background:#fffbeb;border:1px dashed #f59e0b;border-radius:6px;">
+              <span aria-hidden="true" style="position:absolute;top:5px;right:7px;font-size:.78rem;opacity:.7;pointer-events:none;">🔒</span>
+              <textarea class="les-teacher-note full-w" rows="${(les.teacherNote || '').trim() ? 2 : 1}" placeholder="Privat lærernote..." style="background:transparent;border:none;padding:0;resize:vertical;font-size:.82rem;color:#78350f;outline:none;display:block;">${escapeHtml(les.teacherNote || '')}</textarea>
             </div>
             <input type="hidden" class="les-links-data" value="${escapeHtml(JSON.stringify(lesLinks))}" />
             ${
