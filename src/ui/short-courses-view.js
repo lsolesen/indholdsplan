@@ -35,17 +35,8 @@ import {
   renderShortCourseWeekTeacherSchedulesWorkspace
 } from './short-course-teacher-schedule.js';
 import { renderWeekSharedFrameWorkspace } from './short-course-week-frames.js';
+import { persistScUiState, scUiState } from './short-courses-ui-state.js';
 import { escapeHtml, showToast, teacherNames } from './utils.js';
-
-const scUiState = {
-  subTab: 'courses', // 'courses' | 'framework' | 'compliance'
-  dashboardStepFilter: 'all',
-  selectedCourseId: /** @type {string | null} */ (null),
-  editingWeekFrame:
-    /** @type {{ weekKey: string, frameId: string, returnCourseId: string | null } | null} */ (null),
-  viewingWeekTeachers: /** @type {{ weekKey: string, teacherId: string } | null} */ (null),
-  showExternalTeachersModal: false
-};
 
 export function selectShortCourseSubTab(
   subTab,
@@ -61,6 +52,7 @@ export function selectShortCourseSubTab(
       scUiState.editingWeekFrame = null;
       scUiState.viewingWeekTeachers = null;
     }
+    persistScUiState();
   }
 }
 
@@ -80,6 +72,7 @@ export function openShortCourseByAnnualId(store, yearId, annualCourseId) {
   scUiState.editingWeekFrame = null;
   scUiState.viewingWeekTeachers = null;
   scUiState.selectedCourseId = found ? found.id : null;
+  persistScUiState();
 }
 
 function buildShortCourseWeekEntries(reports) {
@@ -152,6 +145,7 @@ async function promptAndCreateNamedWeekFrame(store, yearDoc, weekKey, weekNum, d
 }
 
 export function renderShortCoursesView(container, store) {
+  persistScUiState();
   const yearDoc = store.getShortCourseYear();
   const apYear = store.getAnnualPlansMap()[yearDoc.id] || null;
   const overview = summarizeShortCourseYearOverview(
@@ -310,6 +304,7 @@ export function renderShortCoursesView(container, store) {
       return;
     }
     scUiState.selectedCourseId = null;
+    persistScUiState();
   }
 
   presenceService.updateLocalContext({
