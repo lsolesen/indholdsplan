@@ -1246,26 +1246,6 @@ export function analyzeOfferingSchedule(semester, offering, activeLessons, perio
     if (Array.isArray(wObj.overrideSchedule) && wObj.overrideSchedule.length > 0) {
       const annotated = annotateWeekDisruptions(wObj.overrideSchedule, baseSched);
       const sameDayBlocks = annotated.filter((b) => b.day === dayKey);
-      const overlappingDisruption = sameDayBlocks.find((b) => {
-        if (
-          !b._isDisruption &&
-          blockMatchesOfferingGroup(b.title, offering.group, offering.title, targetBlock)
-        )
-          return false;
-        if (b.type === 'pause' && MEAL_REGEX.test((b.title || '').trim())) return false;
-        const bRange = { start: parseTimeToMin(b.start), end: parseTimeToMin(b.end) };
-        return rangesOverlap(lesRange, bRange);
-      });
-
-      if (overlappingDisruption) {
-        lessonAlerts.set(les.id, {
-          type: 'auto_cancelled',
-          source: 'forstyrrelse',
-          text: `Overskrevet af: ${overlappingDisruption.title} (${overlappingDisruption.start}–${overlappingDisruption.end})`
-        });
-        continue;
-      }
-
       const baseMine = baseSched.filter((b) =>
         blockMatchesOfferingGroup(b.title, offering.group, offering.title, targetBlock)
       );
@@ -1276,6 +1256,29 @@ export function analyzeOfferingSchedule(semester, offering, activeLessons, perio
           blockMatchesOfferingGroup(b.title, offering.group, offering.title, targetBlock) &&
           rangesOverlap(lesRange, { start: parseTimeToMin(b.start), end: parseTimeToMin(b.end) })
       );
+
+      const overlappingDisruption = inOverride
+        ? null
+        : sameDayBlocks.find((b) => {
+            if (b._isOverwritten || b.staffOnly) return false;
+            if (b.type === 'pause' || b.type === 'praktisk') return false;
+            if (
+              !b._isDisruption &&
+              blockMatchesOfferingGroup(b.title, offering.group, offering.title, targetBlock)
+            )
+              return false;
+            const bRange = { start: parseTimeToMin(b.start), end: parseTimeToMin(b.end) };
+            return rangesOverlap(lesRange, bRange);
+          });
+
+      if (overlappingDisruption) {
+        lessonAlerts.set(les.id, {
+          type: 'auto_cancelled',
+          source: 'forstyrrelse',
+          text: `Overskrevet af: ${overlappingDisruption.title} (${overlappingDisruption.start}–${overlappingDisruption.end})`
+        });
+        continue;
+      }
       const inBase = baseMine.find(
         (b) =>
           b.day === dayKey &&
