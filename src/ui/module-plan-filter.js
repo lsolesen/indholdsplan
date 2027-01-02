@@ -155,7 +155,8 @@ export function renderModulePlanFilterPillsHtml(eligibleModules, scopeKey = 'def
   }
   blockTypesByScope.set(scopeKey, typeMap);
 
-  let active = activeFilterByScope.get(scopeKey) || 'all';
+  let active = activeFilterByScope.get(scopeKey) || (uvCnt > 0 ? 'undervisning' : 'all');
+  if (active === 'undervisning' && uvCnt === 0) active = 'all';
   if (active === 'samvaer' && samvaerCnt === 0) active = 'all';
   if (active === 'frivillig' && frivilligCnt === 0) active = 'all';
   activeFilterByScope.set(scopeKey, active);

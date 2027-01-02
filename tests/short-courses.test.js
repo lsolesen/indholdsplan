@@ -24,7 +24,7 @@ import {
 import { createInitialSeed } from './helpers/seed-fixtures.js';
 
 describe('24. Korte Højskolekurser: Krydsskema, Fælles ugeramme, Årsrammer, Ministerie-tjekliste & 3 QR-profiler (v61)', () => {
-  it('beregner Krydsskema med 90-minutters netto-krav, fratrækker måltidspauser og summerer 2 halve grænsedage til 1 hel dag', () => {
+  it('beregner Krydsskema med 90-minutters netto-krav, fratrækker måltidspauser og tæller kun hele dage (ingen 0,5-dage)', () => {
     const cols = [
       { key: 'd_2027-07-03', label: 'Lør 03/07', isoDate: '2027-07-03' },
       { key: 'd_2027-07-04', label: 'Søn 04/07', isoDate: '2027-07-04' },
@@ -130,16 +130,16 @@ describe('24. Korte Højskolekurser: Krydsskema, Fælles ugeramme, Årsrammer, M
     ];
 
     const kr = evaluateKrydsskemaForSchedule(sched, cols);
-    expect(kr.dayRows[0].dayCredit).toBe(0.5);
-    expect(kr.dayRows[1].afternoonMin).toBe(75);
+    expect(kr.dayRows[0].dayCredit).toBe(0);
+    expect(kr.dayRows[1].afternoonMin).toBe(45);
     expect(kr.dayRows[1].afternoonCross).toBe(false);
     expect(kr.dayRows[1].eveningCross).toBe(true);
     expect(kr.dayRows[1].dayCredit).toBe(1);
-    expect(kr.dayRows[4].dayCredit).toBe(0.5);
+    expect(kr.dayRows[4].dayCredit).toBe(0);
     // 3 fulde dage + 2 halve grænsedage = 4 hele undervisningsdage!
     expect(kr.fullDaysOnly).toBe(3);
-    expect(kr.halfDaysCount).toBe(2);
-    expect(kr.effectiveTeachingDays).toBe(4);
+    expect(kr.halfDaysCount).toBe(0);
+    expect(kr.effectiveTeachingDays).toBe(3);
   });
 
   it('evaluerer Uge 27 Outdoor & Familiehøjskole (inkl. Fælles ugeramme, Voksen-/Børnespor, årsramme-overstyring & 3 QR-profiler)', () => {
@@ -529,5 +529,83 @@ describe('Korte kurser: Afdelings-sync, Sæson-årsrammer, Eksterne timelærere 
     expect(pubDoc?.subKind).toBe('teacher_week');
     expect(JSON.stringify(pubDoc)).not.toContain('dina@vih.dk');
     expect(JSON.stringify(pubDoc)).toContain('Mads Musik');
+  });
+
+  it('bruger dagens faktiske frokost/aftensmad som kryds-skillelinjer, beregner dags-UBAK og kræver kun fælles aktivitet på ankomst/afrejse', () => {
+    const cols = [
+      { key: '2027-07-03', label: 'Lørdag', isoDate: '2027-07-03' },
+      { key: '2027-07-04', label: 'Søndag', isoDate: '2027-07-04' },
+      { key: '2027-07-05', label: 'Mandag', isoDate: '2027-07-05' },
+      { key: '2027-07-06', label: 'Tirsdag', isoDate: '2027-07-06' }
+    ];
+    const sched = [
+      // Ankomstdag: kun et fælles måltid -> hasSharedActivity = true, dayCredit = 0
+      {
+        id: 'a1',
+        day: '2027-07-03',
+        start: '18:00',
+        end: '19:00',
+        title: 'Aftensmad',
+        type: 'pause',
+        ubakPct: 0
+      },
+      // Dag med sen frokost kl. 13:00–13:45 og modul kl. 11:15–12:45 (90 min FØR frokost, selvom det slutter efter 12:00)
+      {
+        id: 'b1',
+        day: '2027-07-04',
+        start: '11:15',
+        end: '12:45',
+        title: 'Formiddagsmodul',
+        type: 'undervisning',
+        ubakPct: 100
+      },
+      {
+        id: 'b2',
+        day: '2027-07-04',
+        start: '13:00',
+        end: '13:45',
+        title: 'Frokost',
+        type: 'pause',
+        ubakPct: 0
+      },
+      {
+        id: 'b3',
+        day: '2027-07-04',
+        start: '14:00',
+        end: '15:30',
+        title: 'Eftermiddagsmodul',
+        type: 'undervisning',
+        ubakPct: 50
+      },
+      {
+        id: 'b4',
+        day: '2027-07-04',
+        start: '18:30',
+        end: '19:15',
+        title: 'Aftensmad',
+        type: 'pause',
+        ubakPct: 0
+      }
+      // Afrejsedag uden noget som helst
+    ];
+
+    const kr = evaluateKrydsskemaForSchedule(sched, cols);
+    expect(kr.dayRows[0].isBoundaryDay).toBe(true);
+    expect(kr.dayRows[0].hasSharedActivity).toBe(true);
+    expect(kr.dayRows[0].dayCredit).toBe(0);
+
+    expect(kr.dayRows[1].morningMin).toBe(90);
+    expect(kr.dayRows[1].morningCross).toBe(true);
+    expect(kr.dayRows[1].afternoonMin).toBe(90);
+    expect(kr.dayRows[1].afternoonCross).toBe(true);
+    expect(kr.dayRows[1].crossCount).toBe(2);
+    expect(kr.dayRows[1].dayCredit).toBe(1);
+    expect(kr.dayRows[1].uvHours).toBe(3);
+    expect(kr.dayRows[1].ubakHours).toBe(2.3);
+    expect(kr.dayRows[1].ubakPct).toBe(75);
+
+    expect(kr.dayRows[3].isBoundaryDay).toBe(true);
+    expect(kr.dayRows[3].hasSharedActivity).toBe(false);
+    expect(kr.effectiveTeachingDays).toBe(1);
   });
 });

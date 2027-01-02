@@ -39,6 +39,7 @@ import {
   renderProposalsBarHtml
 } from './proposals-bar.js';
 import { bindRichEditors, createRichEditorHtml, sanitizeHtmlBasic } from './rich-editor.js';
+import { bindShortCourseModTeacherPicker } from './sc-mod-teacher-picker.js';
 import { openShortCourseShareModal } from './share-modal.js';
 import { openShortCourseOfficialPrint } from './short-course-print.js';
 import {
@@ -717,12 +718,12 @@ function mountShortCourseInteractiveZone({ zoneEl, store, courseId, onOpenShared
             <thead>
               <tr>
                 <th>Kursusdag</th>
-                <th style="text-align:center;">Formiddag (&lt;12)<br/><small>Krav ≥ 90 min</small></th>
-                <th style="text-align:center;">Eftermiddag (12–18)<br/><small>Krav ≥ 90 min</small></th>
-                <th style="text-align:center;">Aften (18–24)<br/><small>Krav ≥ 90 min</small></th>
+                <th style="text-align:center;">Før frokost<br/><small>Krav ≥ 90 min</small></th>
+                <th style="text-align:center;">Mellem frokost &amp; aftensmad<br/><small>Krav ≥ 90 min</small></th>
+                <th style="text-align:center;">Efter aftensmad<br/><small>Krav ≥ 90 min</small></th>
                 <th style="text-align:center;">UV-timer</th>
+                <th style="text-align:center;">UBAK</th>
                 <th style="text-align:center;">Pæd. samvær</th>
-                <th style="text-align:center;">Dags-værdi</th>
               </tr>
             </thead>
             <tbody>
@@ -731,12 +732,12 @@ function mountShortCourseInteractiveZone({ zoneEl, store, courseId, onOpenShared
                   (dr) => `
                 <tr>
                   <td><strong>${escapeHtml(dr.label)}</strong> ${dr.isoDate ? `<span class="muted">(${escapeHtml(formatShortDayMonth(dr.isoDate))})</span>` : ''}${dr.isBoundaryDay ? ' <span class="small muted">[Ankomst/Afrejse]</span>' : ''}</td>
-                  <td style="text-align:center;">${dr.morningCross ? `<span class="badge badge-ok">✕ ${dr.morningMin}m</span>` : dr.morningMin > 0 ? `<span class="small muted">${dr.morningMin}m (mangler ${90 - dr.morningMin}m)</span>` : '—'}</td>
-                  <td style="text-align:center;">${dr.afternoonCross ? `<span class="badge badge-ok">✕ ${dr.afternoonMin}m</span>` : dr.afternoonMin > 0 ? `<span class="small muted">${dr.afternoonMin}m (mangler ${90 - dr.afternoonMin}m)</span>` : '—'}</td>
-                  <td style="text-align:center;">${dr.eveningCross ? `<span class="badge badge-ok">✕ ${dr.eveningMin}m</span>` : dr.eveningMin > 0 ? `<span class="small muted">${dr.eveningMin}m (mangler ${90 - dr.eveningMin}m)</span>` : '—'}</td>
+                  <td style="text-align:center;">${dr.morningCross ? `<span class="badge badge-ok">✕ ${dr.morningMin}m</span>` : dr.morningMin > 0 ? `<span class="small muted">${dr.morningMin}m${!dr.isBoundaryDay && dr.crossCount < 2 ? ` (mangler ${90 - dr.morningMin}m)` : ''}</span>` : '—'}</td>
+                  <td style="text-align:center;">${dr.afternoonCross ? `<span class="badge badge-ok">✕ ${dr.afternoonMin}m</span>` : dr.afternoonMin > 0 ? `<span class="small muted">${dr.afternoonMin}m${!dr.isBoundaryDay && dr.crossCount < 2 ? ` (mangler ${90 - dr.afternoonMin}m)` : ''}</span>` : '—'}</td>
+                  <td style="text-align:center;">${dr.eveningCross ? `<span class="badge badge-ok">✕ ${dr.eveningMin}m</span>` : dr.eveningMin > 0 ? `<span class="small muted">${dr.eveningMin}m${!dr.isBoundaryDay && dr.crossCount < 2 ? ` (mangler ${90 - dr.eveningMin}m)` : ''}</span>` : '—'}</td>
                   <td style="text-align:center;"><strong>${dr.uvHours} t.</strong></td>
+                  <td style="text-align:center;">${dr.uvHours > 0 ? `<strong>${dr.ubakHours} t.</strong> <span class="small muted">(${dr.ubakPct}%)</span>` : '—'}</td>
                   <td style="text-align:center;">${dr.samvaerHours} t.</td>
-                  <td style="text-align:center;"><strong>${String(dr.dayCredit).replace('.', ',')} dag</strong></td>
                 </tr>
               `
                 )
@@ -870,7 +871,7 @@ function mountShortCourseInteractiveZone({ zoneEl, store, courseId, onOpenShared
                         </div>
 
                         <div class="lcard3-expanded daycard-simple">
-                          <div class="daycard-head">
+                          <div class="daycard-head" style="flex-wrap:wrap;gap:.45rem;">
                             <div class="daycard-head-left" style="flex-wrap:wrap;">
                               <button type="button" class="lcard3-fold-btn" data-toggle-scmod="${escapeHtml(m.id)}">▾</button>
                               <span class="daycard-dt-pill"><strong>${escapeHtml(m.start)}–${escapeHtml(m.end)}</strong></span>
@@ -886,11 +887,7 @@ function mountShortCourseInteractiveZone({ zoneEl, store, courseId, onOpenShared
                                 <span>%</span>
                               </label>
                             </div>
-                          </div>
-
-                          <div class="daycard-meta-drawer" style="padding:.3rem .65rem;">
-                            <span class="small muted" style="font-weight:700;">Undervisere:</span>
-                            <div class="init-picker sc-mod-init-picker">
+                            <div class="init-picker sc-mod-init-picker" style="margin-left:auto;align-items:center;">
                               ${[
                                 ...chipPool,
                                 ...allActiveTeachers.filter(
@@ -904,21 +901,15 @@ function mountShortCourseInteractiveZone({ zoneEl, store, courseId, onOpenShared
                                   return `<button type="button" class="init-chip sc-mod-tchip ${on ? 'is-on' : ''}" data-val="${escapeHtml(t.id)}" title="${escapeHtml(t.name)}${t.isSeasonExternal ? ' (Ekstern)' : ''}">${escapeHtml(t.initials)}</button>`;
                                 })
                                 .join('')}
-                              <select class="sc-mod-add-teacher-sel" style="font-size:.75rem;padding:2px 5px;max-width:165px;" title="Tilføj anden eller ekstern underviser">
-                                <option value="">+ Anden / ekstern...</option>
-                                ${allActiveTeachers
-                                  .filter(
-                                    (t) =>
-                                      !chipPool.some((cp) => cp.id === t.id) &&
-                                      !modTeachers.includes(t.id) &&
-                                      !modTeachers.includes(t.initials)
-                                  )
-                                  .map(
-                                    (t) =>
-                                      `<option value="${escapeHtml(t.id)}">${escapeHtml(t.initials)} — ${escapeHtml(t.name)}${t.isSeasonExternal ? ' (Ekstern)' : ''}</option>`
-                                  )
-                                  .join('')}
-                              </select>
+                              <div class="sc-tsearch-wrap" style="position:relative;display:inline-flex;">
+                                <input type="text"
+                                       class="sc-mod-add-teacher-inp"
+                                       placeholder="+ Søg / ny lærer..."
+                                       aria-label="Søg eller opret underviser"
+                                       autocomplete="off"
+                                       style="font-size:.75rem;padding:2px 7px;width:142px;" />
+                                <div class="sc-tsearch-menu hidden" style="position:absolute;right:0;top:calc(100% + 4px);min-width:250px;max-height:220px;overflow-y:auto;z-index:50;background:#fff;border:1px solid #cbd5e1;border-radius:8px;box-shadow:0 8px 24px rgba(15,23,42,.14);"></div>
+                              </div>
                             </div>
                           </div>
 
@@ -1495,35 +1486,37 @@ function mountShortCourseInteractiveZone({ zoneEl, store, courseId, onOpenShared
       });
     });
 
-    const addModTSel = /** @type {HTMLSelectElement | null} */ (
-      card.querySelector('.sc-mod-add-teacher-sel')
-    );
-    addModTSel?.addEventListener('change', () => {
-      const val = addModTSel.value;
-      if (!val) return;
-      const tObj = tMap.get(val);
-      if (tObj) {
-        const picker = card.querySelector('.sc-mod-init-picker');
-        const newChip = document.createElement('button');
-        newChip.type = 'button';
-        newChip.className = 'init-chip sc-mod-tchip is-on';
-        newChip.dataset.val = tObj.id;
-        newChip.title = tObj.name;
-        newChip.textContent = tObj.initials;
-        newChip.addEventListener('click', () => {
-          newChip.classList.toggle('is-on');
-          markDirty(card);
-          syncSummary();
-          clearTimeout(modTimer);
-          modTimer = setTimeout(() => collectAndSaveMods(true), 450);
-        });
-        picker?.insertBefore(newChip, addModTSel);
-        addModTSel.querySelector(`option[value="${CSS.escape(val)}"]`)?.remove();
+    bindShortCourseModTeacherPicker(card, {
+      allActiveTeachers,
+      yearDocId: yrDoc.id,
+      store,
+      onSelectTeacher: (tObj) => {
+        tMap.set(tObj.id, tObj);
+        const existingChip = card.querySelector(`.sc-mod-tchip[data-val="${CSS.escape(tObj.id)}"]`);
+        if (existingChip) {
+          existingChip.classList.add('is-on');
+        } else {
+          const picker = card.querySelector('.sc-mod-init-picker');
+          const searchWrap = card.querySelector('.sc-tsearch-wrap');
+          const newChip = document.createElement('button');
+          newChip.type = 'button';
+          newChip.className = 'init-chip sc-mod-tchip is-on';
+          newChip.dataset.val = tObj.id;
+          newChip.title = `${tObj.name}${tObj.isSeasonExternal ? ' (Ekstern)' : ''}`;
+          newChip.textContent = tObj.initials;
+          newChip.addEventListener('click', () => {
+            newChip.classList.toggle('is-on');
+            markDirty(card);
+            syncSummary();
+            clearTimeout(modTimer);
+            modTimer = setTimeout(() => collectAndSaveMods(true), 450);
+          });
+          picker?.insertBefore(newChip, searchWrap);
+        }
+        markDirty(card);
+        syncSummary();
+        collectAndSaveMods(true);
       }
-      addModTSel.value = '';
-      markDirty(card);
-      syncSummary();
-      collectAndSaveMods(false);
     });
 
     card.querySelector('.sc-mod-type-sel')?.addEventListener('change', () => {

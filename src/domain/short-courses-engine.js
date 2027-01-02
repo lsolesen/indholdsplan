@@ -528,14 +528,25 @@ export function evaluateKrydsskemaForSchedule(effectiveSchedule, dayColumns) {
   const dayRows = cols.map((col, idx) => {
     const isBoundaryDay = cols.length >= 4 && (idx === 0 || idx === cols.length - 1);
     const dayBlocks = blocks.filter((b) => b && b.day === col.key);
-    const pauses = dayBlocks
-      .filter((b) => b.type === 'pause')
-      .map((p) => [timeToMinutes(p.start), timeToMinutes(p.end)]);
+    const pauseBlocks = dayBlocks.filter((b) => b.type === 'pause');
+    const pauses = pauseBlocks.map((p) => [timeToMinutes(p.start), timeToMinutes(p.end)]);
+
+    const findMeal = (re, lo, hi) =>
+      pauseBlocks.find((b) => re.test(String(b.title || ''))) ||
+      pauseBlocks.find((b) => {
+        const m = timeToMinutes(b.start);
+        return m >= lo && m <= hi;
+      });
+    const lunchBlk = findMeal(/frokost|middagsmad|lunch/i, 660, 870);
+    const dinnerBlk = findMeal(/aftensmad|dinner/i, 990, 1200);
+    const lunchSplit = lunchBlk ? timeToMinutes(lunchBlk.start) : 12 * 60;
+    const dinnerSplit = dinnerBlk ? timeToMinutes(dinnerBlk.start) : 18 * 60;
 
     let morningMin = 0;
     let afternoonMin = 0;
     let eveningMin = 0;
     let dayUvMin = 0;
+    let dayUbakMin = 0;
     let daySamvaerMin = 0;
 
     for (const b of dayBlocks) {
@@ -545,9 +556,9 @@ export function evaluateKrydsskemaForSchedule(effectiveSchedule, dayColumns) {
       if (bEnd <= bStart) continue;
 
       const windows = [
-        { key: 'morning', wStart: 0, wEnd: 12 * 60 },
-        { key: 'afternoon', wStart: 12 * 60, wEnd: 18 * 60 },
-        { key: 'evening', wStart: 18 * 60, wEnd: 24 * 60 }
+        { key: 'morning', wStart: 0, wEnd: lunchSplit },
+        { key: 'afternoon', wStart: lunchSplit, wEnd: dinnerSplit },
+        { key: 'evening', wStart: dinnerSplit, wEnd: 24 * 60 }
       ];
 
       let netBlockMin = 0;
@@ -570,9 +581,11 @@ export function evaluateKrydsskemaForSchedule(effectiveSchedule, dayColumns) {
       }
 
       if (b.type === 'undervisning') {
+        const wMin = netBlockMin * (Number(b.ubakPct ?? 0) / 100);
         dayUvMin += netBlockMin;
+        dayUbakMin += wMin;
         uvMinutesTotal += netBlockMin;
-        ubakMinutesWeighted += netBlockMin * (Number(b.ubakPct ?? 0) / 100);
+        ubakMinutesWeighted += wMin;
       } else {
         daySamvaerMin += netBlockMin;
         samvaerMinutesTotal += netBlockMin;
@@ -584,18 +597,17 @@ export function evaluateKrydsskemaForSchedule(effectiveSchedule, dayColumns) {
     const eveningCross = eveningMin >= 90;
     const crossCount = (morningCross ? 1 : 0) + (afternoonCross ? 1 : 0) + (eveningCross ? 1 : 0);
 
-    let dayCredit = 0;
-    if (crossCount >= 2) {
-      dayCredit = 1.0;
-    } else if (crossCount === 1 && isBoundaryDay) {
-      dayCredit = 0.5;
-    }
+    const dayCredit = crossCount >= 2 ? 1.0 : 0;
+    const hasSharedActivity = dayBlocks.some(
+      (b) => !b.staffOnly && (b.type === 'undervisning' || b.type === 'samvaer' || b.type === 'pause')
+    );
 
     return {
       key: col.key,
       label: col.label,
       isoDate: col.isoDate || '',
       isBoundaryDay,
+      hasSharedActivity,
       morningMin,
       afternoonMin,
       eveningMin,
@@ -605,15 +617,16 @@ export function evaluateKrydsskemaForSchedule(effectiveSchedule, dayColumns) {
       crossCount,
       dayCredit,
       uvHours: round1(dayUvMin / 60),
+      ubakHours: round1(dayUbakMin / 60),
+      ubakPct: dayUvMin > 0 ? round1((dayUbakMin / dayUvMin) * 100) : 0,
       samvaerHours: round1(daySamvaerMin / 60)
     };
   });
 
   const rawDayCredits = dayRows.reduce((s, r) => s + r.dayCredit, 0);
-  const halfDaysCount = dayRows.filter((r) => r.dayCredit === 0.5).length;
+  const halfDaysCount = 0;
   const fullDaysOnly = dayRows.filter((r) => r.dayCredit === 1.0).length;
-  const pairedFromHalves = Math.floor(halfDaysCount / 2);
-  const effectiveTeachingDays = fullDaysOnly + pairedFromHalves;
+  const effectiveTeachingDays = fullDaysOnly;
 
   const uvHours = round1(uvMinutesTotal / 60);
   const ubakHours = round1(ubakMinutesWeighted / 60);
@@ -824,7 +837,7 @@ export function evaluateShortCourseCompliance(course, yearDoc, teachersList = []
       title: `5. Krydsskema & hele undervisningsdage (krav: min. ${reqDays} hele dage á ≥ 2×1,5 t.)`,
       lawRef: 'Tilskudsbekendtgørelsen § 12, stk. 2',
       ok: daysOk,
-      evidence: `${minDaysTrack.kryds.effectiveTeachingDays} hele dage dokumenteret (${minDaysTrack.kryds.fullDaysOnly} fulde dage${minDaysTrack.kryds.halfDaysCount >= 2 ? ' + 2 halve ankomst-/afrejsedage = 1 hel dag' : ''}).`
+      evidence: `${minDaysTrack.kryds.effectiveTeachingDays} hele dage dokumenteret (krav: min. ${reqDays} hele dage med ≥ 2 krydser på hver sin side af et måltid).`
     },
     {
       id: 'sc-law-6',

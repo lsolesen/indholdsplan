@@ -110,12 +110,12 @@ function renderSingleCourseMinistryPrintHtml(course, yearDoc, teachersList, incl
             <thead>
               <tr>
                 <th>Dag &amp; Dato</th>
-                <th style="text-align:center;">Formiddag (&lt;12)<br/><small>≥ 90 min</small></th>
-                <th style="text-align:center;">Eftermiddag (12–18)<br/><small>≥ 90 min</small></th>
-                <th style="text-align:center;">Aften (18–24)<br/><small>≥ 90 min</small></th>
+                <th style="text-align:center;">Før frokost<br/><small>≥ 90 min</small></th>
+                <th style="text-align:center;">Mellem frokost &amp; aftensmad<br/><small>≥ 90 min</small></th>
+                <th style="text-align:center;">Efter aftensmad<br/><small>≥ 90 min</small></th>
                 <th style="text-align:center;">UV-timer</th>
+                <th style="text-align:center;">UBAK</th>
                 <th style="text-align:center;">Pæd. samvær</th>
-                <th style="text-align:center;">Dags-værdi</th>
               </tr>
             </thead>
             <tbody>
@@ -128,8 +128,8 @@ function renderSingleCourseMinistryPrintHtml(course, yearDoc, teachersList, incl
                   <td style="text-align:center;">${dr.afternoonCross ? `<strong>✕</strong> (${dr.afternoonMin}m)` : dr.afternoonMin ? `(${dr.afternoonMin}m)` : '—'}</td>
                   <td style="text-align:center;">${dr.eveningCross ? `<strong>✕</strong> (${dr.eveningMin}m)` : dr.eveningMin ? `(${dr.eveningMin}m)` : '—'}</td>
                   <td style="text-align:center;">${dr.uvHours} t.</td>
+                  <td style="text-align:center;">${dr.uvHours > 0 ? `${dr.ubakHours} t. (${dr.ubakPct}%)` : '—'}</td>
                   <td style="text-align:center;">${dr.samvaerHours} t.</td>
-                  <td style="text-align:center;"><strong>${String(dr.dayCredit).replace('.', ',')} dag</strong></td>
                 </tr>
               `
                 )
@@ -138,9 +138,9 @@ function renderSingleCourseMinistryPrintHtml(course, yearDoc, teachersList, incl
             <tfoot>
               <tr style="background:#f8fafc;font-weight:700;">
                 <td colspan="4">SAMLET FOR KURSET (${escapeHtml(tr.trackName)})</td>
-                <td style="text-align:center;">${tr.kryds.uvHours} t. (${tr.kryds.ubakPct}% UBAK)</td>
+                <td style="text-align:center;">${tr.kryds.uvHours} t.</td>
+                <td style="text-align:center;">${tr.kryds.ubakHours} t. (${tr.kryds.ubakPct}%)</td>
                 <td style="text-align:center;">${tr.kryds.samvaerHours} t.</td>
-                <td style="text-align:center;">${tr.kryds.effectiveTeachingDays} hele dage</td>
               </tr>
             </tfoot>
           </table>
