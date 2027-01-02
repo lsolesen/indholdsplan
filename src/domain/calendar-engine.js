@@ -2089,28 +2089,72 @@ export function computeVisualScheduleStats(
     dayChecks[dk] = { morning: false, afternoon: false, evening: false, count: 0, fullDay: false };
   }
 
+  /** @type {Map<string, any[]>} */
+  const blocksByDay = new Map();
   for (const b of annotated) {
-    if (b._isOverwritten || b.staffOnly) continue;
-    const sMin = parseTimeToMin(b.start || '08:00');
-    const eMin = parseTimeToMin(b.end || '08:00');
-    const netMin = Math.max(0, eMin - sMin - (b._mealOverlapMin || 0));
-    const dur = netMin / 60;
+    if (!b || !b.day) continue;
+    if (!blocksByDay.has(b.day)) blocksByDay.set(b.day, []);
+    blocksByDay.get(b.day)?.push(b);
+  }
 
-    if ((b.type === 'undervisning' || b.type === 'samvaer') && netMin > 0) {
-      if (!dayChecks[b.day]) {
-        dayChecks[b.day] = { morning: false, afternoon: false, evening: false, count: 0, fullDay: false };
+  for (const [dk, dayBlocks] of blocksByDay.entries()) {
+    const mealMask = new Uint8Array(1440);
+    const uvCount = new Uint8Array(1440);
+    const uvUbakSum = new Float32Array(1440);
+    const samMask = new Uint8Array(1440);
+
+    for (const b of dayBlocks) {
+      if (b.type === 'pause' && MEAL_REGEX.test((b.title || '').trim())) {
+        const sM = Math.max(0, Math.min(1440, parseTimeToMin(b.start || '08:00') ?? 0));
+        const eM = Math.max(0, Math.min(1440, parseTimeToMin(b.end || '08:00') ?? 0));
+        for (let m = sM; m < eM; m++) mealMask[m] = 1;
       }
-      if (sMin < 12 * 60) dayChecks[b.day].morning = true;
-      if (eMin > 12 * 60 + 30 && sMin < 17 * 60 + 30) dayChecks[b.day].afternoon = true;
-      if (eMin > 18 * 60 || sMin >= 18 * 60) dayChecks[b.day].evening = true;
     }
 
-    if (b.type === 'undervisning') {
-      hours += dur;
-      ubakHours += dur * (Number(b.ubakPct || 0) / 100);
-    } else if (b.type === 'samvaer') {
-      samvaerHours += dur;
+    for (const b of dayBlocks) {
+      if (b._isOverwritten || b.staffOnly) continue;
+      const sMin = Math.max(0, Math.min(1440, parseTimeToMin(b.start || '08:00') ?? 0));
+      const eMin = Math.max(0, Math.min(1440, parseTimeToMin(b.end || '08:00') ?? 0));
+      const netMin = Math.max(0, eMin - sMin - (b._mealOverlapMin || 0));
+
+      if ((b.type === 'undervisning' || b.type === 'samvaer') && netMin > 0) {
+        if (!dayChecks[dk]) {
+          dayChecks[dk] = { morning: false, afternoon: false, evening: false, count: 0, fullDay: false };
+        }
+        if (sMin < 12 * 60) dayChecks[dk].morning = true;
+        if (eMin > 12 * 60 + 30 && sMin < 17 * 60 + 30) dayChecks[dk].afternoon = true;
+        if (eMin > 18 * 60 || sMin >= 18 * 60) dayChecks[dk].evening = true;
+      }
+
+      if (b.type === 'undervisning') {
+        const ubakVal = Number(b.ubakPct || 0);
+        for (let m = sMin; m < eMin; m++) {
+          if (b._isDisruption && mealMask[m]) continue;
+          uvCount[m] += 1;
+          uvUbakSum[m] += ubakVal;
+        }
+      } else if (b.type === 'samvaer') {
+        for (let m = sMin; m < eMin; m++) {
+          if (b._isDisruption && mealMask[m]) continue;
+          samMask[m] = 1;
+        }
+      }
     }
+
+    let dayUvMin = 0;
+    let dayUbakMin = 0;
+    let daySamMin = 0;
+    for (let m = 0; m < 1440; m++) {
+      if (uvCount[m] > 0) {
+        dayUvMin += 1;
+        dayUbakMin += uvUbakSum[m] / uvCount[m] / 100;
+      } else if (samMask[m] > 0) {
+        daySamMin += 1;
+      }
+    }
+    hours += dayUvMin / 60;
+    ubakHours += dayUbakMin / 60;
+    samvaerHours += daySamMin / 60;
   }
 
   let fullDaysCount = 0;
