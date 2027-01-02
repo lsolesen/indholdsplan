@@ -215,7 +215,7 @@ function rangesOverlap(a, b) {
   return a.start < b.end && b.start < a.end;
 }
 
-function getDayKeyFromIso(isoStr) {
+export function getDayKeyFromIso(isoStr) {
   if (!isoStr) return '';
   const parts = String(isoStr).split('-').map(Number);
   if (parts.length !== 3 || parts.some(Number.isNaN)) return '';

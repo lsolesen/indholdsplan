@@ -6,7 +6,12 @@
  * Sidste års plan (drag & drop) og UBAK-beregning virker 1-til-1 uden duplikeret gemmelogik!
  */
 import { parseSongsList } from '../data/songbook-service.js';
-import { formatDanishDate, getDanishWeekdayShort, getIsoWeekNumber } from '../domain/calendar-engine.js';
+import {
+  formatDanishDate,
+  getDanishWeekdayShort,
+  getDayKeyFromIso,
+  getIsoWeekNumber
+} from '../domain/calendar-engine.js';
 import { isLessonSlotEmpty, normalizeLessonLinks, STATUS_META } from './course-lessons-toolbar.js';
 import { escapeHtml } from './utils.js';
 
@@ -29,77 +34,44 @@ const WD_FULL = {
  * @param {Array<any>} lessons
  */
 function deriveWeekMatrixColumns(lessons) {
-  /** @type {Map<string, Array<any>>} */
-  const byWd = new Map();
-  for (const les of lessons) {
-    const wd = getDanishWeekdayShort(les.date);
-    if (!wd || wd === '—') continue;
-    if (!byWd.has(wd)) byWd.set(wd, []);
-    byWd.get(wd)?.push(les);
+  const dayNames = {
+    man: 'Mandag',
+    tir: 'Tirsdag',
+    ons: 'Onsdag',
+    tor: 'Torsdag',
+    fre: 'Fredag',
+    lor: 'Lørdag',
+    son: 'Søndag'
+  };
+  const dayOrder = ['man', 'tir', 'ons', 'tor', 'fre', 'lor', 'son'];
+
+  /** @type {Map<string, Set<number>>} */
+  const weeksByDay = new Map();
+  /** @type {Map<string, number>} */
+  const countByDay = new Map();
+  for (const les of lessons || []) {
+    const wd = getDayKeyFromIso(les.date) || '';
+    if (!wd) continue;
+    if (!weeksByDay.has(wd)) weeksByDay.set(wd, new Set());
+    weeksByDay.get(wd)?.add(getIsoWeekNumber(les.date) || 99);
+    countByDay.set(wd, (countByDay.get(wd) || 0) + 1);
   }
+
+  const allDays = [...weeksByDay.keys()].sort((a, b) => dayOrder.indexOf(a) - dayOrder.indexOf(b));
+  const recurringDays = allDays.filter(
+    (wd) => (weeksByDay.get(wd)?.size || 0) >= 2 || (countByDay.get(wd) || 0) >= 2
+  );
+  const chosenDays = recurringDays.length > 0 ? recurringDays : allDays;
 
   /** @type {Array<{ key: string, wd: string, defaultTime: string, headerLabel: string, sortOrder: number }>} */
-  const cols = [];
+  const cols = chosenDays.map((wd) => ({
+    key: wd,
+    wd,
+    defaultTime: '',
+    headerLabel: dayNames[wd] || wd,
+    sortOrder: dayOrder.indexOf(wd)
+  }));
 
-  for (const [wd, list] of byWd.entries()) {
-    // Tjek om nogen enkelt uge har >1 lektion på SAMME ugedag (fx både formiddag og eftermiddag om onsdagen)
-    /** @type {Map<number, number>} */
-    const countPerWeek = new Map();
-    for (const l of list) {
-      const wk = getIsoWeekNumber(l.date) || 0;
-      countPerWeek.set(wk, (countPerWeek.get(wk) || 0) + 1);
-    }
-    const maxSameDayInOneWeek = Math.max(0, ...countPerWeek.values());
-
-    if (maxSameDayInOneWeek <= 1) {
-      // Gruppér hele ugedagen i én kolonne og find det mest almindelige klokkeslæt til overskriften
-      /** @type {Map<string, number>} */
-      const timeFreq = new Map();
-      for (const l of list) {
-        const tm = String(l.time || '').trim();
-        if (tm) timeFreq.set(tm, (timeFreq.get(tm) || 0) + 1);
-      }
-      let dominantTime = '';
-      let bestCnt = 0;
-      for (const [tm, cnt] of timeFreq.entries()) {
-        if (cnt > bestCnt) {
-          bestCnt = cnt;
-          dominantTime = tm;
-        }
-      }
-      const fullDay = WD_FULL[wd] || wd;
-      cols.push({
-        key: wd,
-        wd,
-        defaultTime: dominantTime,
-        headerLabel: dominantTime ? `${fullDay} kl. ${dominantTime.replace('-', '–')}` : fullDay,
-        sortOrder: (WD_ORDER[wd] || 9) * 100
-      });
-    } else {
-      // Flere moduler samme ugedag i samme uge -> opdel på (ugedag + starttid)
-      /** @type {Map<string, string>} */
-      const distinctTimes = new Map();
-      for (const l of list) {
-        const tm = String(l.time || '').trim();
-        const startPart = tm.split('-')[0] || tm;
-        if (!distinctTimes.has(startPart)) distinctTimes.set(startPart, tm);
-      }
-      const sortedStarts = [...distinctTimes.keys()].sort();
-      sortedStarts.forEach((stPart, idx) => {
-        const fullTm = distinctTimes.get(stPart) || stPart;
-        const fullDay = WD_FULL[wd] || wd;
-        cols.push({
-          key: `${wd}::${stPart}`,
-          wd,
-          defaultTime: fullTm,
-          headerLabel: fullTm ? `${fullDay} kl. ${fullTm.replace('-', '–')}` : fullDay,
-          sortOrder: (WD_ORDER[wd] || 9) * 100 + idx
-        });
-      });
-    }
-  }
-
-  cols.sort((a, b) => a.sortOrder - b.sortOrder);
   if (cols.length === 0) {
     cols.push({ key: 'default', wd: '', defaultTime: '', headerLabel: 'Undervisningsgange', sortOrder: 100 });
   }
@@ -109,38 +81,15 @@ function deriveWeekMatrixColumns(lessons) {
 /**
  * @param {any} les
  * @param {ReturnType<typeof deriveWeekMatrixColumns>} cols
+ * @returns {string | null}
  */
 function matchColumnForLesson(les, cols) {
-  const wd = getDanishWeekdayShort(les.date);
-  const direct = cols.find((c) => c.key === wd);
-  if (direct) return direct.key;
-  const startPart =
-    String(les.time || '')
-      .trim()
-      .split('-')[0] || '';
-  const compound = cols.find((c) => c.key === `${wd}::${startPart}`);
-  if (compound) return compound.key;
-  const anyWd = cols.find((c) => c.wd === wd);
-  return anyWd ? anyWd.key : cols[0].key;
+  if (cols.length === 1 && cols[0].key === 'default') return 'default';
+  const wd = getDayKeyFromIso(les.date) || '';
+  const hit = cols.find((c) => c.wd === wd);
+  return hit ? hit.key : null;
 }
 
-/**
- * @param {{
- *   sem: any,
- *   store: any,
- *   offering: any,
- *   periodObj: any,
- *   activeLessons: Array<any>,
- *   displayedActiveLessons: Array<any>,
- *   lessonAlerts: Map<string, any>,
- *   todayIso: string,
- *   filterState: any,
- *   activeLookupFilter: string,
- *   hiddenPastLessonsCount: number,
- *   tMap: Map<string, any>,
- *   isReadMode: boolean
- * }} ctx
- */
 export function renderCourseWeekMatrixHtml({
   sem,
   store,
@@ -154,24 +103,26 @@ export function renderCourseWeekMatrixHtml({
   activeLookupFilter,
   hiddenPastLessonsCount,
   tMap,
-  isReadMode
+  isReadMode,
+  showWeekdayInDate = false
 }) {
   const cols = deriveWeekMatrixColumns(activeLessons.length > 0 ? activeLessons : displayedActiveLessons);
   const pStart = periodObj ? Number(periodObj.startWeek) : 1;
   const pEnd = periodObj ? Number(periodObj.endWeek) : 25;
   const todayWk = getIsoWeekNumber(todayIso) || 1;
 
-  /** @type {Map<number, { week: number, specialWeekObj: any, cellsByCol: Map<string, Array<any>> }>} */
+  /** @type {Map<number, { week: number, specialWeekObj: any, cellsByCol: Map<string, Array<any>>, extraLessons: Array<any> }>} */
   const weekRowsMap = new Map();
   const ensureWeekRow = (wk) => {
     if (!weekRowsMap.has(wk)) {
       weekRowsMap.set(wk, {
         week: wk,
         specialWeekObj: null,
-        cellsByCol: new Map(cols.map((c) => [c.key, []]))
+        cellsByCol: new Map(cols.map((c) => [c.key, []])),
+        extraLessons: []
       });
     }
-    return /** @type {{ week: number, specialWeekObj: any, cellsByCol: Map<string, Array<any>> }} */ (
+    return /** @type {{ week: number, specialWeekObj: any, cellsByCol: Map<string, Array<any>>, extraLessons: Array<any> }} */ (
       weekRowsMap.get(wk)
     );
   };
@@ -180,7 +131,8 @@ export function renderCourseWeekMatrixHtml({
     const wk = getIsoWeekNumber(les.date) || 99;
     const row = ensureWeekRow(wk);
     const colKey = matchColumnForLesson(les, cols);
-    row.cellsByCol.get(colKey)?.push(les);
+    if (colKey) row.cellsByCol.get(colKey)?.push(les);
+    else row.extraLessons.push(les);
   }
 
   if (filterState.showSpecialInLessons && activeLookupFilter !== 'filled') {
@@ -211,7 +163,9 @@ export function renderCourseWeekMatrixHtml({
         <tbody>
           ${orderedWeeks
             .map((wRow) => {
-              const hasAnyLessonsInWeek = [...wRow.cellsByCol.values()].some((arr) => arr.length > 0);
+              const hasStdLessons = [...wRow.cellsByCol.values()].some((arr) => arr.length > 0);
+              const hasExtraLessons = wRow.extraLessons.length > 0;
+              const hasAnyLessonsInWeek = hasStdLessons || hasExtraLessons;
               if (wRow.specialWeekObj && !hasAnyLessonsInWeek) {
                 const sw = wRow.specialWeekObj;
                 const isRejse = sw.kind === 'rejseuge';
@@ -224,6 +178,44 @@ export function renderCourseWeekMatrixHtml({
                     </td>
                   </tr>
                 `;
+              }
+
+              const renderIrregularRow = (isSubRow) => `
+                <tr class="lwm-week-row lwm-irregular-row" data-matrix-wk="${wRow.week}" style="background:#fffbeb;">
+                  <td class="lwm-td-wk" style="background:#fef3c7;border-left:3px solid #f59e0b;">
+                    ${
+                      isSubRow
+                        ? '<span class="small muted" title="Afvigende dag i ugen">✨</span>'
+                        : `<span class="lwm-wk-num">${wRow.week === 99 ? '—' : wRow.week}</span><div class="small" style="font-size:.66rem;color:#92400e;font-weight:700;margin-top:2px;">Særlig</div>`
+                    }
+                  </td>
+                  <td colspan="${cols.length}" class="lwm-td-cell" style="background:#fffbeb;">
+                    <div class="small" style="color:#92400e;font-weight:600;margin-bottom:.4rem;">
+                      ✨ ${wRow.specialWeekObj ? escapeHtml(wRow.specialWeekObj.title) : 'Særlig uge / afvigende dage'}
+                    </div>
+                    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:.55rem;">
+                      ${wRow.extraLessons
+                        .map((les) =>
+                          renderMatrixLessonCellHtml({
+                            les,
+                            col: { key: 'extra', wd: '', defaultTime: '', headerLabel: '', sortOrder: 99 },
+                            offering,
+                            courseTeachers,
+                            lessonAlerts,
+                            todayIso,
+                            tMap,
+                            isReadMode,
+                            showWeekdayInDate: true
+                          })
+                        )
+                        .join('')}
+                    </div>
+                  </td>
+                </tr>
+              `;
+
+              if (!hasStdLessons && hasExtraLessons) {
+                return renderIrregularRow(false);
               }
 
               return `
@@ -258,6 +250,7 @@ export function renderCourseWeekMatrixHtml({
                     })
                     .join('')}
                 </tr>
+                ${hasExtraLessons ? renderIrregularRow(true) : ''}
               `;
             })
             .join('')}
@@ -275,7 +268,8 @@ function renderMatrixLessonCellHtml({
   lessonAlerts,
   todayIso,
   tMap,
-  isReadMode
+  isReadMode,
+  showWeekdayInDate = false
 }) {
   const alert = lessonAlerts.get(les.id);
   const isManualCancel = Boolean(les.cancelled);
@@ -291,9 +285,7 @@ function renderMatrixLessonCellHtml({
     .map((v) => tMap.get(v)?.initials || v)
     .join(', ');
   const compactInits = activeList.map((v) => tMap.get(v)?.initials || v).join('/') || '—';
-  const differsFromColTime =
-    Boolean((les.time || '').trim()) &&
-    String(les.time || '').trim() !== String(col.defaultTime || '').trim();
+  const differsFromColTime = Boolean((les.time || '').trim());
   const shortDate =
     (les.date || '').split('-').length === 3
       ? `${les.date.slice(8, 10)}/${les.date.slice(5, 7)}`
@@ -345,7 +337,7 @@ function renderMatrixLessonCellHtml({
             <span>${escapeHtml(shortDate)}</span>
             ${differsFromColTime ? `<strong>kl. ${escapeHtml(les.time.replace('-', '–'))}</strong>` : ''}
           </button>
-          <button type="button" class="lwm-inits-btn daycard-inits-pill btn-toggle-daycard-meta" title="Klik for at vælge underviser(e) på denne gang">${escapeHtml(compactInits)}</button>
+          ${!isCancelled ? `<button type="button" class="lwm-inits-btn daycard-inits-pill btn-toggle-daycard-meta" title="Klik for at vælge underviser(e) på denne gang">${escapeHtml(compactInits)}</button>` : ''}
         </div>
 
         <div class="lwm-cell-top-right">
@@ -359,11 +351,12 @@ function renderMatrixLessonCellHtml({
                     <span>%</span>
                   </label>
                 </span>
-                ${!isEmpty ? `<button type="button" class="status-pill ${st.cls} btn-cycle-status" data-lid="${escapeHtml(les.id)}" title="Skift status">${st.label}</button>` : ''}
+                ${!isEmpty ? `<button type="button" class="status-pill ${st.cls} btn-cycle-status" data-lid="${escapeHtml(les.id)}" title="${escapeHtml(st.label)} — klik for at skifte status">${String(st.label || '').includes('Bekræftet') ? '✓' : st.label}</button>` : ''}
                 ${!isEmpty ? `<button type="button" class="daycard-tool-btn btn-bench-lesson" data-lid="${escapeHtml(les.id)}" title="Læg på Bænken">🪑</button>` : ''}
               `
               : '<span class="badge badge-bad">🚫 Aflyst</span>'
           }
+          <button type="button" class="daycard-tool-btn btn-toggle-les-tnote ${(les.teacherNote || '').trim() ? 'has-links' : ''}" data-lid="${escapeHtml(les.id)}" title="Privat lærernote (kun for lærere — kommer ikke i PDF)">🔒</button>
           <button type="button" class="daycard-tool-btn btn-toggle-daycard-meta" title="Indstillinger for gangen">⚙️</button>
         </div>
       </div>
@@ -397,12 +390,16 @@ function renderMatrixLessonCellHtml({
           ? `
             <div class="lwm-canc-note">🚫 ${escapeHtml(cancelReason)}${les.title ? ` (${escapeHtml(les.title)})` : ''}</div>
             <input type="hidden" class="les-title" value="${escapeHtml(les.title)}" />
-            <textarea class="les-content hidden">${escapeHtml(les.content || '')}</textarea>
+            <textarea class="les-content hidden">${escapeHtml(les.content || '')}</textarea><textarea class="les-teacher-note hidden">${escapeHtml(les.teacherNote || '')}</textarea>
             <input type="hidden" class="les-links-data" value="${escapeHtml(JSON.stringify(lesLinks))}" />
           `
           : `
             <input type="text" class="les-title lwm-title-inp" value="${escapeHtml(les.title)}" placeholder="Overskrift / tema..." />
             <textarea class="les-content full-w lwm-desc-inp" rows="${contentLines}" placeholder="Indhold, aktiviteter, noter...">${escapeHtml(les.content || '')}</textarea>
+            <div class="les-tnote-box ${(les.teacherNote || '').trim() ? '' : 'hidden'}" data-tnote-box="${escapeHtml(les.id)}" style="margin-top:.35rem;padding:.4rem .5rem;background:#fffbeb;border:1px dashed #f59e0b;border-radius:6px;">
+              <div class="small" style="color:#92400e;font-weight:600;margin-bottom:.15rem;">🔒 Lærernote <span style="font-weight:400;opacity:.85;">(kun for lærere)</span></div>
+              <textarea class="les-teacher-note full-w" rows="${(les.teacherNote || '').trim() ? 2 : 1}" placeholder="Egne noter, udstyr, husk..." style="background:transparent;border:none;padding:0;resize:vertical;font-size:.82rem;color:#78350f;outline:none;">${escapeHtml(les.teacherNote || '')}</textarea>
+            </div>
             <input type="hidden" class="les-links-data" value="${escapeHtml(JSON.stringify(lesLinks))}" />
             ${
               agendaList.length > 0 || lesLinks.length > 0 || songItems.length > 0
