@@ -608,4 +608,95 @@ describe('Korte kurser: Afdelings-sync, Sæson-årsrammer, Eksterne timelærere 
     expect(kr.dayRows[3].hasSharedActivity).toBe(false);
     expect(kr.effectiveTeachingDays).toBe(1);
   });
+
+  it('giver 0% egne lærere når ingen lærere er påsat, og håndhæver 25%-reglen for fastansatte', () => {
+    const teachers = [
+      { id: 'fast@vih.dk', name: 'Fast Lærer', initials: 'FL', employment: 'fast' },
+      { id: 'ext@vih.dk', name: 'Ekstern Lærer', initials: 'EL', employment: 'timelaerer' }
+    ];
+    const yearDoc = { id: '2026/2027', label: 'Skoleåret 2026/2027', yearDocs: {}, courses: [] };
+
+    const unassignedCourse = {
+      id: 'sc-no-t',
+      title: 'Uden lærere',
+      startDate: '2027-07-03',
+      endDate: '2027-07-09',
+      leaders: [],
+      schedule: [
+        {
+          id: 'm1',
+          day: '2027-07-04',
+          start: '09:00',
+          end: '11:00',
+          title: 'Modul 1',
+          type: 'undervisning',
+          ubakPct: 50
+        }
+      ]
+    };
+    const compNone = evaluateShortCourseCompliance(unassignedCourse, yearDoc, teachers);
+    expect(compNone.fastTeacherPct).toBe(0);
+    expect(compNone.ministryChecklist.find((m) => m.id === 'sc-law-9')?.ok).toBe(false);
+
+    const lowFastCourse = {
+      ...unassignedCourse,
+      id: 'sc-low-fast',
+      leaders: ['fast@vih.dk'],
+      schedule: [
+        {
+          id: 'm1',
+          day: '2027-07-04',
+          start: '09:00',
+          end: '10:00',
+          title: 'Fast 1t',
+          type: 'undervisning',
+          ubakPct: 50,
+          teachers: ['fast@vih.dk']
+        },
+        {
+          id: 'm2',
+          day: '2027-07-04',
+          start: '10:00',
+          end: '14:00',
+          title: 'Ekstern 4t',
+          type: 'undervisning',
+          ubakPct: 50,
+          teachers: ['ext@vih.dk']
+        }
+      ]
+    };
+    const compLow = evaluateShortCourseCompliance(lowFastCourse, yearDoc, teachers);
+    expect(compLow.fastTeacherPct).toBe(20);
+    expect(compLow.ministryChecklist.find((m) => m.id === 'sc-law-9')?.ok).toBe(false);
+
+    const okFastCourse = {
+      ...lowFastCourse,
+      id: 'sc-ok-fast',
+      schedule: [
+        {
+          id: 'm1',
+          day: '2027-07-04',
+          start: '09:00',
+          end: '10:00',
+          title: 'Fast 1t',
+          type: 'undervisning',
+          ubakPct: 50,
+          teachers: ['fast@vih.dk']
+        },
+        {
+          id: 'm2',
+          day: '2027-07-04',
+          start: '10:00',
+          end: '13:00',
+          title: 'Ekstern 3t',
+          type: 'undervisning',
+          ubakPct: 50,
+          teachers: ['ext@vih.dk']
+        }
+      ]
+    };
+    const compOk = evaluateShortCourseCompliance(okFastCourse, yearDoc, teachers);
+    expect(compOk.fastTeacherPct).toBe(25);
+    expect(compOk.ministryChecklist.find((m) => m.id === 'sc-law-9')?.ok).toBe(true);
+  });
 });

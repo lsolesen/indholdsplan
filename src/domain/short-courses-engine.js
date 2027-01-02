@@ -506,9 +506,7 @@ export function buildCourseCommonWithSharedWeekFrame(
 }
 
 function overlapMinutes(startMin, endMin, winStart, winEnd) {
-  const s = Math.max(startMin, winStart);
-  const e = Math.min(endMin, winEnd);
-  return Math.max(0, e - s);
+  return Math.max(0, Math.min(endMin, winEnd) - Math.max(startMin, winStart));
 }
 
 /**
@@ -740,6 +738,7 @@ export function evaluateShortCourseCompliance(course, yearDoc, teachersList = []
 
   let fastHours = 0;
   let hourlyHours = 0;
+  let unassignedHours = 0;
   const fallbackLeaders = Array.isArray(course?.leaders) ? course.leaders : [];
 
   for (const m of uvModules) {
@@ -759,7 +758,7 @@ export function evaluateShortCourseCompliance(course, yearDoc, teachersList = []
           ? trackLeaders
           : fallbackLeaders;
     if (assigned.length === 0) {
-      fastHours += dur;
+      unassignedHours += dur;
       continue;
     }
     const share = dur / assigned.length;
@@ -771,17 +770,19 @@ export function evaluateShortCourseCompliance(course, yearDoc, teachersList = []
   }
 
   const allLeaderTokens = [...new Set([...fallbackLeaders, ...subTracks.flatMap((tr) => tr.leaders || [])])];
-  const totalEvaluatedModHours = fastHours + hourlyHours;
-  let fastTeacherPct = 100;
+  const totalEvaluatedModHours = fastHours + hourlyHours + unassignedHours;
+  let fastTeacherPct = 0;
+  let hourlyTeacherPct = 0;
   if (totalEvaluatedModHours > 0) {
     fastTeacherPct = round1((fastHours / totalEvaluatedModHours) * 100);
+    hourlyTeacherPct = round1((hourlyHours / totalEvaluatedModHours) * 100);
   } else if (allLeaderTokens.length > 0) {
     const fastCnt = allLeaderTokens.filter(
       (tok) => teacherLookup.resolve(tok)?.employment !== 'timelaerer'
     ).length;
     fastTeacherPct = round1((fastCnt / allLeaderTokens.length) * 100);
+    hourlyTeacherPct = round1(100 - fastTeacherPct);
   }
-  const hourlyTeacherPct = round1(100 - fastTeacherPct);
   const hasAssignedLeaders =
     fallbackLeaders.length > 0 ||
     (subTracks.length > 0 && subTracks.every((tr) => (tr.leaders || []).length > 0));
@@ -871,9 +872,10 @@ export function evaluateShortCourseCompliance(course, yearDoc, teachersList = []
       title: '9. Undervisere & højskolens egen undervisningsandel (min. 25 % egne timer)',
       lawRef: 'Tilskudsbekendtgørelsen § 17',
       ok: hasAssignedLeaders && ownTeachingAtLeast25Pct,
-      evidence: hasAssignedLeaders
-        ? `Fastansatte højskolelærere: ${fastTeacherPct}% (${round1(fastHours)} t.) · Timelærere/eksterne: ${hourlyTeacherPct}% (${round1(hourlyHours)} t.).`
-        : 'Mangler påsætning af ansvarlige lærere på kurset.'
+      evidence:
+        fastHours + hourlyHours > 0
+          ? `Fastansatte højskolelærere: ${fastTeacherPct}% (${round1(fastHours)} t.) · Timelærere/eksterne: ${hourlyTeacherPct}% (${round1(hourlyHours)} t.)${unassignedHours > 0 ? ` · Uden lærer: ${round1(unassignedHours)} t.` : ''}.`
+          : '0% egne lærere — ingen lærere påsat kurset eller modulerne endnu.'
     },
     {
       id: 'sc-law-10',
