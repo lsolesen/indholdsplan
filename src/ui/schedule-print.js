@@ -286,8 +286,8 @@ export function openBrandedWeekPrint({
   .sheet { width: 100%; max-width: 1120px; margin: 10px auto; padding: 0 12px; display: flex; flex-direction: column; }
   .brand-header { display: flex; justify-content: space-between; align-items: center; border-bottom: 3px solid #1d4ed8; padding-bottom: 7px; margin-bottom: 8px; }
   .brand-left { display: flex; align-items: center; gap: 12px; }
-  .logo-svg-wrap { height: 58px; min-width: 58px; max-width: 180px; display: flex; align-items: center; justify-content: flex-start; } .logo-svg-wrap svg { height: 58px; width: auto; max-width: 180px; display: block; }
-  .logo-box { width: 54px; height: 54px; border-radius: 10px; background: #1d4ed8; color: #fff; display: grid; place-items: center; font-weight: 900; font-size: 20px; letter-spacing: 1px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .logo-svg-wrap { height: 46px; min-width: 46px; max-width: 150px; display: flex; align-items: center; justify-content: flex-start; } .logo-svg-wrap svg { height: 46px; width: auto; max-width: 150px; display: block; }
+  .logo-box { width: 44px; height: 44px; border-radius: 9px; background: #1d4ed8; color: #fff; display: grid; place-items: center; font-weight: 900; font-size: 17px; letter-spacing: 1px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .school-name { font-size: 10px; font-weight: 800; letter-spacing: 1.8px; color: #1d4ed8; text-transform: uppercase; }
   h1 { margin: 1px 0 0; font-size: 20px; line-height: 1.15; }
   .staff-tag { display: inline-block; margin-left: 6px; padding: 2px 7px; border-radius: 999px; background: #e2e8f0; color: #334155; font-size: 10px; font-weight: 800; vertical-align: middle; }
@@ -367,94 +367,101 @@ export function openBrandedWeekPrint({
       <span>Udskrevet ${new Date().toLocaleDateString('da-DK')}</span>
     </div>
   </div>
-  <script>
-    (function() {
-      var bStaff = document.getElementById('btn-aud-staff');
-      var bStud = document.getElementById('btn-aud-student');
-      var wStaff = document.getElementById('grid-staff-wrap');
-      var wStud = document.getElementById('grid-student-wrap');
-      var tag = document.getElementById('hdr-staff-tag');
-      var st = document.getElementById('hdr-stats-line');
-      var chkStats = document.getElementById('chk-show-stats');
-      if (chkStats && st) {
-        chkStats.addEventListener('change', function() {
-          st.classList.toggle('hidden', !chkStats.checked);
-        });
-      }
-      if (bStaff && bStud && wStaff && wStud) {
-        function setAud(isStud) {
-          bStaff.classList.toggle('active', !isStud);
-          bStud.classList.toggle('active', isStud);
-          wStaff.classList.toggle('hidden', isStud);
-          wStud.classList.toggle('hidden', !isStud);
-          if (tag) tag.classList.toggle('hidden', isStud);
-        }
-        bStaff.addEventListener('click', function() { setAud(false); });
-        bStud.addEventListener('click', function() { setAud(true); });
-      }
-      var btnPng = document.getElementById('btn-export-png');
-      if (btnPng) {
-        btnPng.addEventListener('click', function() {
-          var sheet = document.querySelector('.sheet');
-          if (!sheet) return;
-          btnPng.disabled = true;
-          var origTxt = btnPng.textContent;
-          btnPng.textContent = '⏳ Genererer PNG...';
+</body>
+</html>`);
+  printWin.document.close();
+
+  const pDoc = printWin.document;
+  const bStaff = pDoc.getElementById('btn-aud-staff');
+  const bStud = pDoc.getElementById('btn-aud-student');
+  const wStaff = pDoc.getElementById('grid-staff-wrap');
+  const wStud = pDoc.getElementById('grid-student-wrap');
+  const tag = pDoc.getElementById('hdr-staff-tag');
+  const st = pDoc.getElementById('hdr-stats-line');
+  const chkStats = /** @type {HTMLInputElement | null} */ (pDoc.getElementById('chk-show-stats'));
+
+  if (chkStats && st) {
+    chkStats.addEventListener('change', () => {
+      st.classList.toggle('hidden', !chkStats.checked);
+    });
+  }
+
+  if (bStaff && bStud && wStaff && wStud) {
+    const setAud = (isStud) => {
+      bStaff.classList.toggle('active', !isStud);
+      bStud.classList.toggle('active', isStud);
+      wStaff.classList.toggle('hidden', isStud);
+      wStud.classList.toggle('hidden', !isStud);
+      if (tag) tag.classList.toggle('hidden', isStud);
+    };
+    bStaff.addEventListener('click', () => setAud(false));
+    bStud.addEventListener('click', () => setAud(true));
+  }
+
+  const btnPng = /** @type {HTMLButtonElement | null} */ (pDoc.getElementById('btn-export-png'));
+  if (btnPng) {
+    btnPng.addEventListener('click', () => {
+      const sheet = /** @type {HTMLElement | null} */ (pDoc.querySelector('.sheet'));
+      if (!sheet) return;
+      btnPng.disabled = true;
+      const origTxt = btnPng.textContent;
+      btnPng.textContent = '⏳ Genererer PNG...';
+      try {
+        const rect = sheet.getBoundingClientRect();
+        const w = Math.ceil(rect.width) + 24;
+        const h = Math.ceil(rect.height) + 24;
+        const styleEl = pDoc.querySelector('head style');
+        const cssText = styleEl ? styleEl.textContent || '' : '';
+        const clone = /** @type {HTMLElement} */ (sheet.cloneNode(true));
+        clone.style.margin = '12px';
+        clone.style.maxWidth = 'none';
+        clone.style.width = `${Math.ceil(rect.width)}px`;
+        const xhtml = new XMLSerializer().serializeToString(clone);
+        const svgStr =
+          `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}">` +
+          '<foreignObject width="100%" height="100%">' +
+          `<div xmlns="http://www.w3.org/1999/xhtml" style="background:#ffffff;width:${w}px;height:${h}px;overflow:hidden;">` +
+          `<style>${cssText.replace(/<\/style/gi, '')}</style>` +
+          xhtml +
+          '</div></foreignObject></svg>';
+        const img = new Image();
+        img.onload = () => {
           try {
-            var rect = sheet.getBoundingClientRect();
-            var w = Math.ceil(rect.width) + 24;
-            var h = Math.ceil(rect.height) + 24;
-            var styleEl = document.querySelector('head style');
-            var cssText = styleEl ? styleEl.textContent : '';
-            var clone = sheet.cloneNode(true);
-            clone.style.margin = '12px';
-            clone.style.maxWidth = 'none';
-            clone.style.width = Math.ceil(rect.width) + 'px';
-            var xhtml = new XMLSerializer().serializeToString(clone);
-            var svgStr = '<svg xmlns="http://www.w3.org/2000/svg" width="' + w + '" height="' + h + '">' +
-              '<foreignObject width="100%" height="100%">' +
-              '<div xmlns="http://www.w3.org/1999/xhtml" style="background:#ffffff;width:' + w + 'px;height:' + h + 'px;overflow:hidden;">' +
-              '<style>' + cssText.replace(/<\/style/gi, '') + '</style>' +
-              xhtml +
-              '</div></foreignObject></svg>';
-            var svgBlob = new Blob([svgStr], { type: 'image/svg+xml;charset=utf-8' });
-            var url = URL.createObjectURL(svgBlob);
-            var img = new Image();
-            img.onload = function() {
-              var scale = 2;
-              var canvas = document.createElement('canvas');
-              canvas.width = w * scale;
-              canvas.height = h * scale;
-              var ctx = canvas.getContext('2d');
+            const scale = 2;
+            const canvas = pDoc.createElement('canvas');
+            canvas.width = w * scale;
+            canvas.height = h * scale;
+            const ctx = canvas.getContext('2d');
+            if (ctx) {
               ctx.fillStyle = '#ffffff';
               ctx.fillRect(0, 0, canvas.width, canvas.height);
               ctx.scale(scale, scale);
               ctx.drawImage(img, 0, 0);
-              URL.revokeObjectURL(url);
-              var a = document.createElement('a');
-              var safeName = (document.title || 'skema').replace(/[^a-zA-Z0-9æøåÆØÅ _-]+/g, '').trim().replace(/s+/g, '_') || 'skema';
-              a.download = safeName + '.png';
+              const a = pDoc.createElement('a');
+              const safeName =
+                (pDoc.title || 'skema')
+                  .replace(/[^a-zA-Z0-9æøåÆØÅ _-]+/g, '')
+                  .trim()
+                  .replace(/\s+/g, '_') || 'skema';
+              a.download = `${safeName}.png`;
               a.href = canvas.toDataURL('image/png');
               a.click();
-              btnPng.disabled = false;
-              btnPng.textContent = origTxt;
-            };
-            img.onerror = function() {
-              URL.revokeObjectURL(url);
-              btnPng.disabled = false;
-              btnPng.textContent = origTxt;
-              alert('Kunne ikke danne PNG-billedet i denne browser. Brug evt. Udskriv / Gem som PDF.');
-            };
-            img.src = url;
-          } catch (e) {
+            }
+          } finally {
             btnPng.disabled = false;
             btnPng.textContent = origTxt;
           }
-        });
+        };
+        img.onerror = () => {
+          btnPng.disabled = false;
+          btnPng.textContent = origTxt;
+          printWin.alert('Kunne ikke danne PNG-billedet i denne browser. Brug evt. Udskriv / Gem som PDF.');
+        };
+        img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgStr)}`;
+      } catch {
+        btnPng.disabled = false;
+        btnPng.textContent = origTxt;
       }
-    })();
-  </script>
-</body>
-</html>`);
-  printWin.document.close();
+    });
+  }
 }
