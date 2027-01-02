@@ -400,7 +400,7 @@ async function startTeacherWorkspace(appRoot) {
       const scMod = /** @type {typeof import('./ui/short-courses-view.js')} */ (
         await ensureViewModule('shortcourses')
       );
-      scMod.selectShortCourseSubTab(sub || 'courses', sub ? null : undefined);
+      scMod.selectShortCourseSubTab(sub || 'courses', sub && sub !== 'courses' ? null : undefined);
       lastKnownShortSubTab = scMod.getShortCourseSubTab();
     }
 
