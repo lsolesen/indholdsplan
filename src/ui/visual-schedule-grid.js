@@ -451,7 +451,7 @@ export function renderVisualScheduleGridHtml({
                             <div class="vb-head">
                               <span>${escapeHtml(b.start)}–${escapeHtml(b.end)}</span>
                               <span style="display:inline-flex;align-items:center;gap:3px;">
-                                ${isInhCommon || b._isCommonInCombined ? '<span class="vb-ubak" title="Fra Fællesskemaet">🌐 Fælles</span>' : ''}
+                                ${isInhCommon || b._isCommonInCombined ? '<span class="vb-ubak" title="Fra Fællesskemaet">🌐</span>' : ''}
                                 ${effShowStaff && !b.staffOnly && (b.teacherNote || '').trim() ? `<span title="Intern lærernote: ${escapeHtml(b.teacherNote.trim())}" style="font-size:.66rem;">🔒</span>` : ''}
                                 ${!link && !isPause && normalizeLinksArray(b.links).length > 0 ? `<span title="${normalizeLinksArray(b.links).length} link(s) på modulet">🔗${normalizeLinksArray(b.links).length > 1 ? normalizeLinksArray(b.links).length : ''}</span>` : ''}
                                 ${b.type === 'undervisning' ? `<span class="vb-ubak">${b.ubakPct ?? 0}%</span>` : ''}
