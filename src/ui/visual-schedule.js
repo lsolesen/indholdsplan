@@ -768,7 +768,9 @@ export function mountVisualScheduleEditor(
         weekNum,
         readOnly,
         singleDayMode: state.viewLayout === 'day',
-        selectedDayKey: state.selectedDayKey
+        selectedDayKey: state.selectedDayKey,
+        baseSchedule: effBase,
+        rawItems: state.items
       });
     }
 

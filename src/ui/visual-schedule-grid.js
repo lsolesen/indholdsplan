@@ -65,7 +65,9 @@ function buildEditorBlockHoverHint(b, link, hasOverwrites) {
  *   weekNum: any,
  *   readOnly: any,
  *   singleDayMode?: boolean,
- *   selectedDayKey?: string
+ *   selectedDayKey?: string,
+ *   baseSchedule?: any,
+ *   rawItems?: any
  * }} ctx
  */
 export function renderVisualScheduleGridHtml({
@@ -92,8 +94,24 @@ export function renderVisualScheduleGridHtml({
   weekNum,
   readOnly,
   singleDayMode = false,
-  selectedDayKey = ''
+  selectedDayKey = '',
+  baseSchedule = null,
+  rawItems = null
 }) {
+  /** @type {Record<string, boolean>} */
+  const customizedDays = {};
+  if (mode === 'week_override' && Array.isArray(baseSchedule) && Array.isArray(rawItems)) {
+    const daySig = (arr, dk) =>
+      arr
+        .filter((b) => b && b.day === dk && !b._fromSpecialDayId && !b._isStaffOverlay)
+        .map(
+          (b) =>
+            `${b.start}|${b.end}|${String(b.title || '').trim()}|${b.type || ''}|${b.ubakPct ?? ''}|${b.staffOnly ? 1 : 0}`
+        )
+        .sort()
+        .join(';;');
+    for (const d of days) customizedDays[d.key] = daySig(rawItems, d.key) !== daySig(baseSchedule, d.key);
+  }
   const effShowStaff = typeof showStaffItems === 'boolean' ? showStaffItems : previewAudience !== 'student';
   const activeDayIdx = singleDayMode
     ? Math.max(
@@ -195,8 +213,22 @@ export function renderVisualScheduleGridHtml({
                   const cogActive = Boolean(isOff || isAlt || (holName && !isHolClosed));
                   const vInfo = viggoByDay[d.key];
                   const showViggo = Boolean(vInfo && vInfo.showDot);
+                  const isCustomDay = Boolean(customizedDays?.[d.key]);
+                  const customHeadBg =
+                    isCustomDay &&
+                    !isHolClosed &&
+                    !isOff &&
+                    !isOutsideSem &&
+                    !isSpecDay &&
+                    !isAlt &&
+                    !isCrossTravel
+                      ? ' style="background:#fffbeb;"'
+                      : '';
+                  const customBoltHtml = isCustomDay
+                    ? '<span title="Dagen er tilpasset i forhold til grundskemaet" style="margin-left:2px;font-size:.78rem;">⚡</span>'
+                    : '';
 
-                  return `<div class="vsched-col-head ${isHolClosed || isOff || isOutsideSem ? 'is-holiday-col' : ''} ${isSpecDay || isAlt || isCrossTravel ? 'is-specday-col' : ''}">
+                  return `<div class="vsched-col-head ${isHolClosed || isOff || isOutsideSem ? 'is-holiday-col' : ''} ${isSpecDay || isAlt || isCrossTravel ? 'is-specday-col' : ''}"${customHeadBg}>
                   <div class="vcol-clean-header ${showCog ? 'has-cog' : ''}">
                     ${
                       showMealWarn || showViggo
@@ -230,8 +262,8 @@ export function renderVisualScheduleGridHtml({
                     }
                     ${
                       singleDayMode
-                        ? `<span class="vcol-day-label">${escapeHtml(d.label)}</span>${iso ? `<span class="vcol-date">${escapeHtml(formatShortDayMonth(iso))}</span>` : ''}`
-                        : `<button type="button" class="vcol-day-jump-btn btn-vcol-zoom-day" data-vday="${escapeHtml(d.key)}" title="Klik for at åbne ${escapeHtml(d.label)} i 1-dags visning"><span class="vcol-day-label">${escapeHtml(d.label)}</span>${iso ? `<span class="vcol-date">${escapeHtml(formatShortDayMonth(iso))}</span>` : ''}</button>`
+                        ? `<span class="vcol-day-label">${escapeHtml(d.label)}</span>${iso ? `<span class="vcol-date">${escapeHtml(formatShortDayMonth(iso))}</span>` : ''}${customBoltHtml}`
+                        : `<button type="button" class="vcol-day-jump-btn btn-vcol-zoom-day" data-vday="${escapeHtml(d.key)}" title="Klik for at åbne ${escapeHtml(d.label)} i 1-dags visning"><span class="vcol-day-label">${escapeHtml(d.label)}</span>${iso ? `<span class="vcol-date">${escapeHtml(formatShortDayMonth(iso))}</span>` : ''}${customBoltHtml}</button>`
                     }
                     ${
                       showCog
@@ -295,8 +327,9 @@ export function renderVisualScheduleGridHtml({
                     dSt?.kind === 'holiday' || dSt?.kind === 'off_day' || dSt?.kind === 'outside_semester';
                   const isAltDay = dSt?.kind === 'alt_program';
                   const isCrossTravelDay = dSt?.kind === 'cross_week_travel';
+                  const isCustomDayCol = Boolean(customizedDays?.[d.key]) && !isClosedDay;
                   return `
-                  <div class="vsched-drop-col ${isClosedDay ? 'is-holiday-drop' : ''}" data-day="${d.key}" style="height:${totalHeight}px;">
+                  <div class="vsched-drop-col ${isClosedDay ? 'is-holiday-drop' : ''}" data-day="${d.key}" style="height:${totalHeight}px;${isCustomDayCol ? 'background:rgba(254,243,199,0.28);' : ''}">
                     ${hoursArr
                       .slice(0, -1)
                       .map(() => `<div class="vsched-grid-line" style="height:${pxPerHour}px;"></div>`)

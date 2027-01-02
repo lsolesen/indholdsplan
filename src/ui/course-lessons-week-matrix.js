@@ -312,7 +312,7 @@ function renderMatrixLessonCellHtml({
   const differsFromColTime = Boolean((les.time || '').trim());
   const wdShortMap = { man: 'Man', tir: 'Tir', ons: 'Ons', tor: 'Tor', fre: 'Fre', lor: 'Lør', son: 'Søn' };
   const wdPrefix =
-    showWeekdayInDate && les.date ? `${wdShortMap[getDayKeyFromIso(les.date) || ''] || ''} ` : '';
+    showWeekdayInDate && les.date ? `✨ ${wdShortMap[getDayKeyFromIso(les.date) || ''] || ''} ` : '';
   const shortDate =
     (les.date || '').split('-').length === 3
       ? `${les.date.slice(8, 10)}/${les.date.slice(5, 7)}`
@@ -425,7 +425,7 @@ function renderMatrixLessonCellHtml({
             <textarea class="les-content full-w lwm-desc-inp" rows="${contentLines}" placeholder="Indhold, aktiviteter, noter...">${escapeHtml(les.content || '')}</textarea>
             <div class="les-tnote-box ${(les.teacherNote || '').trim() ? '' : 'hidden'}" data-tnote-box="${escapeHtml(les.id)}" title="Privat lærernote (kun for lærere — kommer ikke i PDF)" style="position:relative;margin-top:.35rem;padding:.35rem 1.65rem .35rem .5rem;background:#fffbeb;border:1px dashed #f59e0b;border-radius:6px;">
               <span aria-hidden="true" style="position:absolute;top:5px;right:7px;font-size:.78rem;opacity:.7;pointer-events:none;">🔒</span>
-              <textarea class="les-teacher-note full-w" rows="${(les.teacherNote || '').trim() ? 2 : 1}" placeholder="Privat lærernote..." style="background:transparent;border:none;padding:0;resize:vertical;font-size:.82rem;color:#78350f;outline:none;display:block;">${escapeHtml(les.teacherNote || '')}</textarea>
+              <textarea class="les-teacher-note full-w" rows="1" placeholder="Privat lærernote..." style="background:transparent;border:none;padding:0;resize:none;overflow:hidden;field-sizing:content;line-height:1.4;min-height:1.4em;width:100%;font-size:.82rem;color:#78350f;outline:none;display:block;">${escapeHtml(les.teacherNote || '')}</textarea>
             </div>
             <input type="hidden" class="les-links-data" value="${escapeHtml(JSON.stringify(lesLinks))}" />
             ${
