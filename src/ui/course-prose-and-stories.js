@@ -57,7 +57,7 @@ export function renderCourseInternalNotesSectionHtml({ store, offering }) {
       <details class="card collapsible-card internal-notes-card course-extra-section" id="course-internal-notes-details" data-course-sec="notes" ${notesOpen ? 'open' : ''}>
         <summary class="collapsible-summary">
           <div class="summary-left">
-            <span class="summary-title">🔒 Interne arbejdsnoter, øvelsesbank &amp; huskeliste</span>
+            <span class="summary-title">🔒 Interne arbejdsnoter</span>
             <span class="badge badge-neutral">Kun for lærere · kommer ikke i PDF</span>
             <span class="small muted">${offering.internalNotes ? 'Auto-gemmes løbende' : 'Private lærernoter, WOD-bank, udstyr, lokaler m.m.'}</span>
           </div>
@@ -90,7 +90,7 @@ export function renderCourseBottomProseAndStoriesHtml({ store, offering }) {
       <details class="card collapsible-card course-extra-section" id="course-ubak-details" data-course-sec="ubak" ${ubakOpen ? 'open' : ''}>
         <summary class="collapsible-summary">
           <div class="summary-left">
-            <span class="summary-title">💡 Overvejelser om faget &amp; Eksempler på UBAK</span>
+            <span class="summary-title">💡 Overvejelser om hovedsigtet i faget &amp; Eksempler på UBAK</span>
             <span class="small muted">Livsoplysning, folkelig oplysning og demokratisk dannelse</span>
           </div>
           ${CHEVRON_HTML}

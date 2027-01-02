@@ -265,7 +265,6 @@ ${(() => {
   const lessonsOpen = getCourseSectionOpenPref(store.currentUser?.id, offering.id, 'lessons', true);
   return `
       ${renderCoursePurposeSectionHtml({ store, offering, isCompactMobile })}
-      ${renderCourseTodosSectionHtml({ store, offering, tMap, isCompactMobile })}
       <details class="card collapsible-card course-lessons-section" id="course-lessons-section" data-course-sec="lessons" ${lessonsOpen ? 'open' : ''}>
         <summary class="collapsible-summary">
           <div class="summary-left">
@@ -340,6 +339,7 @@ ${(() => {
         </div>
       </details>
       ${renderCourseInternalNotesSectionHtml({ store, offering })}
+      ${renderCourseTodosSectionHtml({ store, offering, tMap, isCompactMobile })}
       ${renderCourseBottomProseAndStoriesHtml({ store, offering })}
       ${(() => {
         const shareCfg = normalizeFagcafeShareConfig(sem.fagcafeShare, sem);
