@@ -461,6 +461,7 @@ export function renderCourseLessonsTimelineHtml({
                               ? `
                             <div class="daycard-hover-tools">
                               <button type="button" class="daycard-tool-btn btn-toggle-les-links ${lesLinks.length > 0 ? 'has-links' : ''}" data-lid="${escapeHtml(les.id)}" title="Links til timen">🔗${lesLinks.length > 0 ? ` ${lesLinks.length}` : ''}</button>
+                              <button type="button" class="daycard-tool-btn btn-toggle-les-tnote ${(les.teacherNote || '').trim() ? 'has-links' : ''}" data-lid="${escapeHtml(les.id)}" title="Privat lærernote (kun for lærere — kommer ikke i PDF)">🔒</button>
                               ${
                                 !isEmpty
                                   ? `
@@ -609,9 +610,13 @@ export function renderCourseLessonsTimelineHtml({
                         ${
                           !isCancelled
                             ? `
-                          <textarea class="les-content full-w daycard-desc-inp" rows="${(les.content || '').trim() ? 2 : 1}" placeholder="Kort beskrivelse, noter eller UBAK-vinkel (valgfrit)...">${escapeHtml(les.content || '')}</textarea>
+                          <textarea class="les-content full-w daycard-desc-inp" rows="${(les.content || '').trim() ? 2 : 1}" placeholder="Kort beskrivelse eller UBAK-vinkel (valgfrit)...">${escapeHtml(les.content || '')}</textarea>
+                          <div class="les-tnote-box ${(les.teacherNote || '').trim() ? '' : 'hidden'}" data-tnote-box="${escapeHtml(les.id)}" style="margin-top:.4rem;padding:.45rem .6rem;background:#fffbeb;border:1px dashed #f59e0b;border-radius:8px;">
+                            <div class="small" style="color:#92400e;font-weight:600;margin-bottom:.2rem;">🔒 Lærernote <span style="font-weight:400;opacity:.85;">(kun for lærere — kommer ikke i PDF)</span></div>
+                            <textarea class="les-teacher-note full-w" rows="${(les.teacherNote || '').trim() ? 2 : 1}" placeholder="Egne noter, udstyr, øvelser, husk til næste gang..." style="background:transparent;border:none;padding:0;resize:vertical;font-size:.84rem;color:#78350f;outline:none;">${escapeHtml(les.teacherNote || '')}</textarea>
+                          </div>
                         `
-                            : `<textarea class="les-content hidden">${escapeHtml(les.content || '')}</textarea>`
+                            : `<textarea class="les-content hidden">${escapeHtml(les.content || '')}</textarea><textarea class="les-teacher-note hidden">${escapeHtml(les.teacherNote || '')}</textarea>`
                         }
 
                         ${

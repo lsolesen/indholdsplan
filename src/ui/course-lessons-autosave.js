@@ -139,6 +139,9 @@ export function bindCourseLessonsAutosaveAndInlineUi({
         ubakPct: Number(r.querySelector('.les-ubak')?.value ?? defUbak),
         title: r.querySelector('.les-title')?.value || '',
         content: r.querySelector('.les-content')?.value || '',
+        ...(r.querySelector('.les-teacher-note')
+          ? { teacherNote: r.querySelector('.les-teacher-note').value }
+          : {}),
         songs: r.querySelector('.les-songs')?.value || '',
         links: lLinks
       });
@@ -220,6 +223,9 @@ export function bindCourseLessonsAutosaveAndInlineUi({
         ),
         title: row.querySelector('.les-title').value,
         content: row.querySelector('.les-content').value,
+        ...(row.querySelector('.les-teacher-note')
+          ? { teacherNote: row.querySelector('.les-teacher-note').value }
+          : {}),
         ...(songsEl ? { songs: songsEl.value } : {}),
         ...(parsedLinks !== undefined ? { links: parsedLinks } : {}),
         ...(reasonEl ? { cancelReason: reasonEl.value } : {})
@@ -306,6 +312,23 @@ export function bindCourseLessonsAutosaveAndInlineUi({
   container.querySelectorAll('.lesson-row').forEach((row) => {
     const box = row.querySelector('.les-links-box');
     const adder = row.querySelector('.les-link-adder');
+    const tnoteBox = row.querySelector('.les-tnote-box');
+    const tnoteBtn = row.querySelector('.btn-toggle-les-tnote');
+    const tnoteTa = /** @type {HTMLTextAreaElement | null} */ (row.querySelector('.les-teacher-note'));
+    if (tnoteBtn && tnoteBox) {
+      tnoteBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const willShow = tnoteBox.classList.contains('hidden');
+        tnoteBox.classList.toggle('hidden', !willShow);
+        if (willShow) tnoteTa?.focus();
+      });
+    }
+    if (tnoteTa && tnoteBtn) {
+      tnoteTa.addEventListener('input', () => {
+        tnoteBtn.classList.toggle('has-links', Boolean(tnoteTa.value.trim()));
+      });
+    }
+
     const urlInp = row.querySelector('.les-link-url-inp');
     const lblInp = row.querySelector('.les-link-lbl-inp');
     const toggleBtn = row.querySelector('.btn-toggle-les-links');
