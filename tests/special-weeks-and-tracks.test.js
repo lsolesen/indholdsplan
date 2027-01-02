@@ -1041,8 +1041,6 @@ describe('UI-advarsel på delvise start- og slutdage i særskema', () => {
       readOnly: false
     });
 
-    expect(gridHtml).toContain('Start 18:30');
-    expect(gridHtml).toContain('Slut 12:00');
     const warnDays = [...gridHtml.matchAll(/class="day-check-dot is-warn" data-day="([^"]+)"/g)].map(
       (m) => m[1]
     );

@@ -9,25 +9,8 @@ import { timeToMinutes } from '../domain/schedule-time.js';
 import { renderScheduleListViewHtml } from './schedule-list-view.js';
 import { escapeHtml } from './utils.js';
 
-function resolvePresentationDetailText(b, link) {
-  if (link?.kind === 'single' && link.lesson) {
-    const les = link.lesson;
-    const ag =
-      Array.isArray(les.agendaItems) && les.agendaItems.length > 0
-        ? les.agendaItems.map((a) => a.title).join(' · ')
-        : '';
-    if (les.cancelled) return '🚫 Aflyst';
-    if (les.title && ag) return `${les.title} (+ ${ag})`;
-    if (les.title) return les.title;
-    return ag ? `📢 ${ag}` : '';
-  }
-  if (link?.kind === 'parallel') {
-    const plannedCnt = link.items.filter(
-      (it) => it.lesson && (it.lesson.title || '').trim() && !it.lesson.cancelled
-    ).length;
-    return `${link.items.length} hold (${plannedCnt} med emne)`;
-  }
-  return b.content || b.note || '';
+function resolvePresentationDetailText(b) {
+  return (b.note || '').trim();
 }
 
 function isOffTag(dSt) {
@@ -225,8 +208,7 @@ function renderPresentationColHeadHtml(
       ${isAlt ? `<div class="vcol-alt-tag">🔄 ${escapeHtml(dSt.label)}</div>` : ''}
       ${isSpec ? `<div class="vcol-specday-tag">${escapeHtml(dSt.icon)} ${escapeHtml(dSt.shortLabel)}</div>` : ''}
       ${isCrossTravel ? `<div class="vcol-travel-tag is-dep">${escapeHtml(dSt.icon)} ${escapeHtml(dSt.shortLabel)}</div>` : ''}
-      ${isStartCol ? `<div class="vcol-travel-tag is-dep">🛫 Afrejse ${escapeHtml(travelMeta.startTime)}</div>` : ''}
-      ${isEndCol ? `<div class="vcol-travel-tag is-arr">🛬 Hjemkomst ${escapeHtml(travelMeta.endTime)}</div>` : ''}
+
     </div>
   `;
 }
@@ -249,11 +231,7 @@ function renderPresentationBlockHtml(
   const pLayout = presLayoutMap.get(`${blkKeyBase}__idx_${bIdx}`) || presLayoutMap.get(blkKeyBase);
   const pHorizStyle = formatBlockHorizontalStyle(pLayout, 4, 4);
 
-  const link =
-    semester && weekNum && !isPause && !b._isDisruption && !b._fromSpecialDayId
-      ? resolveScheduleBlockLink(semester, weekNum, b, dayBlocks)
-      : null;
-  const detailTxt = resolvePresentationDetailText(b, link);
+  const detailTxt = resolvePresentationDetailText(b);
   const tentPrefix = b.tentative ? '💡 ' : '';
   const prefixIcon =
     tentPrefix +
@@ -283,7 +261,7 @@ function renderPresentationBlockHtml(
         </div>
         <div class="vpb-title">${prefixIcon}${escapeHtml(b.title)}</div>
         ${detailTxt ? `<div class="vpb-detail">${escapeHtml(detailTxt)}</div>` : ''}
-        ${b.note && b.content && height > 78 ? `<div class="vpb-loc">📍 ${escapeHtml(b.note)}</div>` : ''}
+
       `
       }
     </div>

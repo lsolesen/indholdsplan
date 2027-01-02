@@ -11,8 +11,7 @@ import {
   computeVisualScheduleStats,
   formatShortDayMonth,
   getWeekDatesMap,
-  normalizeScheduleForColumns,
-  resolveScheduleBlockLink
+  normalizeScheduleForColumns
 } from '../domain/calendar-engine.js';
 import { computeDayBlocksSideBySideLayout, formatBlockHorizontalStyle } from '../domain/schedule-layout.js';
 import { DAYS_5, DAYS_7, TIMELINE_CONFIG } from '../domain/schedule-palette.js';
@@ -34,11 +33,7 @@ function renderStaticBlockHtml(
   const blkLayout = staticLayoutMap.get(`${blkKeyBase}__idx_${bIdx}`) || staticLayoutMap.get(blkKeyBase);
   const posStyle = formatBlockHorizontalStyle(blkLayout, 2, 2);
 
-  const link =
-    options.semester && options.weekNum
-      ? resolveScheduleBlockLink(options.semester, options.weekNum, b, dayBlocks)
-      : null;
-  const baseSub = link?.kind === 'single' && link.lesson?.title ? link.lesson.title : b.note || '';
+  const baseSub = (b.note || '').trim();
   const tNote = isStaffView && (b.teacherNote || '').trim() ? `🔒 ${b.teacherNote.trim()}` : '';
   const linkedSub = [baseSub, tNote].filter(Boolean).join(' · ');
   const baseTitle = b.tentative ? `💡 ${b.title || ''}` : b.title || '';
@@ -123,19 +118,10 @@ export function renderStaticVisualScheduleHtml(schedule, options = {}) {
       <div class="vsched-static-head" style="grid-template-columns: 44px repeat(${days.length}, 1fr);">
         <div class="vsched-day-title" style="border-left:none;">Tid</div>
         ${days
-          .map((d, dIdx) => {
+          .map((d) => {
             const iso = datesMap?.[d.key] || '';
             const dm = iso ? ` ${formatShortDayMonth(iso)}` : '';
-            const tm = options.travelMeta;
-            const isStartCol =
-              tm?.startTime && ((tm.startDate && iso === tm.startDate) || (!tm.startDate && dIdx === 0));
-            const isEndCol =
-              tm?.endTime &&
-              ((tm.endDate && iso === tm.endDate) || (!tm.endDate && dIdx === days.length - 1));
-            const tBadges = [isStartCol ? `🛫 ${tm.startTime}` : '', isEndCol ? `🛬 ${tm.endTime}` : '']
-              .filter(Boolean)
-              .join(' · ');
-            return `<div class="vsched-day-title">${escapeHtml(d.label + dm)}${tBadges ? `<div style="font-size:9px;font-weight:700;color:#1d4ed8;">${escapeHtml(tBadges)}</div>` : ''}</div>`;
+            return `<div class="vsched-day-title">${escapeHtml(d.label + dm)}</div>`;
           })
           .join('')}
       </div>
@@ -289,6 +275,10 @@ export function openBrandedWeekPrint({
   html, body { margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #0f172a; background: #fff; }
   .print-toolbar { background: #0f172a; color: #fff; padding: 10px 18px; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
   .print-toolbar button.primary-print { background: #2563eb; color: #fff; border: none; padding: 7px 14px; border-radius: 6px; font-weight: 600; cursor: pointer; }
+  .print-toolbar button.secondary-print { background: #1e293b; color: #fff; border: 1px solid #475569; padding: 7px 12px; border-radius: 6px; font-weight: 600; cursor: pointer; font-size: 12.5px; }
+  .print-toolbar button.secondary-print:hover { background: #334155; }
+  .toolbar-toggle { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: #e2e8f0; cursor: pointer; user-select: none; padding: 5px 10px; border-radius: 6px; background: #1e293b; }
+  .toolbar-toggle input { margin: 0; cursor: pointer; }
   .aud-switch { display: inline-flex; background: #1e293b; border-radius: 7px; padding: 3px; gap: 3px; }
   .aud-btn { background: transparent; color: #cbd5e1; border: none; padding: 5px 11px; border-radius: 5px; font-size: 12px; font-weight: 700; cursor: pointer; }
   .aud-btn.active { background: #ffffff; color: #0f172a; }
@@ -296,8 +286,8 @@ export function openBrandedWeekPrint({
   .sheet { width: 100%; max-width: 1120px; margin: 10px auto; padding: 0 12px; display: flex; flex-direction: column; }
   .brand-header { display: flex; justify-content: space-between; align-items: center; border-bottom: 3px solid #1d4ed8; padding-bottom: 7px; margin-bottom: 8px; }
   .brand-left { display: flex; align-items: center; gap: 12px; }
-  .logo-svg-wrap { width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; } .logo-svg-wrap svg { max-width: 44px; max-height: 44px; }
-  .logo-box { width: 42px; height: 42px; border-radius: 9px; background: #1d4ed8; color: #fff; display: grid; place-items: center; font-weight: 900; font-size: 16px; letter-spacing: 1px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .logo-svg-wrap { height: 58px; min-width: 58px; max-width: 180px; display: flex; align-items: center; justify-content: flex-start; } .logo-svg-wrap svg { height: 58px; width: auto; max-width: 180px; display: block; }
+  .logo-box { width: 54px; height: 54px; border-radius: 10px; background: #1d4ed8; color: #fff; display: grid; place-items: center; font-weight: 900; font-size: 20px; letter-spacing: 1px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .school-name { font-size: 10px; font-weight: 800; letter-spacing: 1.8px; color: #1d4ed8; text-transform: uppercase; }
   h1 { margin: 1px 0 0; font-size: 20px; line-height: 1.15; }
   .staff-tag { display: inline-block; margin-left: 6px; padding: 2px 7px; border-radius: 999px; background: #e2e8f0; color: #334155; font-size: 10px; font-weight: 800; vertical-align: middle; }
@@ -321,7 +311,7 @@ export function openBrandedWeekPrint({
   .vsched-block-static.is-side-by-side { padding-left: 3px; padding-right: 3px; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.5); }
   .vsb-inline { font-size: 9.5px; line-height: 1.1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .vsb-time { font-size: 8.5px; font-weight: 700; opacity: .92; line-height: 1.1; }
-  .vsb-title { font-size: 10.5px; font-weight: 800; line-height: 1.15; white-space: normal; word-break: break-word; }
+  .vsb-title { font-family: "Arial Narrow", "Roboto Condensed", "Helvetica Neue", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-stretch: condensed; font-size: 11px; font-weight: 700; letter-spacing: -0.015em; line-height: 1.15; white-space: normal; word-break: break-word; }
   .vsb-note { font-size: 8.5px; opacity: .92; margin-top: 1px; line-height: 1.12; white-space: normal; word-break: break-word; }
   .vsl-print-day { margin-bottom: 8px; } .vsl-print-dayhead { font-weight: 800; font-size: 11.5px; color: #1e3a8a; padding: 3px 0; border-bottom: 1.5px solid #94a3b8; margin-bottom: 3px; } .vsl-print-table { width: 100%; border-collapse: collapse; font-size: 10.5px; } .vsl-print-table th, .vsl-print-table td { border-bottom: 1px solid #e2e8f0; padding: 3.5px 5px; text-align: left; vertical-align: top; } .vsl-print-table th { background: #f8fafc; font-size: 9px; text-transform: uppercase; color: #475569; } .vsl-print-table tr.is-pause td { color: #64748b; background: #f8fafc; }
   .print-sched-notes { margin-top: 6px; padding: 6px 10px; border: 1px solid #cbd5e1; border-left: 3px solid #2563eb; border-radius: 6px; background: #f8fafc; font-size: 10.5px; line-height: 1.35; color: #1e293b; }
@@ -348,6 +338,11 @@ export function openBrandedWeekPrint({
       `
           : ''
       }
+      <label class="toolbar-toggle" title="Slå visning af UV-timer og UBAK-optælling til/fra på udskriften">
+        <input type="checkbox" id="chk-show-stats" />
+        <span>Vis UBAK / timer</span>
+      </label>
+      <button type="button" class="secondary-print" id="btn-export-png" title="Download skemaet som PNG-billede i høj opløsning (klar til hjemmesiden)">🖼 Gem som billede (PNG)</button>
       <button type="button" class="primary-print" onclick="window.print()">🖨 Udskriv / Gem som PDF</button>
     </div>
   </div>
@@ -361,8 +356,7 @@ export function openBrandedWeekPrint({
         </div>
       </div>
       <div class="meta-right">
-        <div><strong>${escapeHtml(subtitle || '')}</strong></div>
-        <div id="hdr-stats-line" class="${startOnStudent ? 'hidden' : ''}">UV: <strong>${stats.hours} t.</strong> · Pæd. samvær: <strong>${stats.samvaerHours} t.</strong> · UBAK: <strong>${stats.ubakPct}%</strong> · <strong>${stats.daysCount} hele dage</strong></div>
+        <div id="hdr-stats-line" class="hidden">UV: <strong>${stats.hours} t.</strong> · Pæd. samvær: <strong>${stats.samvaerHours} t.</strong> · UBAK: <strong>${stats.ubakPct}%</strong> · <strong>${stats.daysCount} hele dage</strong></div>
       </div>
     </div>
     <div id="grid-staff-wrap" class="${startOnStudent ? 'hidden' : ''}">${staffGridHtml}</div>
@@ -373,9 +367,7 @@ export function openBrandedWeekPrint({
       <span>Udskrevet ${new Date().toLocaleDateString('da-DK')}</span>
     </div>
   </div>
-  ${
-    hasStaffItems
-      ? `<script>
+  <script>
     (function() {
       var bStaff = document.getElementById('btn-aud-staff');
       var bStud = document.getElementById('btn-aud-student');
@@ -383,20 +375,85 @@ export function openBrandedWeekPrint({
       var wStud = document.getElementById('grid-student-wrap');
       var tag = document.getElementById('hdr-staff-tag');
       var st = document.getElementById('hdr-stats-line');
-      function setAud(isStud) {
-        bStaff.classList.toggle('active', !isStud);
-        bStud.classList.toggle('active', isStud);
-        wStaff.classList.toggle('hidden', isStud);
-        wStud.classList.toggle('hidden', !isStud);
-        if (tag) tag.classList.toggle('hidden', isStud);
-        if (st) st.classList.toggle('hidden', isStud);
+      var chkStats = document.getElementById('chk-show-stats');
+      if (chkStats && st) {
+        chkStats.addEventListener('change', function() {
+          st.classList.toggle('hidden', !chkStats.checked);
+        });
       }
-      bStaff.addEventListener('click', function() { setAud(false); });
-      bStud.addEventListener('click', function() { setAud(true); });
+      if (bStaff && bStud && wStaff && wStud) {
+        function setAud(isStud) {
+          bStaff.classList.toggle('active', !isStud);
+          bStud.classList.toggle('active', isStud);
+          wStaff.classList.toggle('hidden', isStud);
+          wStud.classList.toggle('hidden', !isStud);
+          if (tag) tag.classList.toggle('hidden', isStud);
+        }
+        bStaff.addEventListener('click', function() { setAud(false); });
+        bStud.addEventListener('click', function() { setAud(true); });
+      }
+      var btnPng = document.getElementById('btn-export-png');
+      if (btnPng) {
+        btnPng.addEventListener('click', function() {
+          var sheet = document.querySelector('.sheet');
+          if (!sheet) return;
+          btnPng.disabled = true;
+          var origTxt = btnPng.textContent;
+          btnPng.textContent = '⏳ Genererer PNG...';
+          try {
+            var rect = sheet.getBoundingClientRect();
+            var w = Math.ceil(rect.width) + 24;
+            var h = Math.ceil(rect.height) + 24;
+            var styleEl = document.querySelector('head style');
+            var cssText = styleEl ? styleEl.textContent : '';
+            var clone = sheet.cloneNode(true);
+            clone.style.margin = '12px';
+            clone.style.maxWidth = 'none';
+            clone.style.width = Math.ceil(rect.width) + 'px';
+            var xhtml = new XMLSerializer().serializeToString(clone);
+            var svgStr = '<svg xmlns="http://www.w3.org/2000/svg" width="' + w + '" height="' + h + '">' +
+              '<foreignObject width="100%" height="100%">' +
+              '<div xmlns="http://www.w3.org/1999/xhtml" style="background:#ffffff;width:' + w + 'px;height:' + h + 'px;overflow:hidden;">' +
+              '<style>' + cssText.replace(/<\/style/gi, '') + '</style>' +
+              xhtml +
+              '</div></foreignObject></svg>';
+            var svgBlob = new Blob([svgStr], { type: 'image/svg+xml;charset=utf-8' });
+            var url = URL.createObjectURL(svgBlob);
+            var img = new Image();
+            img.onload = function() {
+              var scale = 2;
+              var canvas = document.createElement('canvas');
+              canvas.width = w * scale;
+              canvas.height = h * scale;
+              var ctx = canvas.getContext('2d');
+              ctx.fillStyle = '#ffffff';
+              ctx.fillRect(0, 0, canvas.width, canvas.height);
+              ctx.scale(scale, scale);
+              ctx.drawImage(img, 0, 0);
+              URL.revokeObjectURL(url);
+              var a = document.createElement('a');
+              var safeName = (document.title || 'skema').replace(/[^a-zA-Z0-9æøåÆØÅ _-]+/g, '').trim().replace(/s+/g, '_') || 'skema';
+              a.download = safeName + '.png';
+              a.href = canvas.toDataURL('image/png');
+              a.click();
+              btnPng.disabled = false;
+              btnPng.textContent = origTxt;
+            };
+            img.onerror = function() {
+              URL.revokeObjectURL(url);
+              btnPng.disabled = false;
+              btnPng.textContent = origTxt;
+              alert('Kunne ikke danne PNG-billedet i denne browser. Brug evt. Udskriv / Gem som PDF.');
+            };
+            img.src = url;
+          } catch (e) {
+            btnPng.disabled = false;
+            btnPng.textContent = origTxt;
+          }
+        });
+      }
     })();
-  </script>`
-      : ''
-  }
+  </script>
 </body>
 </html>`);
   printWin.document.close();

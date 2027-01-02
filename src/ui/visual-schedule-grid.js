@@ -273,8 +273,7 @@ export function renderVisualScheduleGridHtml({
                         : ''
                     }
                   </div>
-                  ${isStartCol ? `<div class="vcol-travel-tag is-start" title="Start / Afrejse kl. ${escapeHtml(travelMeta.startTime)}">🛫 Start ${escapeHtml(travelMeta.startTime)}</div>` : ''}
-                  ${isEndCol ? `<div class="vcol-travel-tag is-end" title="Slut / Hjemkomst kl. ${escapeHtml(travelMeta.endTime)}">🛬 Slut ${escapeHtml(travelMeta.endTime)}</div>` : ''}
+
                   ${
                     isHolClosed
                       ? `
